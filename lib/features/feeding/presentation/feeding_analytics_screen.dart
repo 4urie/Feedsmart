@@ -1,0 +1,1031 @@
+import 'package:fl_chart/fl_chart.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
+import '../../../features/iot/iot_providers.dart';
+import '../../../features/pigs/domain/feeding_log_entry.dart';
+import '../../../features/cages/data/cages_repository.dart';
+import '../../../features/cages/domain/cage.dart';
+import '../../../models/feeding_schedule.dart';
+import '../../../models/pig.dart';
+import '../../../services/mock_iot_service.dart';
+
+
+class FeedingAnalyticsScreen extends ConsumerWidget {
+  const FeedingAnalyticsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final service = ref.watch(mockIotServiceProvider);
+    final cages = ref.watch(cagesNotifierProvider);
+    final sensorAsync = ref.watch(sensorReadingProvider);
+    final history = service.penConsumptionHistory;
+    final feedingSchedules = service.feedingSchedules;
+    final feedingLogs = service.feedingLogs;
+    final theme = Theme.of(context);
+
+    final avgDailyGrams = history.isEmpty
+        ? 0
+        : history.map((e) => e.feedGrams).reduce((a, b) => a + b) ~/
+            history.length;
+    final weeklyTotal =
+        history.fold<int>(0, (s, e) => s + e.feedGrams);
+    final expectedWeekly =
+        cages.fold<int>(0, (s, c) => s + c.dailyFeedTargetGrams) * 7;
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Feed Analytics')),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          // ── Summary row ──────────────────────────────────────────
+          Row(
+            children: [
+              _StatChip(
+                icon: Icons.eco_outlined,
+                color: Colors.green.shade600,
+                label: 'Avg Daily',
+                value: '${(avgDailyGrams / 1000).toStringAsFixed(1)} kg',
+              ),
+              const SizedBox(width: 10),
+              _StatChip(
+                icon: Icons.calendar_view_week,
+                color: Colors.teal.shade600,
+                label: 'Weekly Total',
+                value: '${(weeklyTotal / 1000).toStringAsFixed(1)} kg',
+              ),
+              const SizedBox(width: 10),
+              _StatChip(
+                icon: Icons.trending_up,
+                color: Colors.indigo.shade500,
+                label: 'vs Target',
+                value: expectedWeekly > 0
+                    ? '${((weeklyTotal / expectedWeekly) * 100).toStringAsFixed(0)}%'
+                    : '—',
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+
+          // ── Silo status ──────────────────────────────────────────
+          sensorAsync.when(
+            loading: () => const SizedBox.shrink(),
+            error: (_, _) => const SizedBox.shrink(),
+            data: (reading) {
+              final siloGrams =
+                  (50000 * (reading.feedLevel / 100)).round();
+              final daysLeft = avgDailyGrams > 0
+                  ? (siloGrams / avgDailyGrams).floor()
+                  : 0;
+              return _SiloCard(
+                siloGrams: siloGrams,
+                daysLeft: daysLeft,
+                feedPct: reading.feedLevel,
+              );
+            },
+          ),
+          const SizedBox(height: 14),
+
+          // ── 7-day bar chart ──────────────────────────────────────
+          Text('7-Day Feed Consumption',
+              style: theme.textTheme.titleMedium
+                  ?.copyWith(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 10),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: SizedBox(
+                height: 200,
+                child: BarChart(_buildBarChart(history, theme)),
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+
+          // ── Per-pig consumption table ─────────────────────────────
+          Text('Cage Consumption Today',
+              style: theme.textTheme.titleMedium
+                  ?.copyWith(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 10),
+          _CageConsumptionTable(cages: cages),
+          const SizedBox(height: 14),
+
+          // ── Anomaly detection ─────────────────────────────────────
+          _AnomalyCard(cages: cages),
+          const SizedBox(height: 14),
+
+          // ── Feeding control + schedule management ────────────────
+          _FeedingActionCard(
+            motorOn: service.feederMotorOn,
+            onFeedNow: () => service.feedNow(),
+          ),
+          const SizedBox(height: 14),
+          _FeedingSchedulesCard(
+            schedules: feedingSchedules,
+            onAdd: () => _showScheduleEditor(context, service),
+            onEdit: (schedule) =>
+                _showScheduleEditor(context, service, existing: schedule),
+            onDelete: (schedule) =>
+                _confirmDeleteSchedule(context, service, schedule),
+            onToggle: (schedule, enabled) => service.upsertFeedingSchedule(
+              schedule.copyWith(enabled: enabled),
+            ),
+          ),
+          const SizedBox(height: 14),
+          _FeedingLogsCard(logs: feedingLogs),
+        ],
+      ),
+    );
+  }
+
+  BarChartData _buildBarChart(List<dynamic> history, ThemeData theme) {
+    final feedColor = Colors.green.shade500;
+    final groups = history.asMap().entries.map((e) {
+      return BarChartGroupData(
+        x: e.key,
+        barRods: [
+          BarChartRodData(
+            toY: (e.value.feedGrams as int) / 1000.0,
+            color: feedColor,
+            width: 16,
+            borderRadius:
+                const BorderRadius.vertical(top: Radius.circular(4)),
+          ),
+        ],
+      );
+    }).toList();
+
+    return BarChartData(
+      maxY: 8,
+      barGroups: groups,
+      alignment: BarChartAlignment.spaceAround,
+      gridData: FlGridData(
+        show: true,
+        drawVerticalLine: false,
+        getDrawingHorizontalLine: (_) => FlLine(
+          color: theme.dividerColor.withValues(alpha: 0.3),
+          strokeWidth: 1,
+        ),
+      ),
+      titlesData: FlTitlesData(
+        show: true,
+        topTitles: const AxisTitles(
+          sideTitles: SideTitles(showTitles: false),
+        ),
+        rightTitles: const AxisTitles(
+          sideTitles: SideTitles(showTitles: false),
+        ),
+        bottomTitles: AxisTitles(
+          sideTitles: SideTitles(
+            showTitles: true,
+            getTitlesWidget: (value, meta) {
+              if (value.toInt() >= 0 && value.toInt() < history.length) {
+                final date = history[value.toInt()].date;
+                return Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    DateFormat('MMM d').format(date),
+                    style: theme.textTheme.labelSmall,
+                  ),
+                );
+              }
+              return const SizedBox.shrink();
+            },
+          ),
+        ),
+        leftTitles: AxisTitles(
+          sideTitles: SideTitles(
+            showTitles: true,
+            reservedSize: 40,
+            getTitlesWidget: (value, meta) {
+              return Text(
+                '${value.toInt()}kg',
+                style: theme.textTheme.labelSmall,
+              );
+            },
+          ),
+        ),
+      ),
+      borderData: FlBorderData(show: false),
+      barTouchData: BarTouchData(
+        touchTooltipData: BarTouchTooltipData(
+          getTooltipColor: (_) => theme.colorScheme.inverseSurface,
+          getTooltipItem: (group, gi, rod, ri) => BarTooltipItem(
+            '${rod.toY.toStringAsFixed(1)} kg',
+            TextStyle(
+              color: theme.colorScheme.onInverseSurface,
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _StatChip extends StatelessWidget {
+  final IconData icon;
+  final Color color;
+  final String label;
+  final String value;
+
+  const _StatChip({
+    required this.icon,
+    required this.color,
+    required this.label,
+    required this.value,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Expanded(
+      child: Card(
+        elevation: 0,
+        color: color.withValues(alpha: 0.10),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(icon, color: color, size: 20),
+              const SizedBox(height: 6),
+              Text(value,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w800, color: color)),
+              Text(label,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                      fontSize: 9)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SiloCard extends StatelessWidget {
+  final int siloGrams;
+  final int daysLeft;
+  final double feedPct;
+
+  const _SiloCard({
+    required this.siloGrams,
+    required this.daysLeft,
+    required this.feedPct,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final color = daysLeft <= 2
+        ? Colors.red.shade600
+        : daysLeft <= 5
+            ? Colors.orange.shade700
+            : Colors.green.shade600;
+
+    return Card(
+      color: color.withValues(alpha: 0.08),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Row(
+          children: [
+                Icon(Icons.storage_rounded, size: 32, color: color),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Silo Status',
+                      style: theme.textTheme.titleSmall
+                          ?.copyWith(fontWeight: FontWeight.w700)),
+                  Text(
+                    '${(siloGrams / 1000).toStringAsFixed(1)} kg remaining  •  ~$daysLeft days left',
+                    style: theme.textTheme.bodySmall?.copyWith(color: color),
+                  ),
+                  const SizedBox(height: 6),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(4),
+                    child: LinearProgressIndicator(
+                      value: feedPct / 100,
+                      minHeight: 7,
+                      backgroundColor: color.withValues(alpha: 0.2),
+                      valueColor: AlwaysStoppedAnimation(color),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _CageConsumptionTable extends StatelessWidget {
+  final List<Cage> cages;
+  const _CageConsumptionTable({required this.cages});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    if (cages.isEmpty) return const SizedBox.shrink();
+
+    return Card(
+      child: Column(
+        children: cages.map((cage) {
+          final ratio = cage.dailyFeedTargetGrams > 0
+              ? (cage.feedConsumedGrams / cage.dailyFeedTargetGrams)
+                  .clamp(0.0, 1.2)
+              : 0.0;
+          final isAnomaly = ratio > 1.1 || ratio < 0.3;
+          return ListTile(
+            leading: CircleAvatar(
+              backgroundColor: isAnomaly
+                  ? Colors.orange.shade100
+                  : theme.colorScheme.primaryContainer,
+              child: Icon(
+                isAnomaly
+                    ? Icons.warning_amber_rounded
+                    : Icons.grid_view_rounded,
+                size: 18,
+                color: isAnomaly
+                    ? Colors.orange.shade700
+                    : theme.colorScheme.onPrimaryContainer,
+              ),
+            ),
+            title: Text(cage.name,
+                style: theme.textTheme.bodyMedium
+                    ?.copyWith(fontWeight: FontWeight.w600)),
+            subtitle: Text(
+              '${cage.feedConsumedGrams} g / ${cage.dailyFeedTargetGrams} g target',
+              style: theme.textTheme.labelSmall,
+            ),
+            trailing: SizedBox(
+              width: 80,
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    '${(ratio * 100).toStringAsFixed(0)}%',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: isAnomaly
+                          ? Colors.orange.shade700
+                          : Colors.green.shade600,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(3),
+                    child: LinearProgressIndicator(
+                      value: ratio.clamp(0.0, 1.0),
+                      minHeight: 5,
+                      backgroundColor:
+                          Colors.green.withValues(alpha: 0.15),
+                      valueColor: AlwaysStoppedAnimation(isAnomaly
+                          ? Colors.orange.shade700
+                          : Colors.green.shade600),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            dense: true,
+          );
+        }).toList(),
+      ),
+    );
+  }
+}
+
+class _AnomalyCard extends StatelessWidget {
+  final List<Cage> cages;
+  const _AnomalyCard({required this.cages});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final anomalies = cages.where((cage) {
+      if (cage.dailyFeedTargetGrams == 0) return false;
+      final ratio = cage.feedConsumedGrams / cage.dailyFeedTargetGrams;
+      return ratio > 1.1 || ratio < 0.3;
+    }).toList();
+
+    if (anomalies.isEmpty) {
+      return Card(
+        color: Colors.green.shade50,
+        elevation: 0,
+        child: ListTile(
+          leading: Icon(Icons.check_circle_outline,
+              color: Colors.green.shade600),
+          title: const Text('No abnormal cage consumption detected'),
+          subtitle: const Text('All cages are feeding within normal range.'),
+        ),
+      );
+    }
+
+    return Card(
+      color: Colors.orange.shade50,
+      elevation: 0,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+            child: Text(
+              'Abnormal Consumption Detected',
+              style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: Colors.orange.shade800),
+            ),
+          ),
+          ...anomalies.map((cage) {
+            final ratio = cage.feedConsumedGrams / cage.dailyFeedTargetGrams;
+            return ListTile(
+              leading: Icon(Icons.warning_amber_rounded,
+                  color: Colors.orange.shade700, size: 20),
+              title: Text(cage.name,
+                  style: theme.textTheme.bodyMedium
+                      ?.copyWith(fontWeight: FontWeight.w600)),
+              subtitle: Text(
+                ratio < 0.3
+                    ? 'Low cage consumption: ${cage.feedConsumedGrams}g (${(ratio * 100).toStringAsFixed(0)}% of target)'
+                    : 'High cage consumption: ${cage.feedConsumedGrams}g (${(ratio * 100).toStringAsFixed(0)}% of target)',
+                style: theme.textTheme.labelSmall
+                    ?.copyWith(color: Colors.orange.shade700),
+              ),
+              dense: true,
+            );
+          }),
+          const SizedBox(height: 8),
+        ],
+      ),
+    );
+  }
+}
+
+
+  class _FeedingActionCard extends StatelessWidget {
+    final bool motorOn;
+    final VoidCallback onFeedNow;
+
+    const _FeedingActionCard({
+      required this.motorOn,
+      required this.onFeedNow,
+    });
+
+    @override
+    Widget build(BuildContext context) {
+      final theme = Theme.of(context);
+      final color = motorOn ? Colors.green.shade600 : Colors.blue.shade700;
+
+      return Card(
+        elevation: 0,
+        color: color.withValues(alpha: 0.08),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.settings_remote, color: color),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Feeder Motor',
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: color.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      motorOn ? 'ON' : 'IDLE',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: color,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Text(
+                motorOn
+                    ? 'The feeder motor is currently dispensing feed.'
+                    : 'Trigger a manual feed cycle or let a schedule start it automatically.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 12),
+              FilledButton.icon(
+                onPressed: motorOn ? null : onFeedNow,
+                icon: const Icon(Icons.play_arrow_rounded),
+                label: const Text('Feed Now'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+  }
+
+  class _FeedingSchedulesCard extends StatelessWidget {
+    final List<FeedingSchedule> schedules;
+    final VoidCallback onAdd;
+    final ValueChanged<FeedingSchedule> onEdit;
+    final ValueChanged<FeedingSchedule> onDelete;
+    final void Function(FeedingSchedule schedule, bool enabled) onToggle;
+
+    const _FeedingSchedulesCard({
+      required this.schedules,
+      required this.onAdd,
+      required this.onEdit,
+      required this.onDelete,
+      required this.onToggle,
+    });
+
+    @override
+    Widget build(BuildContext context) {
+      final theme = Theme.of(context);
+
+      return Card(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Feeding Schedules',
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  TextButton.icon(
+                    onPressed: onAdd,
+                    icon: const Icon(Icons.add, size: 16),
+                    label: const Text('Add'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              if (schedules.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  child: Text(
+                    'No feeding schedules yet. Add one to automate the feeder motor.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                )
+              else
+                ...schedules.map(
+                  (schedule) => Card(
+                    margin: const EdgeInsets.only(top: 10),
+                    color: theme.colorScheme.surfaceContainerHighest,
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  schedule.name,
+                                  style: theme.textTheme.titleSmall?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                              Switch(
+                                value: schedule.enabled,
+                                onChanged: (value) => onToggle(schedule, value),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              _MiniChip(
+                                icon: Icons.schedule,
+                                label: schedule.timeLabel,
+                                color: Colors.blue.shade700,
+                              ),
+                              _MiniChip(
+                                icon: Icons.grass_rounded,
+                                label: '${schedule.grams} g',
+                                color: Colors.green.shade700,
+                              ),
+                              _MiniChip(
+                                icon: Icons.timer_outlined,
+                                label: '${schedule.durationSeconds.toStringAsFixed(0)} s',
+                                color: Colors.orange.shade700,
+                              ),
+                              _MiniChip(
+                                icon: Icons.category_outlined,
+                                label: schedule.feedType.label,
+                                color: Colors.teal.shade700,
+                              ),
+                              _MiniChip(
+                                icon: schedule.enabled
+                                    ? Icons.toggle_on
+                                    : Icons.toggle_off,
+                                label: schedule.enabled ? 'Enabled' : 'Paused',
+                                color: schedule.enabled
+                                    ? Colors.green.shade700
+                                    : Colors.grey.shade700,
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          Row(
+                            children: [
+                              Text(
+                                schedule.lastTriggeredAt == null
+                                    ? 'Never triggered'
+                                    : 'Last triggered ${DateFormat('MMM d, HH:mm').format(schedule.lastTriggeredAt!)}',
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                              const Spacer(),
+                              IconButton(
+                                tooltip: 'Edit schedule',
+                                onPressed: () => onEdit(schedule),
+                                icon: const Icon(Icons.edit_outlined),
+                              ),
+                              IconButton(
+                                tooltip: 'Delete schedule',
+                                onPressed: () => onDelete(schedule),
+                                icon: Icon(
+                                  Icons.delete_outline,
+                                  color: Colors.red.shade600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      );
+    }
+  }
+
+  class _FeedingLogsCard extends StatelessWidget {
+    final List<FeedingLogEntry> logs;
+
+    const _FeedingLogsCard({required this.logs});
+
+    @override
+    Widget build(BuildContext context) {
+      final theme = Theme.of(context);
+
+      return Card(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Feeding History',
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 6),
+              if (logs.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  child: Text(
+                    'No feeding logs yet. Automatic and manual feeds will be stored here.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                )
+              else
+                ...logs.take(8).map(
+                      (log) => Card(
+                        margin: const EdgeInsets.only(top: 10),
+                        color: theme.colorScheme.surfaceContainerHighest,
+                        child: ListTile(
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 4,
+                          ),
+                          leading: CircleAvatar(
+                            backgroundColor: log.trigger == FeedingTrigger.manual
+                                ? Colors.blue.shade100
+                                : Colors.orange.shade100,
+                            child: Icon(
+                              log.trigger == FeedingTrigger.manual
+                                  ? Icons.touch_app
+                                  : Icons.auto_awesome,
+                              color: log.trigger == FeedingTrigger.manual
+                                  ? Colors.blue.shade700
+                                  : Colors.orange.shade700,
+                              size: 18,
+                            ),
+                          ),
+                          title: Text(
+                            log.scheduleName,
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          subtitle: Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                _MiniChip(
+                                  icon: Icons.label_outline,
+                                  label: log.trigger.label,
+                                  color: log.trigger == FeedingTrigger.manual
+                                      ? Colors.blue.shade700
+                                      : Colors.orange.shade700,
+                                ),
+                                _MiniChip(
+                                  icon: Icons.verified_outlined,
+                                  label: log.status.label,
+                                  color: Colors.green.shade700,
+                                ),
+                                _MiniChip(
+                                  icon: Icons.timer_outlined,
+                                  label:
+                                      '${log.durationSeconds.toStringAsFixed(1)} s',
+                                  color: Colors.teal.shade700,
+                                ),
+                                _MiniChip(
+                                  icon: Icons.grass_rounded,
+                                  label: '${log.grams} g',
+                                  color: Colors.green.shade700,
+                                ),
+                              ],
+                            ),
+                          ),
+                          trailing: Text(
+                            DateFormat('MMM d, HH:mm').format(log.timestamp),
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+            ],
+          ),
+        ),
+      );
+    }
+  }
+
+  class _MiniChip extends StatelessWidget {
+    final IconData icon;
+    final String label;
+    final Color color;
+
+    const _MiniChip({
+      required this.icon,
+      required this.label,
+      required this.color,
+    });
+
+    @override
+    Widget build(BuildContext context) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.1),
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 14, color: color),
+            const SizedBox(width: 4),
+            Text(
+              label,
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: color,
+                    fontWeight: FontWeight.w700,
+                  ),
+            ),
+          ],
+        ),
+      );
+    }
+  }
+
+Future<void> _confirmDeleteSchedule(
+  BuildContext context,
+  MockIotService service,
+  FeedingSchedule schedule,
+) async {
+  final shouldDelete = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: const Text('Delete schedule?'),
+      content: Text('Remove "${schedule.name}" from the feeding plan?'),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(dialogContext).pop(false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(dialogContext).pop(true),
+          child: const Text('Delete'),
+        ),
+      ],
+    ),
+  );
+
+  if (shouldDelete == true) {
+    await service.deleteFeedingSchedule(schedule.id);
+  }
+}
+
+Future<void> _showScheduleEditor(
+  BuildContext context,
+  MockIotService service, {
+  FeedingSchedule? existing,
+}) async {
+  final formKey = GlobalKey<FormState>();
+  final nameController = TextEditingController(text: existing?.name ?? '');
+  final gramsController = TextEditingController(
+    text: (existing?.grams ?? 400).toString(),
+  );
+  final durationController = TextEditingController(
+    text: (existing?.durationSeconds ?? 5).toStringAsFixed(0),
+  );
+  var selectedTime = TimeOfDay(
+    hour: existing?.hour ?? TimeOfDay.now().hour,
+    minute: existing?.minute ?? TimeOfDay.now().minute,
+  );
+  var selectedFeedType = existing?.feedType ?? PigStage.grower;
+  var enabled = existing?.enabled ?? true;
+
+  await showDialog<void>(
+    context: context,
+    builder: (dialogContext) {
+      return StatefulBuilder(
+        builder: (dialogContext, setState) {
+          return AlertDialog(
+            title: Text(existing == null ? 'Add Schedule' : 'Edit Schedule'),
+            content: Form(
+              key: formKey,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextFormField(
+                      controller: nameController,
+                      decoration: const InputDecoration(
+                        labelText: 'Schedule name',
+                      ),
+                      validator: (value) =>
+                          value == null || value.trim().isEmpty
+                              ? 'Enter a schedule name'
+                              : null,
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: () async {
+                              final picked = await showTimePicker(
+                                context: dialogContext,
+                                initialTime: selectedTime,
+                              );
+                              if (picked != null) {
+                                setState(() => selectedTime = picked);
+                              }
+                            },
+                            icon: const Icon(Icons.schedule),
+                            label: Text('Time: ${selectedTime.format(dialogContext)}'),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<PigStage>(
+                      initialValue: selectedFeedType,
+                      decoration: const InputDecoration(
+                        labelText: 'Feed type',
+                      ),
+                      items: PigStage.values
+                          .map(
+                            (stage) => DropdownMenuItem(
+                              value: stage,
+                              child: Text(stage.label),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (value) {
+                        if (value != null) {
+                          setState(() => selectedFeedType = value);
+                        }
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: gramsController,
+                      decoration: const InputDecoration(
+                        labelText: 'Feed amount (g)',
+                      ),
+                      keyboardType: TextInputType.number,
+                      validator: (value) {
+                        final grams = int.tryParse(value ?? '');
+                        if (grams == null || grams <= 0) {
+                          return 'Enter a valid feed amount';
+                        }
+                        return null;
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: durationController,
+                      decoration: const InputDecoration(
+                        labelText: 'Motor run duration (seconds)',
+                      ),
+                      keyboardType: TextInputType.number,
+                      validator: (value) {
+                        final duration = double.tryParse(value ?? '');
+                        if (duration == null || duration <= 0) {
+                          return 'Enter a valid duration';
+                        }
+                        return null;
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                    SwitchListTile.adaptive(
+                      value: enabled,
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Enabled'),
+                      onChanged: (value) => setState(() => enabled = value),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  if (formKey.currentState!.validate()) {
+                    Navigator.of(dialogContext).pop();
+                    final schedule = FeedingSchedule(
+                      id: existing?.id ??
+                          DateTime.now().millisecondsSinceEpoch.toString(),
+                      name: nameController.text.trim(),
+                      hour: selectedTime.hour,
+                      minute: selectedTime.minute,
+                      feedType: selectedFeedType,
+                      grams: int.parse(gramsController.text.trim()),
+                      durationSeconds:
+                          double.parse(durationController.text.trim()),
+                      enabled: enabled,
+                    );
+                    service.upsertFeedingSchedule(schedule);
+                  }
+                },
+                child: Text(existing == null ? 'Add' : 'Save'),
+              ),
+            ],
+          );
+        },
+      );
+    },
+  );
+}

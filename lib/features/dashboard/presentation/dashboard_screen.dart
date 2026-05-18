@@ -1,0 +1,665 @@
+import 'package:fl_chart/fl_chart.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import '../../../features/auth/domain/user_role.dart';
+import '../../../features/auth/presentation/auth_providers.dart';
+import '../../../features/cages/data/cages_repository.dart';
+import '../../../features/iot/iot_providers.dart';
+import '../../../features/pigs/data/pigs_repository.dart';
+import '../../../models/alert_item.dart';
+import '../../../models/analysis_result.dart';
+import '../../../models/power_status.dart';
+import '../../../shared/widgets/kpi_card.dart';
+import '../../../shared/widgets/section_header.dart';
+import '../../../shared/widgets/status_badge.dart';
+
+class DashboardScreen extends ConsumerWidget {
+  const DashboardScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final user = ref.watch(currentUserProvider);
+    final sensorAsync = ref.watch(sensorReadingProvider);
+    final powerAsync = ref.watch(powerStatusProvider);
+    final pigs = ref.watch(pigsNotifierProvider);
+    final activeCages = ref.watch(activeCagesCountProvider);
+    final service = ref.watch(mockIotServiceProvider);
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+
+    final greeting = _greeting();
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('$greeting, ${user?.username ?? 'Farmer'}!',
+                style: theme.textTheme.titleMedium
+                    ?.copyWith(fontWeight: FontWeight.w700)),
+            Text('FeedSmart Dashboard',
+                style: theme.textTheme.labelSmall
+                    ?.copyWith(color: cs.onSurfaceVariant)),
+          ],
+        ),
+        actions: [
+          if (user != null)
+            Padding(
+              padding: const EdgeInsets.only(right: 12),
+              child: Chip(
+                label: Text(user.role.label),
+                avatar: Icon(
+                  user.role.storageKey == 'admin'
+                      ? Icons.admin_panel_settings_outlined
+                      : Icons.person_outline,
+                  size: 16,
+                ),
+                backgroundColor: cs.primaryContainer,
+                labelStyle: TextStyle(
+                    color: cs.onPrimaryContainer,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 12),
+                padding: EdgeInsets.zero,
+              ),
+            ),
+        ],
+      ),
+      body: RefreshIndicator(
+        onRefresh: () async =>
+            await Future.delayed(const Duration(milliseconds: 400)),
+        child: sensorAsync.when(
+          loading: () =>
+              const Center(child: CircularProgressIndicator()),
+          error: (e, _) =>
+              Center(child: Text('Sensor error: $e')),
+          data: (reading) {
+            final analysis = AnalysisResult.analyze(reading);
+            return ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                // ── KPI Summary Row ──────────────────────────────────
+                _KpiRow(
+                  pigCount: pigs.length,
+                  activeCages: activeCages,
+                  feedLevel: reading.feedLevel,
+                  waterLevel: reading.waterLevel,
+                ),
+                const SizedBox(height: 14),
+
+                // ── Power status banner ──────────────────────────────
+                powerAsync.when(
+                  loading: () => const SizedBox.shrink(),
+                  error: (_, _) => const SizedBox.shrink(),
+                  data: (power) => _PowerBanner(power: power),
+                ),
+                const SizedBox(height: 14),
+
+                // ── Condition analysis banner ────────────────────────
+                _ConditionBanner(analysis: analysis),
+                const SizedBox(height: 14),
+
+                // ── Sensor grid ──────────────────────────────────────
+                SectionHeader(
+                  title: 'Live Sensors',
+                  trailing: TextButton.icon(
+                    icon: const Icon(Icons.sensors, size: 16),
+                    label: const Text('View All'),
+                    onPressed: () => context.go('/app/sensors'),
+                  ),
+                ),
+                _SensorGrid(reading: reading, analysis: analysis),
+                const SizedBox(height: 14),
+
+                // ── Daily feed chart ─────────────────────────────────
+                SectionHeader(
+                  title: 'Feed Consumption (7 Days)',
+                  trailing: TextButton.icon(
+                    icon: const Icon(Icons.bar_chart, size: 16),
+                    label: const Text('Analytics'),
+                    onPressed: () => context.go('/app/more/feeding'),
+                  ),
+                ),
+                _DailyFeedChart(
+                    history: service.penConsumptionHistory),
+                const SizedBox(height: 14),
+
+                // ── Recent alerts ────────────────────────────────────
+                SectionHeader(
+                  title: 'Active Alerts',
+                  trailing: TextButton.icon(
+                    icon: const Icon(Icons.notifications_outlined,
+                        size: 16),
+                    label: const Text('See All'),
+                    onPressed: () =>
+                        context.go('/app/more/notifications'),
+                  ),
+                ),
+                ...service.alerts
+                    .take(3)
+                    .map((a) => _AlertTile(alert: a)),
+                const SizedBox(height: 8),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  String _greeting() {
+    final h = DateTime.now().hour;
+    if (h < 12) return 'Good morning';
+    if (h < 17) return 'Good afternoon';
+    return 'Good evening';
+  }
+}
+
+// ── KPI Row ─────────────────────────────────────────────────────────────────
+
+class _KpiRow extends StatelessWidget {
+  final int pigCount;
+  final int activeCages;
+  final double feedLevel;
+  final double waterLevel;
+
+  const _KpiRow({
+    required this.pigCount,
+    required this.activeCages,
+    required this.feedLevel,
+    required this.waterLevel,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isWide = constraints.maxWidth >= 640;
+
+        return GridView.count(
+          crossAxisCount: isWide ? 4 : 2,
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          mainAxisSpacing: 10,
+          crossAxisSpacing: 10,
+          childAspectRatio: isWide ? 1.35 : 1.22,
+          children: [
+            KpiCard(
+              label: 'Total Pigs',
+              value: '$pigCount',
+              icon: Icons.pets,
+              color: Colors.green.shade700,
+              onTap: () => GoRouter.of(context).go('/app/pigs'),
+            ),
+            KpiCard(
+              label: 'Active Cages',
+              value: '$activeCages',
+              icon: Icons.grid_view_rounded,
+              color: Colors.teal.shade600,
+              onTap: () => GoRouter.of(context).go('/app/cages'),
+            ),
+            KpiCard(
+              label: 'Feed Level',
+              value: '${feedLevel.toStringAsFixed(0)}%',
+              icon: Icons.grass_rounded,
+              color: feedLevel < 25 ? Colors.red.shade600 : Colors.green.shade600,
+              onTap: () => GoRouter.of(context).go('/app/sensors/feed'),
+            ),
+            KpiCard(
+              label: 'Water Level',
+              value: '${waterLevel.toStringAsFixed(0)}%',
+              icon: Icons.water_drop_outlined,
+              color: waterLevel < 25 ? Colors.red.shade600 : Colors.blue.shade600,
+              onTap: () => GoRouter.of(context).go('/app/sensors/water'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+// ── Power banner ─────────────────────────────────────────────────────────────
+
+class _PowerBanner extends StatelessWidget {
+  final PowerStatus power;
+  const _PowerBanner({required this.power});
+
+  IconData _icon() {
+    switch (power.source) {
+      case PowerSource.solar:
+        return Icons.wb_sunny_outlined;
+      case PowerSource.battery:
+        return Icons.battery_charging_full;
+      case PowerSource.grid:
+        return Icons.power_outlined;
+    }
+  }
+
+  Color _color() {
+    switch (power.source) {
+      case PowerSource.solar:
+        return Colors.amber.shade700;
+      case PowerSource.battery:
+        return Colors.green.shade600;
+      case PowerSource.grid:
+        return Colors.deepOrange.shade600;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final color = _color();
+    return Card(
+      elevation: 0,
+      color: cs.surfaceContainerHighest,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: 0.15),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(_icon(), color: color, size: 22),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${power.source.label}  •  Battery ${power.batteryPercent}%',
+                    style: theme.textTheme.titleSmall
+                        ?.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                  Text(
+                    'Solar ${power.solarWatts.toStringAsFixed(0)} W output',
+                    style: theme.textTheme.bodySmall
+                        ?.copyWith(color: cs.onSurfaceVariant),
+                  ),
+                ],
+              ),
+            ),
+            StatusBadge(
+              label: power.online ? 'Online' : 'Autonomous',
+              level: power.online
+                  ? StatusLevel.ok
+                  : StatusLevel.warning,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ── Condition banner ─────────────────────────────────────────────────────────
+
+class _ConditionBanner extends StatelessWidget {
+  final AnalysisResult analysis;
+  const _ConditionBanner({required this.analysis});
+
+  Color _color() {
+    switch (analysis.condition) {
+      case PenCondition.normal:
+        return Colors.green.shade600;
+      case PenCondition.warning:
+        return Colors.orange.shade700;
+      case PenCondition.depleted:
+        return Colors.red.shade600;
+    }
+  }
+
+  IconData _icon() {
+    switch (analysis.condition) {
+      case PenCondition.normal:
+        return Icons.check_circle_outline;
+      case PenCondition.warning:
+        return Icons.warning_amber_rounded;
+      case PenCondition.depleted:
+        return Icons.error_outline;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final color = _color();
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: color.withValues(alpha: 0.30)),
+      ),
+      child: Row(
+        children: [
+          Icon(_icon(), color: color),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              analysis.reasons.join('  •  '),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: color,
+                fontWeight: FontWeight.w600,
+              ),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ── Sensor grid ──────────────────────────────────────────────────────────────
+
+class _SensorGrid extends StatelessWidget {
+  final dynamic reading;
+  final AnalysisResult analysis;
+  const _SensorGrid({required this.reading, required this.analysis});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    Widget tile(String label, String value, IconData icon, Color color,
+        {String? sub, VoidCallback? onTap}) {
+      return GestureDetector(
+        onTap: onTap,
+        child: Card(
+          elevation: 2,
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(7),
+                      decoration: BoxDecoration(
+                        color: color.withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Icon(icon, color: color, size: 18),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(label,
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                          overflow: TextOverflow.ellipsis),
+                    ),
+                  ],
+                ),
+                const Spacer(),
+                FittedBox(
+                  alignment: Alignment.centerLeft,
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    value,
+                    style: theme.textTheme.headlineSmall?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+                if (sub != null)
+                  Text(sub,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant)),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    final airPpm = (reading.airQualityPpm as double);
+    final airStatus = airPpm > 500
+        ? 'Dangerous'
+        : airPpm > 350
+            ? 'Warning'
+            : 'Safe';
+    final airColor = airPpm > 500
+        ? Colors.red.shade600
+        : airPpm > 350
+            ? Colors.orange.shade700
+            : Colors.teal.shade600;
+
+    return GridView.count(
+      crossAxisCount: 2,
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      mainAxisSpacing: 10,
+      crossAxisSpacing: 10,
+      childAspectRatio: 1.1,
+      children: [
+        tile(
+          'Temperature',
+          '${(reading.temperature as double).toStringAsFixed(1)}°C',
+          Icons.thermostat,
+          Colors.orange.shade700,
+          sub: analysis.coolingNeeded ? 'Cooling ON' : 'Normal',
+          onTap: () => GoRouter.of(context).go('/app/sensors/temperature'),
+        ),
+        tile(
+          'Humidity',
+          '${(reading.humidity as double).toStringAsFixed(0)}%',
+          Icons.water_outlined,
+          Colors.indigo.shade500,
+          onTap: () => GoRouter.of(context).go('/app/sensors/temperature'),
+        ),
+        tile(
+          'Air Quality',
+          '${airPpm.toStringAsFixed(0)} ppm',
+          Icons.air,
+          airColor,
+          sub: airStatus,
+          onTap: () => GoRouter.of(context).go('/app/sensors/air'),
+        ),
+        tile(
+          'Cooling',
+          analysis.coolingNeeded ? 'ON' : 'OFF',
+          Icons.ac_unit,
+          analysis.coolingNeeded
+              ? Colors.blue.shade700
+              : Colors.grey.shade600,
+          sub: analysis.coolingNeeded ? 'Spray active' : 'Standby',
+          onTap: () => GoRouter.of(context).go('/app/sensors/temperature'),
+        ),
+      ],
+    );
+  }
+}
+
+// ── Daily feed chart ─────────────────────────────────────────────────────────
+
+class _DailyFeedChart extends StatelessWidget {
+  final List<dynamic> history;
+  const _DailyFeedChart({required this.history});
+
+  String _day(DateTime dt) =>
+      ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][dt.weekday - 1];
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final feedColor = Colors.green.shade500;
+
+    final groups = history.asMap().entries.map((e) {
+      final c = e.value;
+      return BarChartGroupData(
+        x: e.key,
+        barRods: [
+          BarChartRodData(
+            toY: (c.feedGrams as int) / 1000.0,
+            color: feedColor,
+            width: 14,
+            borderRadius:
+                const BorderRadius.vertical(top: Radius.circular(4)),
+          ),
+        ],
+      );
+    }).toList();
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: SizedBox(
+          height: 160,
+          child: BarChart(
+            BarChartData(
+              maxY: 8,
+              barGroups: groups,
+              alignment: BarChartAlignment.spaceAround,
+              gridData: FlGridData(
+                show: true,
+                drawVerticalLine: false,
+                horizontalInterval: 2,
+                getDrawingHorizontalLine: (_) => FlLine(
+                  color: theme.dividerColor.withValues(alpha: 0.3),
+                  strokeWidth: 1,
+                ),
+              ),
+              borderData: FlBorderData(show: false),
+              titlesData: FlTitlesData(
+                bottomTitles: AxisTitles(
+                  sideTitles: SideTitles(
+                    showTitles: true,
+                    getTitlesWidget: (v, _) {
+                      final idx = v.toInt();
+                      if (idx < 0 || idx >= history.length) {
+                        return const SizedBox.shrink();
+                      }
+                      return Text(
+                        _day(history[idx].date as DateTime),
+                        style: theme.textTheme.labelSmall?.copyWith(
+                            fontSize: 9,
+                            color: theme.colorScheme.onSurfaceVariant),
+                      );
+                    },
+                  ),
+                ),
+                leftTitles: AxisTitles(
+                  sideTitles: SideTitles(
+                    showTitles: true,
+                    reservedSize: 28,
+                    interval: 2,
+                    getTitlesWidget: (v, _) => Text(
+                      '${v.toStringAsFixed(0)}kg',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                          fontSize: 8,
+                          color: theme.colorScheme.onSurfaceVariant),
+                    ),
+                  ),
+                ),
+                topTitles: const AxisTitles(
+                    sideTitles: SideTitles(showTitles: false)),
+                rightTitles: const AxisTitles(
+                    sideTitles: SideTitles(showTitles: false)),
+              ),
+              barTouchData: BarTouchData(
+                touchTooltipData: BarTouchTooltipData(
+                  getTooltipColor: (_) =>
+                      theme.colorScheme.inverseSurface,
+                  getTooltipItem: (group, gi, rod, ri) => BarTooltipItem(
+                    '${rod.toY.toStringAsFixed(1)} kg',
+                    TextStyle(
+                        color: theme.colorScheme.onInverseSurface,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ── Alert tile ───────────────────────────────────────────────────────────────
+
+class _AlertTile extends StatelessWidget {
+  final AlertItem alert;
+  const _AlertTile({required this.alert});
+
+  Color _severityColor() {
+    switch (alert.severity) {
+      case AlertSeverity.critical:
+        return Colors.red.shade600;
+      case AlertSeverity.warning:
+        return Colors.orange.shade700;
+      case AlertSeverity.info:
+        return Colors.blue.shade600;
+    }
+  }
+
+  IconData _typeIcon() {
+    switch (alert.type) {
+      case AlertType.feedLow:
+        return Icons.grass;
+      case AlertType.waterLow:
+        return Icons.water_drop;
+      case AlertType.highTemperature:
+        return Icons.thermostat;
+      case AlertType.airQualityBad:
+        return Icons.air;
+      case AlertType.powerFallback:
+        return Icons.power_off;
+      case AlertType.feedingMissed:
+      case AlertType.offlineAutonomous:
+        return Icons.warning_amber_rounded;
+    }
+  }
+
+  String _timeAgo() {
+    final diff = DateTime.now().difference(alert.timestamp);
+    if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
+    if (diff.inHours < 24) return '${diff.inHours}h ago';
+    return '${diff.inDays}d ago';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final color = _severityColor();
+    return Card(
+      elevation: 0,
+      color: color.withValues(alpha: 0.08),
+      margin: const EdgeInsets.only(bottom: 8),
+      child: ListTile(
+        leading: Container(
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: 0.15),
+            shape: BoxShape.circle,
+          ),
+          child: Icon(_typeIcon(), color: color, size: 20),
+        ),
+        title: Text(
+          alert.message,
+          style: theme.textTheme.bodyMedium
+              ?.copyWith(fontWeight: FontWeight.w600),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
+        trailing: Text(
+          _timeAgo(),
+          style: theme.textTheme.labelSmall
+              ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+        ),
+        dense: true,
+      ),
+    );
+  }
+}

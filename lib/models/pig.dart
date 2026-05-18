@@ -1,0 +1,163 @@
+import 'vaccination_record.dart';
+import 'weight_entry.dart';
+
+enum FeedingStatus {
+  canEatNow,
+  alreadyFed,
+  nextFeeding,
+}
+
+/// Swine life stage used to pick the correct feed type.
+/// Rough age-based rules (mocked):
+///   starter:   0 – 30 days
+///   grower:    31 – 120 days
+///   lactating: sow is currently lactating (overrides age).
+enum PigStage { starter, grower, lactating }
+
+extension PigStageLabel on PigStage {
+  String get label {
+    switch (this) {
+      case PigStage.starter:
+        return 'Starter';
+      case PigStage.grower:
+        return 'Grower';
+      case PigStage.lactating:
+        return 'Lactating';
+    }
+  }
+
+  /// Suggested single-dispense amount in grams (mocked feed chart).
+  int get dispenseGrams {
+    switch (this) {
+      case PigStage.starter:
+        return 150;
+      case PigStage.grower:
+        return 400;
+      case PigStage.lactating:
+        return 650;
+    }
+  }
+}
+
+class Pig {
+  final String rfid;
+
+  /// Alias exposed for the new domain layer.
+  String get rfidTagId => rfid;
+
+  /// Friendly display name for this pig.
+  final String name;
+
+  /// Breed description, e.g. 'Landrace', 'Yorkshire', 'Duroc'.
+  final String breed;
+
+  final int ageDays;
+  final FeedingStatus status;
+  final PigStage stage;
+
+  /// Current body weight in kilograms.
+  final double weightKg;
+
+  /// ID of the cage this pig is assigned to, or null if unassigned.
+  final String? cageId;
+
+  /// Weekly weight log (oldest first), used for the trend chart.
+  final List<WeightEntry> weightHistory;
+
+  /// Vaccination records for this pig.
+  final List<VaccinationRecord> vaccinations;
+
+  /// Optional freeform notes from the farmer.
+  final String notes;
+
+  /// Last automatic feeding time.
+  final DateTime? lastFedAt;
+
+  /// Only used when [status] is [FeedingStatus.nextFeeding].
+  final int? hoursUntilNextFeeding;
+
+  const Pig({
+    required this.rfid,
+    required this.name,
+    required this.ageDays,
+    required this.status,
+    required this.stage,
+    required this.weightKg,
+    this.breed = '',
+    this.cageId,
+    this.weightHistory = const [],
+    this.vaccinations = const [],
+    this.notes = '',
+    this.lastFedAt,
+    this.hoursUntilNextFeeding,
+  });
+
+  Pig copyWith({
+    String? rfid,
+    String? name,
+    String? breed,
+    int? ageDays,
+    FeedingStatus? status,
+    PigStage? stage,
+    double? weightKg,
+    String? cageId,
+    List<WeightEntry>? weightHistory,
+    List<VaccinationRecord>? vaccinations,
+    String? notes,
+    DateTime? lastFedAt,
+    int? hoursUntilNextFeeding,
+    bool clearCageId = false,
+  }) =>
+      Pig(
+        rfid: rfid ?? this.rfid,
+        name: name ?? this.name,
+        breed: breed ?? this.breed,
+        ageDays: ageDays ?? this.ageDays,
+        status: status ?? this.status,
+        stage: stage ?? this.stage,
+        weightKg: weightKg ?? this.weightKg,
+        cageId: clearCageId ? null : (cageId ?? this.cageId),
+        weightHistory: weightHistory ?? this.weightHistory,
+        vaccinations: vaccinations ?? this.vaccinations,
+        notes: notes ?? this.notes,
+        lastFedAt: lastFedAt ?? this.lastFedAt,
+        hoursUntilNextFeeding:
+            hoursUntilNextFeeding ?? this.hoursUntilNextFeeding,
+      );
+
+  String get statusLabel {
+    switch (status) {
+      case FeedingStatus.canEatNow:
+        return 'Can eat now';
+      case FeedingStatus.alreadyFed:
+        return 'Already fed';
+      case FeedingStatus.nextFeeding:
+        final h = hoursUntilNextFeeding ?? 0;
+        return 'Next feeding in ${h}h';
+    }
+  }
+
+  /// Suggested daily feed ration in grams based on life stage.
+  int get suggestedDailyFeedGrams {
+    switch (stage) {
+      case PigStage.starter:
+        return 600;
+      case PigStage.grower:
+        return 1800;
+      case PigStage.lactating:
+        return 3000;
+    }
+  }
+
+  /// Suggested daily water allowance in mL based on life stage.
+  int get suggestedDailyWaterMl {
+    switch (stage) {
+      case PigStage.starter:
+        return 1500;
+      case PigStage.grower:
+        return 4000;
+      case PigStage.lactating:
+        return 7000;
+    }
+  }
+}

@@ -1,0 +1,224 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import '../features/auth/domain/user_role.dart';
+import '../features/auth/presentation/auth_providers.dart';
+import '../features/auth/presentation/login_screen.dart';
+import '../features/auth/presentation/register_screen.dart';
+import '../features/auth/presentation/splash_screen.dart';
+import '../features/admin/presentation/admin_analytics_screen.dart';
+import '../features/cages/presentation/cage_detail_screen.dart';
+import '../features/cages/presentation/cages_screen.dart';
+import '../features/dashboard/presentation/dashboard_screen.dart';
+import '../features/feeding/presentation/feeding_analytics_screen.dart';
+import '../features/notifications/presentation/notifications_screen.dart';
+import '../features/pigs/presentation/add_edit_pig_screen.dart';
+import '../features/pigs/presentation/pig_detail_screen.dart';
+import '../features/pigs/presentation/pigs_screen.dart';
+import '../features/reports/presentation/reports_screen.dart';
+import '../features/sensors/presentation/air_quality_screen.dart';
+import '../features/sensors/presentation/feed_sensor_screen.dart';
+import '../features/sensors/presentation/sensors_hub_screen.dart';
+import '../features/sensors/presentation/temperature_screen.dart';
+import '../features/sensors/presentation/water_sensor_screen.dart';
+import '../features/settings/presentation/settings_screen.dart';
+import '../features/shell/main_shell.dart';
+import '../features/shell/more_screen.dart';
+import '../features/solar/presentation/solar_screen.dart';
+import '../screens/dispenser_screen.dart';
+
+/// ChangeNotifier that bridges Riverpod auth state → GoRouter refresh.
+///
+/// Whenever the auth state changes (login, logout, session restore),
+/// this notifier fires and GoRouter re-evaluates all redirects.
+class _RouterNotifier extends ChangeNotifier {
+  final Ref _ref;
+
+  _RouterNotifier(this._ref) {
+    _ref.listen<dynamic>(
+      authNotifierProvider,
+      (_, _) => notifyListeners(),
+    );
+  }
+
+  String? redirect(BuildContext context, GoRouterState state) {
+    final authValue = _ref.read(authNotifierProvider);
+    final isLoading = authValue.isLoading;
+    final user = authValue.valueOrNull;
+
+    final isSplash = state.fullPath == '/splash';
+    final isAuthPath = state.fullPath == '/login' ||
+        state.fullPath == '/register';
+
+    // Wait on splash only while session is being restored.
+    if (isLoading) return isSplash ? null : '/splash';
+
+    // Unauthenticated: stay on login/register only; leave splash once load finishes.
+    if (user == null) {
+      if (isAuthPath) return null;
+      return '/login';
+    }
+
+    // Authenticated: skip splash/login/register.
+    if (isSplash || isAuthPath) return '/app/dashboard';
+
+    // Admin-only paths: redirect caretakers to dashboard.
+    final path = state.fullPath ?? '';
+    if (path.startsWith('/app/more/admin') &&
+        user.role != UserRole.admin) {
+      return '/app/dashboard';
+    }
+
+    return null;
+  }
+}
+
+final appRouterProvider = Provider<GoRouter>((ref) {
+  final notifier = _RouterNotifier(ref);
+
+  return GoRouter(
+    initialLocation: '/splash',
+    refreshListenable: notifier,
+    redirect: notifier.redirect,
+    routes: [
+      GoRoute(
+        path: '/splash',
+        builder: (_, _) => const SplashScreen(),
+      ),
+      GoRoute(
+        path: '/login',
+        builder: (_, _) => const LoginScreen(),
+      ),
+      GoRoute(
+        path: '/register',
+        builder: (_, _) => const RegisterScreen(),
+      ),
+
+      // ── Main shell with 5 tab branches ────────────────────
+      StatefulShellRoute.indexedStack(
+        builder: (context, state, shell) =>
+            MainShell(navigationShell: shell),
+        branches: [
+          // Tab 0 – Dashboard
+          StatefulShellBranch(routes: [
+            GoRoute(
+              path: '/app/dashboard',
+              builder: (_, _) => const DashboardScreen(),
+            ),
+          ]),
+
+          // Tab 1 – Pigs
+          StatefulShellBranch(routes: [
+            GoRoute(
+              path: '/app/pigs',
+              builder: (_, _) => const PigsScreen(),
+              routes: [
+                GoRoute(
+                  path: 'add',
+                  builder: (_, _) => const AddEditPigScreen(),
+                ),
+                GoRoute(
+                  path: ':rfid',
+                  builder: (_, state) => PigDetailScreen(
+                    rfid: state.pathParameters['rfid']!,
+                  ),
+                  routes: [
+                    GoRoute(
+                      path: 'edit',
+                      builder: (_, state) => AddEditPigScreen(
+                        rfid: state.pathParameters['rfid'],
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ]),
+
+          // Tab 2 – Cages
+          StatefulShellBranch(routes: [
+            GoRoute(
+              path: '/app/cages',
+              builder: (_, _) => const CagesScreen(),
+              routes: [
+                GoRoute(
+                  path: ':id',
+                  builder: (_, state) => CageDetailScreen(
+                    cageId: state.pathParameters['id']!,
+                  ),
+                ),
+              ],
+            ),
+          ]),
+
+          // Tab 3 – Sensors hub
+          StatefulShellBranch(routes: [
+            GoRoute(
+              path: '/app/sensors',
+              builder: (_, _) => const SensorsHubScreen(),
+              routes: [
+                GoRoute(
+                  path: 'feed',
+                  builder: (_, _) => const FeedSensorScreen(),
+                ),
+                GoRoute(
+                  path: 'water',
+                  builder: (_, _) => const WaterSensorScreen(),
+                ),
+                GoRoute(
+                  path: 'temperature',
+                  builder: (_, _) => const TemperatureScreen(),
+                ),
+                GoRoute(
+                  path: 'air',
+                  builder: (_, _) => const AirQualityScreen(),
+                ),
+                GoRoute(
+                  path: 'solar',
+                  builder: (_, _) => const SolarScreen(),
+                ),
+              ],
+            ),
+          ]),
+
+          // Tab 4 – More (hub + sub-pages)
+          StatefulShellBranch(routes: [
+            GoRoute(
+              path: '/app/more',
+              builder: (_, _) => const MoreScreen(),
+              routes: [
+                GoRoute(
+                  path: 'feeding',
+                  builder: (_, _) =>
+                      const FeedingAnalyticsScreen(),
+                ),
+                GoRoute(
+                  path: 'dispenser',
+                  builder: (_, _) => const DispenserScreen(),
+                ),
+                GoRoute(
+                  path: 'notifications',
+                  builder: (_, _) =>
+                      const NotificationsScreen(),
+                ),
+                GoRoute(
+                  path: 'reports',
+                  builder: (_, _) => const ReportsScreen(),
+                ),
+                GoRoute(
+                  path: 'admin',
+                  builder: (_, _) =>
+                      const AdminAnalyticsScreen(),
+                ),
+                GoRoute(
+                  path: 'settings',
+                  builder: (_, _) => const SettingsScreen(),
+                ),
+              ],
+            ),
+          ]),
+        ],
+      ),
+    ],
+  );
+});
