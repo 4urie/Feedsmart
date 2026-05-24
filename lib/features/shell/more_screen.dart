@@ -49,6 +49,14 @@ class MoreScreen extends ConsumerWidget {
           subtitle: 'Advanced farm analytics',
           path: '/app/more/admin',
         ),
+      if (isAdmin)
+        _MoreItem(
+          icon: Icons.manage_accounts_outlined,
+          color: Colors.blueGrey.shade700,
+          label: 'User Management',
+          subtitle: 'Add caretakers and manage accounts',
+          path: '/app/more/admin/users',
+        ),
       _MoreItem(
         icon: Icons.settings_outlined,
         color: Colors.grey.shade700,
@@ -115,19 +123,26 @@ class _MoreTile extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(item.label,
-                        style: theme.textTheme.titleSmall
-                            ?.copyWith(fontWeight: FontWeight.w700)),
-                    Text(item.subtitle,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                            color:
-                                theme.colorScheme.onSurfaceVariant)),
+                    Text(
+                      item.label,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    Text(
+                      item.subtitle,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
                   ],
                 ),
               ),
-              Icon(Icons.arrow_forward_ios,
-                  size: 14,
-                  color: theme.colorScheme.onSurfaceVariant),
+              Icon(
+                Icons.arrow_forward_ios,
+                size: 14,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
             ],
           ),
         ),

@@ -8,11 +8,11 @@ class SupabaseConfig {
 
   static String get url => _dartDefineUrl.isNotEmpty
       ? _dartDefineUrl
-      : dotenv.maybeGet('SUPABASE_URL', fallback: '') ?? '';
+      : _envOrEmpty('SUPABASE_URL');
 
   static String get anonKey => _dartDefineAnonKey.isNotEmpty
       ? _dartDefineAnonKey
-      : dotenv.maybeGet('SUPABASE_ANON_KEY', fallback: '') ?? '';
+      : _envOrEmpty('SUPABASE_ANON_KEY');
 
   static bool get isConfigured => url.isNotEmpty && anonKey.isNotEmpty;
 
@@ -28,5 +28,13 @@ class SupabaseConfig {
       url: url,
       anonKey: anonKey,
     );
+  }
+
+  static String _envOrEmpty(String key) {
+    try {
+      return dotenv.maybeGet(key, fallback: '') ?? '';
+    } catch (_) {
+      return '';
+    }
   }
 }

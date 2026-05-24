@@ -10,6 +10,7 @@ import '../../../features/pigs/data/pigs_repository.dart';
 import '../../../models/alert_item.dart';
 import '../../../models/analysis_result.dart';
 import '../../../models/power_status.dart';
+import '../../../models/sensor_reading.dart';
 import '../../../shared/widgets/kpi_card.dart';
 import '../../../shared/widgets/section_header.dart';
 import '../../../shared/widgets/status_badge.dart';
@@ -21,6 +22,8 @@ class DashboardScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(currentUserProvider);
     final sensorAsync = ref.watch(sensorReadingProvider);
+    final farmTempAsync = ref.watch(farmTemperatureProvider);
+    final feedCurrentAsync = ref.watch(feedCurrentProvider);
     final powerAsync = ref.watch(powerStatusProvider);
     final pigs = ref.watch(pigsNotifierProvider);
     final activeCages = ref.watch(activeCagesCountProvider);
@@ -74,7 +77,29 @@ class DashboardScreen extends ConsumerWidget {
           error: (e, _) =>
               Center(child: Text('Sensor error: $e')),
           data: (reading) {
-            final analysis = AnalysisResult.analyze(reading);
+            final feedWeightKg = feedCurrentAsync.value?.weightKg;
+            final feedCapacityKg = 50.0;
+            final feedLevelFromWeight = feedWeightKg == null
+                ? null
+                : ((feedWeightKg / feedCapacityKg) * 100)
+                    .clamp(0, 100)
+                    .toDouble();
+            final feedLevel = feedLevelFromWeight ?? reading.feedLevel;
+            final ambientTemp = farmTempAsync.value?.ambientC ?? reading.temperature;
+            final critical = ambientTemp >= 38;
+            final coolingNeeded = ambientTemp >= 34;
+            final warm = ambientTemp >= 30 && ambientTemp < 34;
+            final analysis = AnalysisResult.analyze(
+              SensorReading(
+                feedLevel: reading.feedLevel,
+                waterLevel: reading.waterLevel,
+                temperature: ambientTemp,
+                objectTemperature: reading.objectTemperature,
+                humidity: reading.humidity,
+                airQualityPpm: reading.airQualityPpm,
+                timestamp: reading.timestamp,
+              ),
+            );
             return ListView(
               padding: const EdgeInsets.all(16),
               children: [
@@ -82,7 +107,7 @@ class DashboardScreen extends ConsumerWidget {
                 _KpiRow(
                   pigCount: pigs.length,
                   activeCages: activeCages,
-                  feedLevel: reading.feedLevel,
+                  feedLevel: feedLevel,
                   waterLevel: reading.waterLevel,
                 ),
                 const SizedBox(height: 14),
@@ -108,7 +133,14 @@ class DashboardScreen extends ConsumerWidget {
                     onPressed: () => context.go('/app/sensors'),
                   ),
                 ),
-                _SensorGrid(reading: reading, analysis: analysis),
+                _SensorGrid(
+                  reading: reading,
+                  ambientTemp: ambientTemp,
+                  coolingNeeded: coolingNeeded,
+                  critical: critical,
+                  warm: warm,
+                  feedLevelOverride: feedLevelFromWeight,
+                ),
                 const SizedBox(height: 14),
 
                 // ── Daily feed chart ─────────────────────────────────
@@ -362,8 +394,19 @@ class _ConditionBanner extends StatelessWidget {
 
 class _SensorGrid extends StatelessWidget {
   final dynamic reading;
-  final AnalysisResult analysis;
-  const _SensorGrid({required this.reading, required this.analysis});
+  final double ambientTemp;
+  final bool coolingNeeded;
+  final bool critical;
+  final bool warm;
+  final double? feedLevelOverride;
+  const _SensorGrid({
+    required this.reading,
+    required this.ambientTemp,
+    required this.coolingNeeded,
+    required this.critical,
+    required this.warm,
+    required this.feedLevelOverride,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -422,6 +465,7 @@ class _SensorGrid extends StatelessWidget {
       );
     }
 
+    final feedLevel = feedLevelOverride ?? (reading.feedLevel as double);
     final airPpm = (reading.airQualityPpm as double);
     final airStatus = airPpm > 500
         ? 'Dangerous'
@@ -444,11 +488,39 @@ class _SensorGrid extends StatelessWidget {
       children: [
         tile(
           'Temperature',
-          '${(reading.temperature as double).toStringAsFixed(1)}°C',
+          '${ambientTemp.toStringAsFixed(1)}°C',
           Icons.thermostat,
-          Colors.orange.shade700,
-          sub: analysis.coolingNeeded ? 'Cooling ON' : 'Normal',
+          critical
+            ? Colors.red.shade700
+            : coolingNeeded
+              ? Colors.red.shade600
+              : warm
+                ? Colors.orange.shade700
+                : Colors.green.shade600,
+          sub: critical
+            ? 'Critical'
+            : coolingNeeded
+              ? 'Cooling ON'
+              : warm
+                ? 'Warm'
+                : 'Normal',
           onTap: () => GoRouter.of(context).go('/app/sensors/temperature'),
+        ),
+        tile(
+          'Feed Level',
+          '${feedLevel.toStringAsFixed(0)}% ',
+          Icons.grass_rounded,
+          feedLevel < 10
+              ? Colors.red.shade600
+              : feedLevel < 25
+                  ? Colors.orange.shade700
+                  : Colors.green.shade600,
+          sub: feedLevel < 10
+              ? 'Critical'
+              : feedLevel < 25
+                  ? 'Low'
+                  : 'Normal',
+          onTap: () => GoRouter.of(context).go('/app/sensors/feed'),
         ),
         tile(
           'Humidity',
@@ -464,16 +536,6 @@ class _SensorGrid extends StatelessWidget {
           airColor,
           sub: airStatus,
           onTap: () => GoRouter.of(context).go('/app/sensors/air'),
-        ),
-        tile(
-          'Cooling',
-          analysis.coolingNeeded ? 'ON' : 'OFF',
-          Icons.ac_unit,
-          analysis.coolingNeeded
-              ? Colors.blue.shade700
-              : Colors.grey.shade600,
-          sub: analysis.coolingNeeded ? 'Spray active' : 'Standby',
-          onTap: () => GoRouter.of(context).go('/app/sensors/temperature'),
         ),
       ],
     );

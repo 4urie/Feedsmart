@@ -1,5 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/supabase_config.dart';
 import '../domain/cage.dart';
+import 'supabase_cages_repository.dart';
 
 List<Cage> _seedCages() => [
       const Cage(
@@ -41,19 +45,44 @@ List<Cage> _seedCages() => [
     ];
 
 class CagesNotifier extends StateNotifier<List<Cage>> {
-  CagesNotifier() : super(_seedCages());
+  CagesNotifier(this._repository) : super(_seedCages()) {
+    unawaited(loadRemoteCages());
+  }
 
-  void addCage(Cage cage) => state = [...state, cage];
+  final SupabaseCagesRepository? _repository;
+  Object? lastSyncError;
+
+  Future<void> loadRemoteCages() async {
+    final repository = _repository;
+    if (repository == null) return;
+
+    try {
+      final remoteCages = await repository.fetchCages();
+      if (remoteCages.isNotEmpty) {
+        state = remoteCages;
+      }
+      lastSyncError = null;
+    } catch (error) {
+      lastSyncError = error;
+    }
+  }
+
+  void addCage(Cage cage) {
+    state = [...state, cage];
+    unawaited(_persistCage(cage));
+  }
 
   void updateCage(Cage updated) {
     state = [
       for (final c in state)
         if (c.id == updated.id) updated else c,
     ];
+    unawaited(_persistCage(updated));
   }
 
   void deleteCage(String id) {
     state = state.where((c) => c.id != id).toList();
+    unawaited(_deleteRemoteCage(id));
   }
 
   /// Assigns a pig RFID to this cage.
@@ -65,6 +94,7 @@ class CagesNotifier extends StateNotifier<List<Cage>> {
         else
           c,
     ];
+    unawaited(_repository?.assignPig(cageId, pigRfid));
   }
 
   /// Removes a pig from whichever cage it is currently in.
@@ -76,6 +106,7 @@ class CagesNotifier extends StateNotifier<List<Cage>> {
               c.assignedPigIds.where((id) => id != pigRfid).toList(),
         ),
     ];
+    unawaited(_repository?.unassignPig(pigRfid));
   }
 
   Cage? findById(String id) {
@@ -85,11 +116,41 @@ class CagesNotifier extends StateNotifier<List<Cage>> {
       return null;
     }
   }
+
+  Future<void> _persistCage(Cage cage) async {
+    final repository = _repository;
+    if (repository == null) return;
+
+    try {
+      await repository.upsertCage(cage);
+      lastSyncError = null;
+    } catch (error) {
+      lastSyncError = error;
+    }
+  }
+
+  Future<void> _deleteRemoteCage(String id) async {
+    final repository = _repository;
+    if (repository == null) return;
+
+    try {
+      await repository.deleteCage(id);
+      lastSyncError = null;
+    } catch (error) {
+      lastSyncError = error;
+    }
+  }
 }
+
+final supabaseCagesRepositoryProvider = Provider<SupabaseCagesRepository?>((ref) {
+  final client = SupabaseConfig.client;
+  if (client == null) return null;
+  return SupabaseCagesRepository(client);
+});
 
 final cagesNotifierProvider =
     StateNotifierProvider<CagesNotifier, List<Cage>>(
-  (_) => CagesNotifier(),
+  (ref) => CagesNotifier(ref.watch(supabaseCagesRepositoryProvider)),
 );
 
 /// Convenience: count of cages that have at least one pig assigned.

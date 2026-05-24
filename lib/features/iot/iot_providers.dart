@@ -4,6 +4,9 @@ import '../../models/power_status.dart';
 import '../../models/dispense_event.dart';
 import '../../services/mock_iot_service.dart';
 import '../../api_service.dart';
+import '../../models/farm_temperature.dart';
+import '../../models/feed_weight.dart';
+import '../../core/supabase_config.dart';
 
 /// Exposes MockIotService singleton as a provider so screens can
 /// be tested by overriding this provider with a stub.
@@ -40,3 +43,107 @@ final apiDataStreamProvider = StreamProvider.autoDispose<TempData?>((ref) {
     }
   });
 });
+
+/// Latest ambient/object temperature from Supabase sensor_current.
+/// Falls back to null when Supabase is not configured or unavailable.
+final farmTemperatureProvider = StreamProvider.autoDispose<FarmTemperature?>(
+  (ref) {
+    return Stream.periodic(const Duration(seconds: 10)).asyncMap((_) async {
+      final client = SupabaseConfig.client;
+      if (client == null) return null;
+
+      try {
+        final List<dynamic> rows = await client
+            .from('sensor_current')
+            .select('ambient_c, object_c, updated_at')
+            .eq('device_id', 'esp32_1')
+            .limit(1);
+
+        if (rows.isEmpty) return null;
+
+        final row = Map<String, dynamic>.from(rows.first as Map);
+        final ambient = _toDouble(row['ambient_c']);
+        final object = _toDouble(row['object_c']);
+        final updatedAt = row['updated_at']?.toString();
+        final ts = updatedAt == null ? null : DateTime.tryParse(updatedAt);
+
+        return FarmTemperature(
+          ambientC: ambient,
+          objectC: object,
+          timestamp: ts,
+        );
+      } catch (_) {
+        return null;
+      }
+    });
+  },
+);
+
+/// Latest feed weight from Supabase sensor_current.
+final feedCurrentProvider = StreamProvider.autoDispose<FeedWeight?>(
+  (ref) {
+    return Stream.periodic(const Duration(seconds: 10)).asyncMap((_) async {
+      final client = SupabaseConfig.client;
+      if (client == null) return null;
+
+      try {
+        final List<dynamic> rows = await client
+            .from('sensor_current')
+            .select('feed_weight_kg, updated_at')
+            .eq('device_id', 'esp32_1')
+            .limit(1);
+
+        if (rows.isEmpty) return null;
+
+        final row = Map<String, dynamic>.from(rows.first as Map);
+        final weight = _toDouble(row['feed_weight_kg']);
+        final updatedAt = row['updated_at']?.toString();
+        final ts = updatedAt == null ? null : DateTime.tryParse(updatedAt);
+
+        return FeedWeight(
+          weightKg: weight,
+          timestamp: ts,
+        );
+      } catch (_) {
+        return null;
+      }
+    });
+  },
+);
+
+/// Feed weight history for analytics (most recent first).
+final feedHistoryProvider = StreamProvider.autoDispose<List<FeedWeight>>(
+  (ref) {
+    return Stream.periodic(const Duration(seconds: 30)).asyncMap((_) async {
+      final client = SupabaseConfig.client;
+      if (client == null) return const [];
+
+      try {
+        final List<dynamic> rows = await client
+            .from('sensor_readings')
+            .select('feed_weight_kg, created_at')
+            .eq('device_id', 'esp32_1')
+            .order('created_at', ascending: false)
+            .limit(500);
+
+        return rows
+            .map((row) => Map<String, dynamic>.from(row as Map))
+            .map((row) {
+              final weight = _toDouble(row['feed_weight_kg']);
+              final createdAt = row['created_at']?.toString();
+              final ts = createdAt == null ? null : DateTime.tryParse(createdAt);
+              return FeedWeight(weightKg: weight, timestamp: ts);
+            })
+            .toList();
+      } catch (_) {
+        return const [];
+      }
+    });
+  },
+);
+
+double _toDouble(dynamic value) {
+  if (value is num) return value.toDouble();
+  if (value is String) return double.tryParse(value) ?? 0;
+  return 0;
+}

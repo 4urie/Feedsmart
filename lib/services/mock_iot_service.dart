@@ -16,6 +16,7 @@ import '../models/power_status.dart';
 import '../models/sensor_reading.dart';
 import '../models/vaccination_record.dart';
 import '../models/weight_entry.dart';
+import '../core/supabase_config.dart';
 import '../features/pigs/domain/feeding_log_entry.dart';
 
 /// Singleton service that simulates the full FeedSmart IoT backend.
@@ -221,6 +222,33 @@ class MockIotService extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<String?> publishFeedCommand({
+    String deviceId = 'esp32_1',
+    int grams = 400,
+    double durationSeconds = 5,
+  }) async {
+    final client = SupabaseConfig.client;
+    if (client == null) {
+      return 'Supabase is not configured.';
+    }
+
+    final payload = {
+      'device_id': deviceId,
+      'action': 'feed',
+      'status': 'pending',
+      'grams': grams,
+      'duration_seconds': durationSeconds,
+      'created_at': DateTime.now().toIso8601String(),
+    };
+
+    try {
+      await client.from('feed_commands').insert(payload);
+      return null;
+    } catch (e) {
+      return e.toString();
+    }
+  }
+
   void feedNow({
     String cageId = 'cage1',
     String cageName = 'Cage 1',
@@ -318,10 +346,13 @@ class MockIotService extends ChangeNotifier {
   }
 
   void _emitReading() {
+    final ambient = 20 + _rand.nextDouble() * 20;
+    final objectTemp = ambient + _rand.nextDouble() * 2.5;
     final reading = SensorReading(
       feedLevel: _rand.nextInt(101).toDouble(),
       waterLevel: _rand.nextInt(101).toDouble(),
-      temperature: 20 + _rand.nextDouble() * 20,
+      temperature: ambient,
+      objectTemperature: objectTemp,
       humidity: 40 + _rand.nextDouble() * 50,
       airQualityPpm: 120 + _rand.nextDouble() * 500, // 120–620 ppm
       timestamp: DateTime.now(),
@@ -665,12 +696,14 @@ class MockIotService extends ChangeNotifier {
     final now = DateTime.now();
     const temps = [26.2, 27.5, 28.1, 29.4, 27.8, 26.9, 27.3];
     const humidities = [60.0, 62.5, 65.0, 68.0, 63.5, 61.0, 62.0];
+    const objectOffsets = [1.4, 1.1, 1.8, 2.2, 1.3, 1.0, 1.6];
     return List.generate(7, (i) {
       final dayOffset = 6 - i;
       return SensorReading(
         feedLevel: 90 - i * 4.0,
         waterLevel: 88 - i * 3.5,
         temperature: temps[i],
+        objectTemperature: temps[i] + objectOffsets[i],
         humidity: humidities[i],
         airQualityPpm: 200 + i * 15.0,
         timestamp: now.subtract(Duration(days: dayOffset)),

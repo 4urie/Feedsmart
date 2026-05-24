@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../features/iot/iot_providers.dart';
 import '../../../services/mock_iot_service.dart';
+import '../../../models/sensor_reading.dart';
 import '../../../shared/widgets/status_badge.dart';
 
 class FeedSensorScreen extends ConsumerWidget {
@@ -11,6 +12,8 @@ class FeedSensorScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final sensorAsync = ref.watch(sensorReadingProvider);
+    final feedCurrentAsync = ref.watch(feedCurrentProvider);
+    final feedHistoryAsync = ref.watch(feedHistoryProvider);
     final service = ref.watch(mockIotServiceProvider);
 
     return Scaffold(
@@ -19,9 +22,18 @@ class FeedSensorScreen extends ConsumerWidget {
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => Center(child: Text('$e')),
         data: (reading) {
-          final feedPct = reading.feedLevel;
-          final siloGrams = (50000 * (feedPct / 100)).round();
-          final history = service.sensorHistory;
+          const capacityKg = 50.0;
+          final feedWeightKg = feedCurrentAsync.value?.weightKg;
+          final feedPct = feedWeightKg == null
+              ? reading.feedLevel
+              : ((feedWeightKg / capacityKg) * 100)
+                  .clamp(0, 100)
+                  .toDouble();
+          final siloGrams = ((feedWeightKg ?? (capacityKg * feedPct / 100)) * 1000)
+              .round();
+          final history = feedHistoryAsync.value?.isNotEmpty == true
+              ? feedHistoryAsync.value!
+              : service.sensorHistory;
 
           final feedColor = feedPct < 10
               ? Colors.red.shade600
@@ -120,7 +132,7 @@ class FeedSensorScreen extends ConsumerWidget {
                   padding: const EdgeInsets.all(16),
                   child: SizedBox(
                     height: 160,
-                    child: LineChart(_buildLineChart(history, context)),
+                    child: LineChart(_buildLineChart(history, context, capacityKg)),
                   ),
                 ),
               ),
@@ -155,14 +167,25 @@ class FeedSensorScreen extends ConsumerWidget {
     return '~${(remaining / avg).floor()} days';
   }
 
-  LineChartData _buildLineChart(List<dynamic> history, BuildContext context) {
+  LineChartData _buildLineChart(
+    List<dynamic> history,
+    BuildContext context,
+    double capacityKg,
+  ) {
     final theme = Theme.of(context);
     final color = Colors.green.shade500;
     final spots = history
         .asMap()
         .entries
-        .map((e) => FlSpot(
-            e.key.toDouble(), (e.value.feedLevel as double)))
+        .map((e) {
+          final value = e.value;
+          if (value is SensorReading) {
+            return FlSpot(e.key.toDouble(), value.feedLevel);
+          }
+          final weight = value.weightKg as double;
+          final pct = ((weight / capacityKg) * 100).clamp(0, 100).toDouble();
+          return FlSpot(e.key.toDouble(), pct);
+        })
         .toList();
 
     return LineChartData(

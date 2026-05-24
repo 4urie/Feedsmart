@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../core/supabase_config.dart';
 import 'auth_providers.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
@@ -12,9 +13,25 @@ class LoginScreen extends ConsumerStatefulWidget {
 
 class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _userCtrl = TextEditingController(text: 'admin');
-  final _passCtrl = TextEditingController(text: 'admin123');
+  final _userCtrl = TextEditingController();
+  final _passCtrl = TextEditingController();
   bool _obscure = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _setDefaultCredentials();
+  }
+
+  void _setDefaultCredentials() {
+    if (SupabaseConfig.isConfigured) {
+      _userCtrl.text = '';
+      _passCtrl.text = '';
+      return;
+    }
+    _userCtrl.text = 'admin';
+    _passCtrl.text = 'admin123';
+  }
 
   @override
   void dispose() {
@@ -174,7 +191,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Demo credentials',
+                            SupabaseConfig.isConfigured
+                                ? 'Supabase accounts'
+                                : 'Demo credentials',
                             style: theme.textTheme.labelSmall?.copyWith(
                               fontWeight: FontWeight.w700,
                               color: cs.onSurfaceVariant,
@@ -182,7 +201,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            'Admin: admin / admin123\nCaretaker: caretaker / care123',
+                            SupabaseConfig.isConfigured
+                                ? 'Create an Admin or Caretaker account from Register, then sign in here.'
+                                : 'Admin: admin / admin123\nCaretaker: caretaker / care123',
                             style: theme.textTheme.bodySmall?.copyWith(
                               color: cs.onSurfaceVariant,
                               fontFamily: 'monospace',

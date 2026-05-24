@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../features/iot/iot_providers.dart';
-import '../../../models/analysis_result.dart';
 import '../../../models/power_status.dart';
 import '../../../shared/widgets/status_badge.dart';
 
@@ -12,6 +11,7 @@ class SensorsHubScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final sensorAsync = ref.watch(sensorReadingProvider);
+    final farmTempAsync = ref.watch(farmTemperatureProvider);
     final powerAsync = ref.watch(powerStatusProvider);
 
     return Scaffold(
@@ -20,7 +20,11 @@ class SensorsHubScreen extends ConsumerWidget {
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => Center(child: Text('Error: $e')),
         data: (reading) {
-          final analysis = AnalysisResult.analyze(reading);
+            final ambientTemp =
+              farmTempAsync.value?.ambientC ?? reading.temperature;
+              final critical = ambientTemp >= 38;
+              final coolingNeeded = ambientTemp >= 34;
+              final warm = ambientTemp >= 30 && ambientTemp < 34;
           final airPpm = reading.airQualityPpm;
           final airLevel = airPpm > 500
               ? StatusLevel.danger
@@ -75,13 +79,25 @@ class SensorsHubScreen extends ConsumerWidget {
                   ),
                   _SensorTile(
                     icon: Icons.thermostat,
-                    color: Colors.orange.shade700,
+                    color: critical
+                      ? Colors.red.shade700
+                      : coolingNeeded
+                        ? Colors.red.shade600
+                        : warm
+                          ? Colors.orange.shade700
+                          : Colors.green.shade600,
                     label: 'Temperature',
-                    value: '${reading.temperature.toStringAsFixed(1)}°C',
-                    sub: analysis.coolingNeeded
-                        ? 'Cooling active'
-                        : 'Normal range',
-                    statusLevel: analysis.coolingNeeded
+                    value: '${ambientTemp.toStringAsFixed(1)}°C',
+                    sub: critical
+                      ? 'Critical'
+                      : coolingNeeded
+                        ? 'Cooling ON'
+                        : warm
+                          ? 'Warm'
+                          : 'Normal',
+                    statusLevel: critical
+                      ? StatusLevel.danger
+                      : (coolingNeeded || warm)
                         ? StatusLevel.warning
                         : StatusLevel.safe,
                     onTap: () => context.push('/app/sensors/temperature'),

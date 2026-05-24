@@ -7,18 +7,27 @@ import 'core/config/app_config.dart';
 
 class TempData {
   final double temp;
+  final double ambientTemp;
+  final double objectTemp;
   final double weight;
   final String uid;
 
   const TempData({
     required this.temp,
+    required this.ambientTemp,
+    required this.objectTemp,
     required this.weight,
     required this.uid,
   });
 
   factory TempData.fromJson(Map<String, dynamic> json) {
+    final ambient = _toDouble(json['ambient'] ?? json['temp']);
+    final object = _toDouble(json['object'] ?? json['temp']);
+    final temp = _toDouble(json['temp'] ?? json['ambient'] ?? json['object']);
     return TempData(
-      temp: _toDouble(json['temp'] ?? json['ambient'] ?? json['object']),
+      temp: temp,
+      ambientTemp: ambient == 0 ? temp : ambient,
+      objectTemp: object == 0 ? temp : object,
       weight: _toDouble(json['weight']),
       uid: (json['uid'] ?? '').toString(),
     );

@@ -8,18 +8,58 @@ import '../../../features/cages/data/cages_repository.dart';
 import '../../../features/cages/domain/cage.dart';
 import '../../../models/feeding_schedule.dart';
 import '../../../models/pig.dart';
+import '../../../models/feed_weight.dart';
+import '../../../models/daily_consumption.dart';
 import '../../../services/mock_iot_service.dart';
 
 
 class FeedingAnalyticsScreen extends ConsumerWidget {
   const FeedingAnalyticsScreen({super.key});
 
+  List<DailyConsumption> _dailyFromHistory(List<FeedWeight> history) {
+    final now = DateTime.now();
+    final days = List.generate(7, (i) {
+      final date = DateTime(now.year, now.month, now.day)
+          .subtract(Duration(days: 6 - i));
+      return DailyConsumption(date: date, feedGrams: 0, waterMl: 0);
+    });
+
+    for (final day in days) {
+      final start = day.date;
+      final end = start.add(const Duration(days: 1));
+      final weights = history
+          .where((e) => e.timestamp != null)
+          .where((e) =>
+              e.timestamp!.isAfter(start) && e.timestamp!.isBefore(end))
+          .map((e) => e.weightKg)
+          .toList();
+
+      if (weights.length >= 2) {
+        final maxW = weights.reduce((a, b) => a > b ? a : b);
+        final minW = weights.reduce((a, b) => a < b ? a : b);
+        final grams = ((maxW - minW) * 1000).round();
+        final idx = days.indexOf(day);
+        days[idx] = DailyConsumption(
+          date: day.date,
+          feedGrams: grams < 0 ? 0 : grams,
+          waterMl: 0,
+        );
+      }
+    }
+
+    return days;
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final service = ref.watch(mockIotServiceProvider);
     final cages = ref.watch(cagesNotifierProvider);
     final sensorAsync = ref.watch(sensorReadingProvider);
-    final history = service.penConsumptionHistory;
+    final feedHistoryAsync = ref.watch(feedHistoryProvider);
+    final feedCurrentAsync = ref.watch(feedCurrentProvider);
+    final history = feedHistoryAsync.value?.isNotEmpty == true
+        ? _dailyFromHistory(feedHistoryAsync.value!)
+        : service.penConsumptionHistory;
     final feedingSchedules = service.feedingSchedules;
     final feedingLogs = service.feedingLogs;
     final theme = Theme.of(context);
@@ -72,15 +112,23 @@ class FeedingAnalyticsScreen extends ConsumerWidget {
             loading: () => const SizedBox.shrink(),
             error: (_, _) => const SizedBox.shrink(),
             data: (reading) {
+              const capacityKg = 50.0;
+              final feedWeightKg = feedCurrentAsync.value?.weightKg;
+              final feedPct = feedWeightKg == null
+                  ? reading.feedLevel
+                  : ((feedWeightKg / capacityKg) * 100)
+                      .clamp(0, 100)
+                      .toDouble();
               final siloGrams =
-                  (50000 * (reading.feedLevel / 100)).round();
+                  ((feedWeightKg ?? (capacityKg * feedPct / 100)) * 1000)
+                      .round();
               final daysLeft = avgDailyGrams > 0
                   ? (siloGrams / avgDailyGrams).floor()
                   : 0;
               return _SiloCard(
                 siloGrams: siloGrams,
                 daysLeft: daysLeft,
-                feedPct: reading.feedLevel,
+                feedPct: feedPct,
               );
             },
           ),
@@ -117,7 +165,7 @@ class FeedingAnalyticsScreen extends ConsumerWidget {
           // ── Feeding control + schedule management ────────────────
           _FeedingActionCard(
             motorOn: service.feederMotorOn,
-            onFeedNow: () => service.feedNow(),
+            onFeedNow: () => _handleFeedNow(context, service),
           ),
           const SizedBox(height: 14),
           _FeedingSchedulesCard(
@@ -136,6 +184,24 @@ class FeedingAnalyticsScreen extends ConsumerWidget {
         ],
       ),
     );
+  }
+
+  Future<void> _handleFeedNow(
+    BuildContext context,
+    MockIotService service,
+  ) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final error = await service.publishFeedCommand();
+    if (error == null) {
+      service.feedNow();
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Feed command sent to device.')),
+      );
+    } else {
+      messenger.showSnackBar(
+        SnackBar(content: Text('Feed command failed: $error')),
+      );
+    }
   }
 
   BarChartData _buildBarChart(List<dynamic> history, ThemeData theme) {

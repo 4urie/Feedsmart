@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../../core/supabase_config.dart';
 import '../domain/app_user.dart';
 import '../domain/user_role.dart';
 
@@ -18,6 +19,10 @@ class AuthRepository {
   };
 
   Future<AppUser> login(String username, String password) async {
+    if (SupabaseConfig.isConfigured) {
+      return _loginWithSupabase(username, password);
+    }
+
     // Simulate network round-trip.
     await Future.delayed(const Duration(milliseconds: 700));
     final key = username.toLowerCase().trim();
@@ -35,10 +40,20 @@ class AuthRepository {
     required String password,
     required UserRole role,
   }) async {
+    if (SupabaseConfig.isConfigured) {
+      return _registerWithSupabase(
+        username: username,
+        password: password,
+        role: role,
+      );
+    }
+
     await Future.delayed(const Duration(milliseconds: 700));
     final key = username.toLowerCase().trim();
     if (key.isEmpty || password.length < 6) {
-      throw Exception('Username must not be empty and password must be at least 6 characters');
+      throw Exception(
+        'Username must not be empty and password must be at least 6 characters',
+      );
     }
     // In demo mode, registration always succeeds (no server-side persistence).
     final user = AppUser(
@@ -51,6 +66,10 @@ class AuthRepository {
   }
 
   Future<AppUser?> restoreSession() async {
+    if (SupabaseConfig.isConfigured) {
+      return _restoreSupabaseSession();
+    }
+
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_sessionKey);
     if (raw == null) return null;
@@ -62,6 +81,10 @@ class AuthRepository {
   }
 
   Future<void> logout() async {
+    if (SupabaseConfig.isConfigured) {
+      await SupabaseConfig.client?.auth.signOut();
+    }
+
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_sessionKey);
   }
@@ -69,5 +92,93 @@ class AuthRepository {
   Future<void> _persistSession(AppUser user) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_sessionKey, jsonEncode(user.toJson()));
+  }
+
+  String _emailForUsername(String username) {
+    final key = username.toLowerCase().trim();
+    return key.contains('@') ? key : '$key@feedsmart.local';
+  }
+
+  Future<AppUser> _loginWithSupabase(String username, String password) async {
+    final client = SupabaseConfig.client;
+    if (client == null) throw Exception('Supabase is not configured');
+
+    final response = await client.auth.signInWithPassword(
+      email: _emailForUsername(username),
+      password: password,
+    );
+    final user = response.user;
+    if (user == null) throw Exception('Invalid username or password');
+
+    final appUser = await _profileForAuthUser(user.id);
+    await _persistSession(appUser);
+    return appUser;
+  }
+
+  Future<AppUser> _registerWithSupabase({
+    required String username,
+    required String password,
+    required UserRole role,
+  }) async {
+    final client = SupabaseConfig.client;
+    if (client == null) throw Exception('Supabase is not configured');
+
+    final key = username.toLowerCase().trim();
+    if (key.isEmpty || password.length < 6) {
+      throw Exception(
+        'Username must not be empty and password must be at least 6 characters',
+      );
+    }
+
+    final response = await client.auth.signUp(
+      email: _emailForUsername(key),
+      password: password,
+      data: {'username': key, 'role': role.storageKey},
+    );
+    final user = response.user;
+    if (user == null) {
+      throw Exception('Unable to create account');
+    }
+
+    final appUser = AppUser(id: user.id, username: key, role: role);
+    await _persistSession(appUser);
+    return appUser;
+  }
+
+  Future<AppUser?> _restoreSupabaseSession() async {
+    final user = SupabaseConfig.client?.auth.currentUser;
+    if (user == null) return null;
+
+    try {
+      return _profileForAuthUser(user.id);
+    } catch (_) {
+      return AppUser(
+        id: user.id,
+        username: user.email?.split('@').first ?? 'user',
+        role: UserRole.caretaker,
+      );
+    }
+  }
+
+  Future<AppUser> _profileForAuthUser(String authUserId) async {
+    final client = SupabaseConfig.client;
+    if (client == null) throw Exception('Supabase is not configured');
+
+    final row = await client
+        .from('profiles')
+        .select('id, username, role, is_active')
+        .eq('id', authUserId)
+        .maybeSingle();
+
+    if (row == null) {
+      throw Exception('User profile was not found');
+    }
+    final isActive = row['is_active'] as bool? ?? true;
+    if (!isActive) {
+      await client.auth.signOut();
+      throw Exception('This account has been disabled. Contact your admin.');
+    }
+
+    return AppUser.fromJson(Map<String, dynamic>.from(row));
   }
 }

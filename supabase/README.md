@@ -1,16 +1,17 @@
 # FeedSmart Supabase Setup
 
 1. Open your Supabase project, then go to SQL Editor.
-2. Run `schema.sql` to create the `public.pigs` table and policies.
-3. Get your Project URL and anon public key from Project Settings > API.
-4. Create a `.env` file in the project root:
+2. Run `schema.sql` to create/update the FeedSmart tables, auth profiles, role policies, and user-management RPCs.
+3. Optional: run `seed.sql` only if you want demo farm records (cages/pigs).
+4. Get your Project URL and anon public key from Project Settings > API.
+5. Create a `.env` file in the project root:
 
 ```env
 SUPABASE_URL=https://your-project-ref.supabase.co
 SUPABASE_ANON_KEY=your-anon-public-key
 ```
 
-5. Run the app:
+6. Run the app:
 
 ```powershell
 flutter run
@@ -26,5 +27,27 @@ flutter run `
 
 If those values are not provided, FeedSmart still starts with local mock data.
 
-The current policies allow anonymous read/write access because the app does not
-have user login yet. Add authentication before using this with real farm data.
+When Supabase is configured, use the Register screen to create either an Admin
+or Caretaker account. The app stores the role in `public.profiles` and uses
+Supabase Auth for sign in.
+
+Admin user management RPCs included in `schema.sql`:
+
+- `public.admin_create_caretaker(p_username text, p_password text)`:
+  creates a caretaker auth user + profile row.
+- `public.admin_disable_account(p_user_id uuid)`:
+  disables a non-admin profile and bans auth sign-in.
+
+The `profiles` table also includes `is_active` for disabled-account state.
+
+Tables created:
+
+- `profiles`
+- `cages`
+- `pigs`
+- `feeding_schedules`
+- `feeding_logs`
+- `sensor_readings`
+- `alerts`
+- `power_statuses`
+- `daily_consumption`
