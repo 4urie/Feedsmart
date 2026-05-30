@@ -138,16 +138,73 @@
     created_at timestamptz not null default now()
   );
 
+  create table if not exists public.feed_commands (
+    id bigserial primary key,
+    device_id text not null,
+    action text not null default 'feed',
+    status text not null default 'pending',
+    grams integer not null default 0 check (grams >= 0),
+    duration_seconds numeric(8, 2) not null default 5 check (duration_seconds >= 0),
+    created_at timestamptz not null default now(),
+    handled_at timestamptz,
+    updated_at timestamptz not null default now(),
+    constraint feed_commands_action_check check (action in ('feed')),
+    constraint feed_commands_status_check check (status in ('pending', 'processing', 'done', 'failed'))
+  );
+
+  create table if not exists public.rfid_scans (
+    id uuid primary key default gen_random_uuid(),
+    device_id text not null,
+    uid text not null check (length(trim(uid)) > 0),
+    scanned_at timestamptz not null default now(),
+    created_at timestamptz not null default now()
+  );
+
+  create table if not exists public.sensor_current (
+    device_id text primary key,
+    ambient_c numeric(5, 2) not null default 0,
+    object_c numeric(5, 2) not null default 0,
+    feed_weight_kg numeric(8, 2) not null default 0 check (feed_weight_kg >= 0),
+    air_quality_ppm numeric(8, 2) not null default 0 check (air_quality_ppm >= 0),
+    mq135_voltage numeric(6, 3) not null default 0 check (mq135_voltage >= 0),
+    updated_at timestamptz not null default now()
+  );
+
+  alter table public.sensor_current
+    add column if not exists air_quality_ppm numeric(8, 2) not null default 0,
+    add column if not exists mq135_voltage numeric(6, 3) not null default 0;
+
   create table if not exists public.sensor_readings (
     id uuid primary key default gen_random_uuid(),
+    device_id text,
     cage_id text references public.cages(id) on delete set null,
-    feed_level numeric(5, 2) not null check (feed_level between 0 and 100),
-    water_level numeric(5, 2) not null check (water_level between 0 and 100),
-    temperature numeric(5, 2) not null,
-    humidity numeric(5, 2) not null check (humidity between 0 and 100),
-    air_quality_ppm numeric(8, 2) not null check (air_quality_ppm >= 0),
-    timestamp timestamptz not null default now()
+    feed_level numeric(5, 2) not null default 0 check (feed_level between 0 and 100),
+    water_level numeric(5, 2) not null default 0 check (water_level between 0 and 100),
+    temperature numeric(5, 2) not null default 0,
+    humidity numeric(5, 2) not null default 0 check (humidity between 0 and 100),
+    air_quality_ppm numeric(8, 2) not null default 0 check (air_quality_ppm >= 0),
+    ambient_c numeric(5, 2),
+    object_c numeric(5, 2),
+    feed_weight_kg numeric(8, 2) check (feed_weight_kg is null or feed_weight_kg >= 0),
+    mq135_voltage numeric(6, 3) check (mq135_voltage is null or mq135_voltage >= 0),
+    timestamp timestamptz not null default now(),
+    created_at timestamptz not null default now()
   );
+
+  alter table public.sensor_readings
+    add column if not exists device_id text,
+    add column if not exists ambient_c numeric(5, 2),
+    add column if not exists object_c numeric(5, 2),
+    add column if not exists feed_weight_kg numeric(8, 2),
+    add column if not exists mq135_voltage numeric(6, 3),
+    add column if not exists created_at timestamptz not null default now();
+
+  alter table public.sensor_readings
+    alter column feed_level set default 0,
+    alter column water_level set default 0,
+    alter column temperature set default 0,
+    alter column humidity set default 0,
+    alter column air_quality_ppm set default 0;
 
   create table if not exists public.alerts (
     id uuid primary key default gen_random_uuid(),
@@ -177,6 +234,221 @@
     updated_at timestamptz not null default now()
   );
 
+  create table if not exists public.audit_logs (
+    id uuid primary key default gen_random_uuid(),
+    actor_id uuid references public.profiles(id) on delete set null,
+    actor_username text,
+    actor_role public.user_role,
+    action text not null,
+    entity_type text not null,
+    entity_id text,
+    entity_name text,
+    details jsonb not null default '{}'::jsonb,
+    created_at timestamptz not null default now()
+  );
+
+  create table if not exists public.task_handover_logs (
+    id uuid primary key default gen_random_uuid(),
+    note text not null check (length(trim(note)) > 0),
+    cage_id text references public.cages(id) on delete set null,
+    pig_rfid text references public.pigs(rfid) on delete set null,
+    created_by uuid references public.profiles(id) on delete set null default auth.uid(),
+    created_by_username text,
+    created_by_role public.user_role,
+    created_at timestamptz not null default now()
+  );
+
+  create index if not exists audit_logs_created_at_idx
+    on public.audit_logs (created_at desc);
+
+  create index if not exists audit_logs_actor_id_idx
+    on public.audit_logs (actor_id);
+
+  create index if not exists task_handover_logs_created_at_idx
+    on public.task_handover_logs (created_at desc);
+
+  create index if not exists task_handover_logs_created_by_idx
+    on public.task_handover_logs (created_by);
+
+  create index if not exists task_handover_logs_cage_id_idx
+    on public.task_handover_logs (cage_id);
+
+  create index if not exists rfid_scans_device_scanned_at_idx
+    on public.rfid_scans (device_id, scanned_at desc);
+
+  create or replace function public.set_task_handover_author()
+  returns trigger
+  language plpgsql
+  security definer
+  set search_path = public
+  as $$
+  declare
+    v_actor public.profiles%rowtype;
+  begin
+    if new.created_by is null then
+      new.created_by := auth.uid();
+    end if;
+
+    select *
+      into v_actor
+      from public.profiles
+      where id = new.created_by;
+
+    new.created_by_username := coalesce(new.created_by_username, v_actor.username);
+    new.created_by_role := coalesce(new.created_by_role, v_actor.role);
+
+    return new;
+  end;
+  $$;
+
+  create or replace function public.audit_table_change()
+  returns trigger
+  language plpgsql
+  security definer
+  set search_path = public
+  as $$
+  declare
+    v_actor public.profiles%rowtype;
+    v_action text;
+    v_entity_type text := tg_argv[0];
+    v_entity_id text;
+    v_entity_name text;
+    v_details jsonb := '{}'::jsonb;
+  begin
+    if auth.uid() is null then
+      return coalesce(new, old);
+    end if;
+
+    select *
+      into v_actor
+      from public.profiles
+      where id = auth.uid();
+
+    if tg_op = 'INSERT' then
+      v_action := 'create_' || v_entity_type;
+    elsif tg_op = 'DELETE' then
+      v_action := 'delete_' || v_entity_type;
+    else
+      v_action := 'update_' || v_entity_type;
+    end if;
+
+    if v_entity_type = 'pig' then
+      v_entity_id := coalesce(new.rfid, old.rfid);
+      v_entity_name := coalesce(new.name, old.name);
+      v_details := jsonb_build_object(
+        'cage_id', coalesce(new.cage_id, old.cage_id),
+        'stage', coalesce(new.stage, old.stage)
+      );
+    elsif v_entity_type = 'feeding_schedule' then
+      v_entity_id := coalesce(new.id, old.id);
+      v_entity_name := coalesce(new.name, old.name);
+      if tg_op = 'UPDATE' and new.enabled is distinct from old.enabled then
+        v_action := case when new.enabled then 'enable_schedule' else 'disable_schedule' end;
+      end if;
+      v_details := jsonb_build_object(
+        'hour', coalesce(new.hour, old.hour),
+        'minute', coalesce(new.minute, old.minute),
+        'grams', coalesce(new.grams, old.grams),
+        'enabled', coalesce(new.enabled, old.enabled)
+      );
+    elsif v_entity_type = 'feeding_log' then
+      v_entity_id := coalesce(new.id, old.id);
+      v_entity_name := coalesce(new.schedule_name, old.schedule_name);
+      v_action := 'trigger_feeding';
+      v_details := jsonb_build_object(
+        'cage_id', new.cage_id,
+        'trigger', new.trigger,
+        'grams', new.grams,
+        'status', new.status
+      );
+    elsif v_entity_type = 'feed_command' then
+      v_entity_id := coalesce(new.id::text, old.id::text);
+      v_entity_name := coalesce(new.device_id, old.device_id);
+      v_action := 'trigger_feeding';
+      v_details := jsonb_build_object(
+        'device_id', new.device_id,
+        'grams', new.grams,
+        'duration_seconds', new.duration_seconds,
+        'status', new.status
+      );
+    elsif v_entity_type = 'alert' then
+      if tg_op <> 'UPDATE' or new.acknowledged is not true or old.acknowledged is true then
+        return new;
+      end if;
+      v_entity_id := new.id::text;
+      v_entity_name := new.message;
+      v_action := 'acknowledge_alert';
+      v_details := jsonb_build_object('type', new.type, 'severity', new.severity);
+    elsif v_entity_type = 'user' then
+      if tg_op <> 'UPDATE' or new.is_active is not false or old.is_active is false then
+        return new;
+      end if;
+      v_entity_id := new.id::text;
+      v_entity_name := new.username;
+      v_action := 'disable_account';
+      v_details := jsonb_build_object('role', new.role);
+    end if;
+
+    insert into public.audit_logs (
+      actor_id,
+      actor_username,
+      actor_role,
+      action,
+      entity_type,
+      entity_id,
+      entity_name,
+      details
+    )
+    values (
+      auth.uid(),
+      v_actor.username,
+      v_actor.role,
+      v_action,
+      v_entity_type,
+      v_entity_id,
+      v_entity_name,
+      v_details
+    );
+
+    return coalesce(new, old);
+  end;
+  $$;
+
+  drop trigger if exists task_handover_logs_set_author on public.task_handover_logs;
+  create trigger task_handover_logs_set_author
+  before insert on public.task_handover_logs
+  for each row execute function public.set_task_handover_author();
+
+  drop trigger if exists pigs_audit_changes on public.pigs;
+  create trigger pigs_audit_changes
+  after insert or update or delete on public.pigs
+  for each row execute function public.audit_table_change('pig');
+
+  drop trigger if exists feeding_schedules_audit_changes on public.feeding_schedules;
+  create trigger feeding_schedules_audit_changes
+  after insert or update or delete on public.feeding_schedules
+  for each row execute function public.audit_table_change('feeding_schedule');
+
+  drop trigger if exists feeding_logs_audit_changes on public.feeding_logs;
+  create trigger feeding_logs_audit_changes
+  after insert on public.feeding_logs
+  for each row execute function public.audit_table_change('feeding_log');
+
+  drop trigger if exists feed_commands_audit_changes on public.feed_commands;
+  create trigger feed_commands_audit_changes
+  after insert on public.feed_commands
+  for each row execute function public.audit_table_change('feed_command');
+
+  drop trigger if exists alerts_audit_acknowledgement on public.alerts;
+  create trigger alerts_audit_acknowledgement
+  after update on public.alerts
+  for each row execute function public.audit_table_change('alert');
+
+  drop trigger if exists profiles_audit_disable on public.profiles;
+  create trigger profiles_audit_disable
+  after update on public.profiles
+  for each row execute function public.audit_table_change('user');
+
   drop trigger if exists profiles_set_updated_at on public.profiles;
   create trigger profiles_set_updated_at
   before update on public.profiles
@@ -195,6 +467,11 @@
   drop trigger if exists feeding_schedules_set_updated_at on public.feeding_schedules;
   create trigger feeding_schedules_set_updated_at
   before update on public.feeding_schedules
+  for each row execute function public.set_updated_at();
+
+  drop trigger if exists feed_commands_set_updated_at on public.feed_commands;
+  create trigger feed_commands_set_updated_at
+  before update on public.feed_commands
   for each row execute function public.set_updated_at();
 
   drop trigger if exists daily_consumption_set_updated_at on public.daily_consumption;
@@ -250,6 +527,65 @@
   stable
   as $$
     select role from public.profiles where id = auth.uid()
+  $$;
+
+  create or replace function public.write_audit_log(
+    p_action text,
+    p_entity_type text,
+    p_entity_id text default null,
+    p_entity_name text default null,
+    p_details jsonb default '{}'::jsonb
+  )
+  returns uuid
+  language plpgsql
+  security definer
+  set search_path = public
+  as $$
+  declare
+    v_actor public.profiles%rowtype;
+    v_log_id uuid;
+  begin
+    if auth.uid() is null then
+      raise exception 'Authentication required';
+    end if;
+
+    if nullif(trim(p_action), '') is null then
+      raise exception 'Audit action is required';
+    end if;
+
+    if nullif(trim(p_entity_type), '') is null then
+      raise exception 'Audit entity type is required';
+    end if;
+
+    select *
+      into v_actor
+      from public.profiles
+      where id = auth.uid();
+
+    insert into public.audit_logs (
+      actor_id,
+      actor_username,
+      actor_role,
+      action,
+      entity_type,
+      entity_id,
+      entity_name,
+      details
+    )
+    values (
+      auth.uid(),
+      v_actor.username,
+      v_actor.role,
+      lower(trim(p_action)),
+      lower(trim(p_entity_type)),
+      nullif(trim(p_entity_id), ''),
+      nullif(trim(p_entity_name), ''),
+      coalesce(p_details, '{}'::jsonb)
+    )
+    returning id into v_log_id;
+
+    return v_log_id;
+  end;
   $$;
 
   create or replace function public.admin_create_caretaker(
@@ -359,6 +695,14 @@
           is_active = true
       where id = v_new_user_id;
 
+    perform public.write_audit_log(
+      'create_caretaker',
+      'user',
+      v_new_user_id::text,
+      v_username,
+      jsonb_build_object('role', 'caretaker')
+    );
+
     return v_new_user_id;
   end;
   $$;
@@ -371,11 +715,18 @@
   as $$
   declare
     v_caller_role public.user_role;
+    v_target_username text;
   begin
     v_caller_role := public.current_user_role();
     if v_caller_role is distinct from 'admin'::public.user_role then
       raise exception 'Only admins can disable accounts';
     end if;
+
+    select username
+      into v_target_username
+      from public.profiles
+      where id = p_user_id
+        and role <> 'admin';
 
     update public.profiles
       set is_active = false
@@ -385,9 +736,20 @@
     update auth.users
       set banned_until = now() + interval '100 years'
       where id = p_user_id;
+
+    if v_target_username is not null then
+      perform public.write_audit_log(
+        'disable_account',
+        'user',
+        p_user_id::text,
+        v_target_username,
+        '{}'::jsonb
+      );
+    end if;
   end;
   $$;
 
+  grant execute on function public.write_audit_log(text, text, text, text, jsonb) to authenticated;
   grant execute on function public.admin_create_caretaker(text, text) to authenticated;
   grant execute on function public.admin_disable_account(uuid) to authenticated;
 
@@ -396,10 +758,15 @@
   alter table public.pigs enable row level security;
   alter table public.feeding_schedules enable row level security;
   alter table public.feeding_logs enable row level security;
+  alter table public.feed_commands enable row level security;
+  alter table public.rfid_scans enable row level security;
+  alter table public.sensor_current enable row level security;
   alter table public.sensor_readings enable row level security;
   alter table public.alerts enable row level security;
   alter table public.power_statuses enable row level security;
   alter table public.daily_consumption enable row level security;
+  alter table public.audit_logs enable row level security;
+  alter table public.task_handover_logs enable row level security;
 
   drop policy if exists "Users can read their own profile" on public.profiles;
   create policy "Users can read their own profile"
@@ -465,6 +832,50 @@
   to authenticated
   with check (public.current_user_role() in ('admin', 'caretaker'));
 
+  drop policy if exists "Authenticated users insert feed commands" on public.feed_commands;
+  create policy "Authenticated users insert feed commands"
+  on public.feed_commands for insert
+  to authenticated
+  with check (public.current_user_role() in ('admin', 'caretaker'));
+
+  drop policy if exists "Devices read feed commands" on public.feed_commands;
+  create policy "Devices read feed commands"
+  on public.feed_commands for select
+  to anon
+  using (true);
+
+  drop policy if exists "Devices update feed commands" on public.feed_commands;
+  create policy "Devices update feed commands"
+  on public.feed_commands for update
+  to anon
+  using (true)
+  with check (true);
+
+  drop policy if exists "Authenticated users read RFID scans" on public.rfid_scans;
+  create policy "Authenticated users read RFID scans"
+  on public.rfid_scans for select
+  to authenticated
+  using (true);
+
+  drop policy if exists "Devices insert RFID scans" on public.rfid_scans;
+  create policy "Devices insert RFID scans"
+  on public.rfid_scans for insert
+  to anon
+  with check (true);
+
+  drop policy if exists "Authenticated users read current sensors" on public.sensor_current;
+  create policy "Authenticated users read current sensors"
+  on public.sensor_current for select
+  to authenticated
+  using (true);
+
+  drop policy if exists "Devices upsert current sensors" on public.sensor_current;
+  create policy "Devices upsert current sensors"
+  on public.sensor_current for all
+  to anon
+  using (true)
+  with check (true);
+
   drop policy if exists "Authenticated users read sensor readings" on public.sensor_readings;
   create policy "Authenticated users read sensor readings"
   on public.sensor_readings for select
@@ -476,6 +887,12 @@
   on public.sensor_readings for insert
   to authenticated
   with check (public.current_user_role() in ('admin', 'caretaker'));
+
+  drop policy if exists "Devices insert sensor readings" on public.sensor_readings;
+  create policy "Devices insert sensor readings"
+  on public.sensor_readings for insert
+  to anon
+  with check (true);
 
   drop policy if exists "Authenticated users read alerts" on public.alerts;
   create policy "Authenticated users read alerts"
@@ -513,6 +930,30 @@
   on public.daily_consumption for all
   to authenticated
   using (public.current_user_role() in ('admin', 'caretaker'))
+  with check (public.current_user_role() in ('admin', 'caretaker'));
+
+  drop policy if exists "Admins read all audit logs" on public.audit_logs;
+  create policy "Admins read all audit logs"
+  on public.audit_logs for select
+  to authenticated
+  using (public.current_user_role() = 'admin');
+
+  drop policy if exists "Users read own audit logs" on public.audit_logs;
+  create policy "Users read own audit logs"
+  on public.audit_logs for select
+  to authenticated
+  using (actor_id = auth.uid());
+
+  drop policy if exists "Authenticated users read handover logs" on public.task_handover_logs;
+  create policy "Authenticated users read handover logs"
+  on public.task_handover_logs for select
+  to authenticated
+  using (true);
+
+  drop policy if exists "Authenticated users insert handover logs" on public.task_handover_logs;
+  create policy "Authenticated users insert handover logs"
+  on public.task_handover_logs for insert
+  to authenticated
   with check (public.current_user_role() in ('admin', 'caretaker'));
 
   -- Optional seed data moved to supabase/seed.sql.

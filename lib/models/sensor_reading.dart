@@ -5,7 +5,7 @@ class SensorReading {
   final double objectTemperature;
   final double humidity;
 
-  /// Air quality in ppm (MQ135 sensor mock). Higher = worse.
+  /// Raw/general MQ135 air-quality indicator. Higher = worse.
   final double airQualityPpm;
   final DateTime timestamp;
 

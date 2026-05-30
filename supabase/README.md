@@ -47,6 +47,7 @@ Tables created:
 - `pigs`
 - `feeding_schedules`
 - `feeding_logs`
+- `feed_commands`
 - `sensor_readings`
 - `alerts`
 - `power_statuses`

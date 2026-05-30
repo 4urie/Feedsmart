@@ -26,7 +26,6 @@ import '../features/settings/presentation/settings_screen.dart';
 import '../features/shell/main_shell.dart';
 import '../features/shell/more_screen.dart';
 import '../features/solar/presentation/solar_screen.dart';
-import '../screens/dispenser_screen.dart';
 
 /// ChangeNotifier that bridges Riverpod auth state → GoRouter refresh.
 ///
@@ -184,10 +183,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                   GoRoute(
                     path: 'feeding',
                     builder: (_, _) => const FeedingAnalyticsScreen(),
-                  ),
-                  GoRoute(
-                    path: 'dispenser',
-                    builder: (_, _) => const DispenserScreen(),
                   ),
                   GoRoute(
                     path: 'notifications',

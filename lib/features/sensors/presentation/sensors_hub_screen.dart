@@ -12,6 +12,7 @@ class SensorsHubScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final sensorAsync = ref.watch(sensorReadingProvider);
     final farmTempAsync = ref.watch(farmTemperatureProvider);
+    final airCurrentAsync = ref.watch(airQualityCurrentProvider);
     final powerAsync = ref.watch(powerStatusProvider);
 
     return Scaffold(
@@ -20,17 +21,21 @@ class SensorsHubScreen extends ConsumerWidget {
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => Center(child: Text('Error: $e')),
         data: (reading) {
-            final ambientTemp =
+          final ambientTemp =
               farmTempAsync.value?.ambientC ?? reading.temperature;
-              final critical = ambientTemp >= 38;
-              final coolingNeeded = ambientTemp >= 34;
-              final warm = ambientTemp >= 30 && ambientTemp < 34;
-          final airPpm = reading.airQualityPpm;
-          final airLevel = airPpm > 500
+          final critical = ambientTemp >= 38;
+          final coolingNeeded = ambientTemp >= 34;
+          final warm = ambientTemp >= 30 && ambientTemp < 34;
+          final airValue = airCurrentAsync.value?.value;
+          final airLevel = airValue == null
+              ? StatusLevel.info
+              : airValue > 200
               ? StatusLevel.danger
-              : airPpm > 350
-                  ? StatusLevel.warning
-                  : StatusLevel.safe;
+              : airValue > 100
+              ? StatusLevel.warning
+              : airValue > 50
+              ? StatusLevel.info
+              : StatusLevel.safe;
 
           return LayoutBuilder(
             builder: (context, constraints) {
@@ -53,8 +58,8 @@ class SensorsHubScreen extends ConsumerWidget {
                     sub: reading.feedLevel < 10
                         ? 'Critically Low'
                         : reading.feedLevel < 25
-                            ? 'Running Low'
-                            : 'Normal',
+                        ? 'Running Low'
+                        : 'Normal',
                     statusLevel: reading.feedLevel < 25
                         ? StatusLevel.warning
                         : StatusLevel.safe,
@@ -70,8 +75,8 @@ class SensorsHubScreen extends ConsumerWidget {
                     sub: reading.waterLevel < 10
                         ? 'Critically Low'
                         : reading.waterLevel < 25
-                            ? 'Running Low'
-                            : 'Normal',
+                        ? 'Running Low'
+                        : 'Normal',
                     statusLevel: reading.waterLevel < 25
                         ? StatusLevel.warning
                         : StatusLevel.safe,
@@ -80,24 +85,24 @@ class SensorsHubScreen extends ConsumerWidget {
                   _SensorTile(
                     icon: Icons.thermostat,
                     color: critical
-                      ? Colors.red.shade700
-                      : coolingNeeded
+                        ? Colors.red.shade700
+                        : coolingNeeded
                         ? Colors.red.shade600
                         : warm
-                          ? Colors.orange.shade700
-                          : Colors.green.shade600,
+                        ? Colors.orange.shade700
+                        : Colors.green.shade600,
                     label: 'Temperature',
                     value: '${ambientTemp.toStringAsFixed(1)}°C',
                     sub: critical
-                      ? 'Critical'
-                      : coolingNeeded
+                        ? 'Critical'
+                        : coolingNeeded
                         ? 'Cooling ON'
                         : warm
-                          ? 'Warm'
-                          : 'Normal',
+                        ? 'Warm'
+                        : 'Normal',
                     statusLevel: critical
-                      ? StatusLevel.danger
-                      : (coolingNeeded || warm)
+                        ? StatusLevel.danger
+                        : (coolingNeeded || warm)
                         ? StatusLevel.warning
                         : StatusLevel.safe,
                     onTap: () => context.push('/app/sensors/temperature'),
@@ -107,15 +112,19 @@ class SensorsHubScreen extends ConsumerWidget {
                     color: airLevel == StatusLevel.danger
                         ? Colors.red.shade600
                         : airLevel == StatusLevel.warning
-                            ? Colors.orange.shade700
-                            : Colors.teal.shade600,
+                        ? Colors.orange.shade700
+                        : Colors.teal.shade600,
                     label: 'Air Quality',
-                    value: '${airPpm.toStringAsFixed(0)} ppm',
-                    sub: airPpm > 500
-                        ? 'Dangerous'
-                        : airPpm > 350
-                            ? 'Poor'
-                            : 'Safe',
+                    value: airValue?.toStringAsFixed(0) ?? '--',
+                    sub: airValue == null
+                        ? 'Waiting'
+                        : airValue > 200
+                        ? 'Poor'
+                        : airValue > 100
+                        ? 'Warning'
+                        : airValue > 50
+                        ? 'Moderate'
+                        : 'Good',
                     statusLevel: airLevel,
                     onTap: () => context.push('/app/sensors/air'),
                   ),
@@ -147,8 +156,8 @@ class SensorsHubScreen extends ConsumerWidget {
                       statusLevel: power.batteryPercent < 20
                           ? StatusLevel.danger
                           : power.batteryPercent < 40
-                              ? StatusLevel.warning
-                              : StatusLevel.safe,
+                          ? StatusLevel.warning
+                          : StatusLevel.safe,
                       onTap: () => context.push('/app/sensors/solar'),
                     ),
                   ),
@@ -215,14 +224,20 @@ class _SensorTile extends StatelessWidget {
                     child: Icon(icon, color: color, size: 22),
                   ),
                   const Spacer(),
-                  const Icon(Icons.arrow_forward_ios,
-                      size: 12, color: Colors.grey),
+                  const Icon(
+                    Icons.arrow_forward_ios,
+                    size: 12,
+                    color: Colors.grey,
+                  ),
                 ],
               ),
               const SizedBox(height: 12),
-              Text(label,
-                  style: theme.textTheme.labelMedium?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant)),
+              Text(
+                label,
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
               const SizedBox(height: 4),
               Text(
                 value,

@@ -24,6 +24,7 @@ class DashboardScreen extends ConsumerWidget {
     final sensorAsync = ref.watch(sensorReadingProvider);
     final farmTempAsync = ref.watch(farmTemperatureProvider);
     final feedCurrentAsync = ref.watch(feedCurrentProvider);
+    final airCurrentAsync = ref.watch(airQualityCurrentProvider);
     final powerAsync = ref.watch(powerStatusProvider);
     final pigs = ref.watch(pigsNotifierProvider);
     final activeCages = ref.watch(activeCagesCountProvider);
@@ -38,12 +39,18 @@ class DashboardScreen extends ConsumerWidget {
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('$greeting, ${user?.username ?? 'Farmer'}!',
-                style: theme.textTheme.titleMedium
-                    ?.copyWith(fontWeight: FontWeight.w700)),
-            Text('FeedSmart Dashboard',
-                style: theme.textTheme.labelSmall
-                    ?.copyWith(color: cs.onSurfaceVariant)),
+            Text(
+              '$greeting, ${user?.username ?? 'Farmer'}!',
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            Text(
+              'FeedSmart Dashboard',
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: cs.onSurfaceVariant,
+              ),
+            ),
           ],
         ),
         actions: [
@@ -60,9 +67,10 @@ class DashboardScreen extends ConsumerWidget {
                 ),
                 backgroundColor: cs.primaryContainer,
                 labelStyle: TextStyle(
-                    color: cs.onPrimaryContainer,
-                    fontWeight: FontWeight.w600,
-                    fontSize: 12),
+                  color: cs.onPrimaryContainer,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 12,
+                ),
                 padding: EdgeInsets.zero,
               ),
             ),
@@ -72,20 +80,20 @@ class DashboardScreen extends ConsumerWidget {
         onRefresh: () async =>
             await Future.delayed(const Duration(milliseconds: 400)),
         child: sensorAsync.when(
-          loading: () =>
-              const Center(child: CircularProgressIndicator()),
-          error: (e, _) =>
-              Center(child: Text('Sensor error: $e')),
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (e, _) => Center(child: Text('Sensor error: $e')),
           data: (reading) {
             final feedWeightKg = feedCurrentAsync.value?.weightKg;
             final feedCapacityKg = 50.0;
             final feedLevelFromWeight = feedWeightKg == null
                 ? null
                 : ((feedWeightKg / feedCapacityKg) * 100)
-                    .clamp(0, 100)
-                    .toDouble();
+                      .clamp(0, 100)
+                      .toDouble();
             final feedLevel = feedLevelFromWeight ?? reading.feedLevel;
-            final ambientTemp = farmTempAsync.value?.ambientC ?? reading.temperature;
+            final ambientTemp =
+                farmTempAsync.value?.ambientC ?? reading.temperature;
+            final airQualityValue = airCurrentAsync.value?.value;
             final critical = ambientTemp >= 38;
             final coolingNeeded = ambientTemp >= 34;
             final warm = ambientTemp >= 30 && ambientTemp < 34;
@@ -96,7 +104,7 @@ class DashboardScreen extends ConsumerWidget {
                 temperature: ambientTemp,
                 objectTemperature: reading.objectTemperature,
                 humidity: reading.humidity,
-                airQualityPpm: reading.airQualityPpm,
+                airQualityPpm: airQualityValue ?? 0,
                 timestamp: reading.timestamp,
               ),
             );
@@ -140,6 +148,7 @@ class DashboardScreen extends ConsumerWidget {
                   critical: critical,
                   warm: warm,
                   feedLevelOverride: feedLevelFromWeight,
+                  airQualityValue: airQualityValue,
                 ),
                 const SizedBox(height: 14),
 
@@ -152,24 +161,19 @@ class DashboardScreen extends ConsumerWidget {
                     onPressed: () => context.go('/app/more/feeding'),
                   ),
                 ),
-                _DailyFeedChart(
-                    history: service.penConsumptionHistory),
+                _DailyFeedChart(history: service.penConsumptionHistory),
                 const SizedBox(height: 14),
 
                 // ── Recent alerts ────────────────────────────────────
                 SectionHeader(
                   title: 'Active Alerts',
                   trailing: TextButton.icon(
-                    icon: const Icon(Icons.notifications_outlined,
-                        size: 16),
+                    icon: const Icon(Icons.notifications_outlined, size: 16),
                     label: const Text('See All'),
-                    onPressed: () =>
-                        context.go('/app/more/notifications'),
+                    onPressed: () => context.go('/app/more/notifications'),
                   ),
                 ),
-                ...service.alerts
-                    .take(3)
-                    .map((a) => _AlertTile(alert: a)),
+                ...service.alerts.take(3).map((a) => _AlertTile(alert: a)),
                 const SizedBox(height: 8),
               ],
             );
@@ -234,14 +238,18 @@ class _KpiRow extends StatelessWidget {
               label: 'Feed Level',
               value: '${feedLevel.toStringAsFixed(0)}%',
               icon: Icons.grass_rounded,
-              color: feedLevel < 25 ? Colors.red.shade600 : Colors.green.shade600,
+              color: feedLevel < 25
+                  ? Colors.red.shade600
+                  : Colors.green.shade600,
               onTap: () => GoRouter.of(context).go('/app/sensors/feed'),
             ),
             KpiCard(
               label: 'Water Level',
               value: '${waterLevel.toStringAsFixed(0)}%',
               icon: Icons.water_drop_outlined,
-              color: waterLevel < 25 ? Colors.red.shade600 : Colors.blue.shade600,
+              color: waterLevel < 25
+                  ? Colors.red.shade600
+                  : Colors.blue.shade600,
               onTap: () => GoRouter.of(context).go('/app/sensors/water'),
             ),
           ],
@@ -306,22 +314,22 @@ class _PowerBanner extends StatelessWidget {
                 children: [
                   Text(
                     '${power.source.label}  •  Battery ${power.batteryPercent}%',
-                    style: theme.textTheme.titleSmall
-                        ?.copyWith(fontWeight: FontWeight.w700),
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                   Text(
                     'Solar ${power.solarWatts.toStringAsFixed(0)} W output',
-                    style: theme.textTheme.bodySmall
-                        ?.copyWith(color: cs.onSurfaceVariant),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: cs.onSurfaceVariant,
+                    ),
                   ),
                 ],
               ),
             ),
             StatusBadge(
               label: power.online ? 'Online' : 'Autonomous',
-              level: power.online
-                  ? StatusLevel.ok
-                  : StatusLevel.warning,
+              level: power.online ? StatusLevel.ok : StatusLevel.warning,
             ),
           ],
         ),
@@ -399,6 +407,7 @@ class _SensorGrid extends StatelessWidget {
   final bool critical;
   final bool warm;
   final double? feedLevelOverride;
+  final double? airQualityValue;
   const _SensorGrid({
     required this.reading,
     required this.ambientTemp,
@@ -406,14 +415,21 @@ class _SensorGrid extends StatelessWidget {
     required this.critical,
     required this.warm,
     required this.feedLevelOverride,
+    required this.airQualityValue,
   });
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
-    Widget tile(String label, String value, IconData icon, Color color,
-        {String? sub, VoidCallback? onTap}) {
+    Widget tile(
+      String label,
+      String value,
+      IconData icon,
+      Color color, {
+      String? sub,
+      VoidCallback? onTap,
+    }) {
       return GestureDetector(
         onTap: onTap,
         child: Card(
@@ -435,11 +451,13 @@ class _SensorGrid extends StatelessWidget {
                     ),
                     const SizedBox(width: 8),
                     Expanded(
-                      child: Text(label,
-                          style: theme.textTheme.labelMedium?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                          overflow: TextOverflow.ellipsis),
+                      child: Text(
+                        label,
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                   ],
                 ),
@@ -455,9 +473,12 @@ class _SensorGrid extends StatelessWidget {
                   ),
                 ),
                 if (sub != null)
-                  Text(sub,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant)),
+                  Text(
+                    sub,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
               ],
             ),
           ),
@@ -466,17 +487,24 @@ class _SensorGrid extends StatelessWidget {
     }
 
     final feedLevel = feedLevelOverride ?? (reading.feedLevel as double);
-    final airPpm = (reading.airQualityPpm as double);
-    final airStatus = airPpm > 500
-        ? 'Dangerous'
-        : airPpm > 350
-            ? 'Warning'
-            : 'Safe';
-    final airColor = airPpm > 500
+    final airStatus = airQualityValue == null
+        ? 'Waiting'
+        : airQualityValue! > 200
+        ? 'Poor'
+        : airQualityValue! > 100
+        ? 'Warning'
+        : airQualityValue! > 50
+        ? 'Moderate'
+        : 'Good';
+    final airColor = airQualityValue == null
+        ? Colors.blue.shade600
+        : airQualityValue! > 200
         ? Colors.red.shade600
-        : airPpm > 350
-            ? Colors.orange.shade700
-            : Colors.teal.shade600;
+        : airQualityValue! > 100
+        ? Colors.orange.shade700
+        : airQualityValue! > 50
+        ? Colors.blue.shade600
+        : Colors.teal.shade600;
 
     return GridView.count(
       crossAxisCount: 2,
@@ -491,19 +519,19 @@ class _SensorGrid extends StatelessWidget {
           '${ambientTemp.toStringAsFixed(1)}°C',
           Icons.thermostat,
           critical
-            ? Colors.red.shade700
-            : coolingNeeded
+              ? Colors.red.shade700
+              : coolingNeeded
               ? Colors.red.shade600
               : warm
-                ? Colors.orange.shade700
-                : Colors.green.shade600,
+              ? Colors.orange.shade700
+              : Colors.green.shade600,
           sub: critical
-            ? 'Critical'
-            : coolingNeeded
+              ? 'Critical'
+              : coolingNeeded
               ? 'Cooling ON'
               : warm
-                ? 'Warm'
-                : 'Normal',
+              ? 'Warm'
+              : 'Normal',
           onTap: () => GoRouter.of(context).go('/app/sensors/temperature'),
         ),
         tile(
@@ -513,13 +541,13 @@ class _SensorGrid extends StatelessWidget {
           feedLevel < 10
               ? Colors.red.shade600
               : feedLevel < 25
-                  ? Colors.orange.shade700
-                  : Colors.green.shade600,
+              ? Colors.orange.shade700
+              : Colors.green.shade600,
           sub: feedLevel < 10
               ? 'Critical'
               : feedLevel < 25
-                  ? 'Low'
-                  : 'Normal',
+              ? 'Low'
+              : 'Normal',
           onTap: () => GoRouter.of(context).go('/app/sensors/feed'),
         ),
         tile(
@@ -531,7 +559,7 @@ class _SensorGrid extends StatelessWidget {
         ),
         tile(
           'Air Quality',
-          '${airPpm.toStringAsFixed(0)} ppm',
+          airQualityValue?.toStringAsFixed(0) ?? '--',
           Icons.air,
           airColor,
           sub: airStatus,
@@ -565,8 +593,7 @@ class _DailyFeedChart extends StatelessWidget {
             toY: (c.feedGrams as int) / 1000.0,
             color: feedColor,
             width: 14,
-            borderRadius:
-                const BorderRadius.vertical(top: Radius.circular(4)),
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(4)),
           ),
         ],
       );
@@ -604,8 +631,9 @@ class _DailyFeedChart extends StatelessWidget {
                       return Text(
                         _day(history[idx].date as DateTime),
                         style: theme.textTheme.labelSmall?.copyWith(
-                            fontSize: 9,
-                            color: theme.colorScheme.onSurfaceVariant),
+                          fontSize: 9,
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
                       );
                     },
                   ),
@@ -618,26 +646,29 @@ class _DailyFeedChart extends StatelessWidget {
                     getTitlesWidget: (v, _) => Text(
                       '${v.toStringAsFixed(0)}kg',
                       style: theme.textTheme.labelSmall?.copyWith(
-                          fontSize: 8,
-                          color: theme.colorScheme.onSurfaceVariant),
+                        fontSize: 8,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
                     ),
                   ),
                 ),
                 topTitles: const AxisTitles(
-                    sideTitles: SideTitles(showTitles: false)),
+                  sideTitles: SideTitles(showTitles: false),
+                ),
                 rightTitles: const AxisTitles(
-                    sideTitles: SideTitles(showTitles: false)),
+                  sideTitles: SideTitles(showTitles: false),
+                ),
               ),
               barTouchData: BarTouchData(
                 touchTooltipData: BarTouchTooltipData(
-                  getTooltipColor: (_) =>
-                      theme.colorScheme.inverseSurface,
+                  getTooltipColor: (_) => theme.colorScheme.inverseSurface,
                   getTooltipItem: (group, gi, rod, ri) => BarTooltipItem(
                     '${rod.toY.toStringAsFixed(1)} kg',
                     TextStyle(
-                        color: theme.colorScheme.onInverseSurface,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600),
+                      color: theme.colorScheme.onInverseSurface,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
               ),
@@ -710,15 +741,17 @@ class _AlertTile extends StatelessWidget {
         ),
         title: Text(
           alert.message,
-          style: theme.textTheme.bodyMedium
-              ?.copyWith(fontWeight: FontWeight.w600),
+          style: theme.textTheme.bodyMedium?.copyWith(
+            fontWeight: FontWeight.w600,
+          ),
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
         ),
         trailing: Text(
           _timeAgo(),
-          style: theme.textTheme.labelSmall
-              ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+          style: theme.textTheme.labelSmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
         ),
         dense: true,
       ),

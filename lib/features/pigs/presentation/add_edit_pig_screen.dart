@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../models/pig.dart';
+import '../../../features/activity/data/activity_repository.dart';
 import '../../../features/cages/data/cages_repository.dart';
 import '../data/pigs_repository.dart';
 import '../../../core/supabase_config.dart';
@@ -14,8 +15,7 @@ class AddEditPigScreen extends ConsumerStatefulWidget {
   const AddEditPigScreen({super.key, this.rfid});
 
   @override
-  ConsumerState<AddEditPigScreen> createState() =>
-      _AddEditPigScreenState();
+  ConsumerState<AddEditPigScreen> createState() => _AddEditPigScreenState();
 }
 
 class _AddEditPigScreenState extends ConsumerState<AddEditPigScreen> {
@@ -52,10 +52,10 @@ class _AddEditPigScreenState extends ConsumerState<AddEditPigScreen> {
     _rfidCtrl = TextEditingController(text: existing?.rfid ?? '');
     _nameCtrl = TextEditingController(text: existing?.name ?? '');
     _breedCtrl = TextEditingController(text: existing?.breed ?? '');
-    _ageCtrl = TextEditingController(
-        text: existing?.ageDays.toString() ?? '');
+    _ageCtrl = TextEditingController(text: existing?.ageDays.toString() ?? '');
     _weightCtrl = TextEditingController(
-        text: existing?.weightKg.toStringAsFixed(1) ?? '');
+      text: existing?.weightKg.toStringAsFixed(1) ?? '',
+    );
     _notesCtrl = TextEditingController(text: existing?.notes ?? '');
 
     if (existing != null) {
@@ -81,7 +81,7 @@ class _AddEditPigScreenState extends ConsumerState<AddEditPigScreen> {
       _breedCtrl,
       _ageCtrl,
       _weightCtrl,
-      _notesCtrl
+      _notesCtrl,
     ]) {
       c.dispose();
     }
@@ -139,8 +139,38 @@ class _AddEditPigScreenState extends ConsumerState<AddEditPigScreen> {
     final notifier = ref.read(pigsNotifierProvider.notifier);
     if (_isEditing) {
       notifier.updatePig(pig);
+      unawaited(
+        ref
+            .read(activityRepositoryProvider)
+            .recordAudit(
+              action: 'update_pig',
+              entityType: 'pig',
+              entityId: pig.rfid,
+              entityName: pig.name,
+              details: {
+                'cage_id': pig.cageId,
+                'stage': pig.stage.name,
+                'feeding_status': pig.status.name,
+              },
+            ),
+      );
     } else {
       notifier.addPig(pig);
+      unawaited(
+        ref
+            .read(activityRepositoryProvider)
+            .recordAudit(
+              action: 'create_pig',
+              entityType: 'pig',
+              entityId: pig.rfid,
+              entityName: pig.name,
+              details: {
+                'cage_id': pig.cageId,
+                'stage': pig.stage.name,
+                'feeding_status': pig.status.name,
+              },
+            ),
+      );
     }
 
     // Sync cage assignment
@@ -152,9 +182,9 @@ class _AddEditPigScreenState extends ConsumerState<AddEditPigScreen> {
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-          content: Text(
-              _isEditing ? 'Pig updated.' : 'Pig "${pig.name}" added.'),
-          backgroundColor: Colors.green.shade700),
+        content: Text(_isEditing ? 'Pig updated.' : 'Pig "${pig.name}" added.'),
+        backgroundColor: Colors.green.shade700,
+      ),
     );
     context.pop();
   }
@@ -166,9 +196,7 @@ class _AddEditPigScreenState extends ConsumerState<AddEditPigScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text(_isEditing ? 'Edit Pig' : 'Add New Pig'),
-        actions: [
-          TextButton(onPressed: _save, child: const Text('Save')),
-        ],
+        actions: [TextButton(onPressed: _save, child: const Text('Save'))],
       ),
       body: Form(
         key: _formKey,
@@ -221,24 +249,27 @@ class _AddEditPigScreenState extends ConsumerState<AddEditPigScreen> {
                     ),
                     validator: (v) =>
                         (v != null && v.isNotEmpty && int.tryParse(v) == null)
-                            ? 'Enter a number'
-                            : null,
+                        ? 'Enter a number'
+                        : null,
                   ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: TextFormField(
                     controller: _weightCtrl,
-                    keyboardType:
-                        const TextInputType.numberWithOptions(decimal: true),
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
                     decoration: const InputDecoration(
                       labelText: 'Weight (kg)',
                       prefixIcon: Icon(Icons.monitor_weight_outlined),
                     ),
                     validator: (v) =>
-                        (v != null && v.isNotEmpty && double.tryParse(v) == null)
-                            ? 'Enter a number'
-                            : null,
+                        (v != null &&
+                            v.isNotEmpty &&
+                            double.tryParse(v) == null)
+                        ? 'Enter a number'
+                        : null,
                   ),
                 ),
               ],
@@ -252,10 +283,7 @@ class _AddEditPigScreenState extends ConsumerState<AddEditPigScreen> {
                 prefixIcon: Icon(Icons.timeline),
               ),
               items: PigStage.values
-                  .map((s) => DropdownMenuItem(
-                        value: s,
-                        child: Text(s.label),
-                      ))
+                  .map((s) => DropdownMenuItem(value: s, child: Text(s.label)))
                   .toList(),
               onChanged: (s) => setState(() => _stage = s!),
             ),
@@ -267,10 +295,12 @@ class _AddEditPigScreenState extends ConsumerState<AddEditPigScreen> {
                 prefixIcon: Icon(Icons.restaurant_outlined),
               ),
               items: FeedingStatus.values
-                  .map((s) => DropdownMenuItem(
-                        value: s,
-                        child: Text(_feedingStatusLabel(s)),
-                      ))
+                  .map(
+                    (s) => DropdownMenuItem(
+                      value: s,
+                      child: Text(_feedingStatusLabel(s)),
+                    ),
+                  )
                   .toList(),
               onChanged: (s) => setState(() => _status = s!),
             ),
@@ -283,12 +313,13 @@ class _AddEditPigScreenState extends ConsumerState<AddEditPigScreen> {
                 prefixIcon: Icon(Icons.grid_view_rounded),
               ),
               items: [
-                const DropdownMenuItem(
-                    value: null, child: Text('Unassigned')),
-                ...cages.map((c) => DropdownMenuItem(
-                      value: c.id,
-                      child: Text('${c.name} (${c.occupancy}/${c.capacity})'),
-                    )),
+                const DropdownMenuItem(value: null, child: Text('Unassigned')),
+                ...cages.map(
+                  (c) => DropdownMenuItem(
+                    value: c.id,
+                    child: Text('${c.name} (${c.occupancy}/${c.capacity})'),
+                  ),
+                ),
               ],
               onChanged: (v) => setState(() => _selectedCageId = v),
             ),
@@ -322,9 +353,9 @@ class _AddEditPigScreenState extends ConsumerState<AddEditPigScreen> {
       child: Text(
         text,
         style: Theme.of(context).textTheme.titleSmall?.copyWith(
-              fontWeight: FontWeight.w700,
-              color: Theme.of(context).colorScheme.primary,
-            ),
+          fontWeight: FontWeight.w700,
+          color: Theme.of(context).colorScheme.primary,
+        ),
       ),
     );
   }

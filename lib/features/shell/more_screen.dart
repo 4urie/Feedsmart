@@ -21,13 +21,6 @@ class MoreScreen extends ConsumerWidget {
         path: '/app/more/feeding',
       ),
       _MoreItem(
-        icon: Icons.restaurant_menu,
-        color: Colors.teal.shade600,
-        label: 'Dispenser',
-        subtitle: 'Live dispense events',
-        path: '/app/more/dispenser',
-      ),
-      _MoreItem(
         icon: Icons.notifications_outlined,
         color: Colors.orange.shade700,
         label: 'Notifications',

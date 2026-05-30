@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../features/activity/data/activity_repository.dart';
 import '../../../features/iot/iot_providers.dart';
 import '../../../models/alert_item.dart';
 import '../../../shared/widgets/empty_state.dart';
@@ -12,9 +15,9 @@ class NotificationsScreen extends ConsumerStatefulWidget {
       _NotificationsScreenState();
 }
 
-class _NotificationsScreenState
-    extends ConsumerState<NotificationsScreen> {
+class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
   AlertSeverity? _filter;
+  final Set<String> _acknowledgedAlertIds = {};
 
   @override
   Widget build(BuildContext context) {
@@ -40,8 +43,7 @@ class _NotificationsScreenState
       body: Column(
         children: [
           Padding(
-            padding:
-                const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             child: SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: Row(
@@ -73,8 +75,7 @@ class _NotificationsScreenState
                     label: 'Info',
                     selected: _filter == AlertSeverity.info,
                     color: Colors.blue.shade600,
-                    onTap: () =>
-                        setState(() => _filter = AlertSeverity.info),
+                    onTap: () => setState(() => _filter = AlertSeverity.info),
                   ),
                 ],
               ),
@@ -85,21 +86,51 @@ class _NotificationsScreenState
                 ? const EmptyState(
                     icon: Icons.notifications_none,
                     title: 'No alerts',
-                    subtitle:
-                        'All systems are running normally.',
+                    subtitle: 'All systems are running normally.',
                   )
                 : ListView.builder(
                     padding: const EdgeInsets.symmetric(
-                        horizontal: 12, vertical: 4),
+                      horizontal: 12,
+                      vertical: 4,
+                    ),
                     itemCount: filtered.length,
-                    itemBuilder: (_, i) =>
-                        _NotificationCard(alert: filtered[i]),
+                    itemBuilder: (_, i) {
+                      final alert = filtered[i];
+                      final id = _alertId(alert);
+                      return _NotificationCard(
+                        alert: alert,
+                        acknowledged: _acknowledgedAlertIds.contains(id),
+                        onAcknowledge: () => _acknowledge(alert),
+                      );
+                    },
                   ),
           ),
         ],
       ),
     );
   }
+
+  void _acknowledge(AlertItem alert) {
+    final id = _alertId(alert);
+    setState(() => _acknowledgedAlertIds.add(id));
+    unawaited(
+      ref
+          .read(activityRepositoryProvider)
+          .recordAudit(
+            action: 'acknowledge_alert',
+            entityType: 'alert',
+            entityId: id,
+            entityName: alert.message,
+            details: {'type': alert.type.key, 'severity': alert.severity.key},
+          ),
+    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('Alert acknowledged.')));
+  }
+
+  String _alertId(AlertItem alert) =>
+      '${alert.type.key}_${alert.timestamp.toIso8601String()}';
 }
 
 class _SevChip extends StatelessWidget {
@@ -124,7 +155,9 @@ class _SevChip extends StatelessWidget {
       selectedColor: color.withValues(alpha: 0.15),
       checkmarkColor: color,
       labelStyle: TextStyle(
-        color: selected ? color : Theme.of(context).colorScheme.onSurfaceVariant,
+        color: selected
+            ? color
+            : Theme.of(context).colorScheme.onSurfaceVariant,
         fontWeight: selected ? FontWeight.w700 : FontWeight.w400,
       ),
     );
@@ -133,7 +166,14 @@ class _SevChip extends StatelessWidget {
 
 class _NotificationCard extends StatelessWidget {
   final AlertItem alert;
-  const _NotificationCard({required this.alert});
+  final bool acknowledged;
+  final VoidCallback onAcknowledge;
+
+  const _NotificationCard({
+    required this.alert,
+    required this.acknowledged,
+    required this.onAcknowledge,
+  });
 
   Color _color() {
     switch (alert.severity) {
@@ -183,8 +223,7 @@ class _NotificationCard extends StatelessWidget {
       color: color.withValues(alpha: 0.07),
       margin: const EdgeInsets.only(bottom: 8),
       child: ListTile(
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
         leading: Container(
           padding: const EdgeInsets.all(9),
           decoration: BoxDecoration(
@@ -195,25 +234,47 @@ class _NotificationCard extends StatelessWidget {
         ),
         title: Text(
           alert.message,
-          style:
-              theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+          style: theme.textTheme.bodyMedium?.copyWith(
+            fontWeight: FontWeight.w600,
+          ),
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
         ),
-        subtitle: Text(_timeAgo(),
-            style: theme.textTheme.labelSmall
-                ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
-        trailing: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-          decoration: BoxDecoration(
-            color: color.withValues(alpha: 0.15),
-            borderRadius: BorderRadius.circular(12),
+        subtitle: Text(
+          _timeAgo(),
+          style: theme.textTheme.labelSmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
           ),
-          child: Text(
-            alert.severity.badgeLabel,
-            style: theme.textTheme.labelSmall
-                ?.copyWith(color: color, fontWeight: FontWeight.w800),
-          ),
+        ),
+        trailing: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: 0.15),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Text(
+                alert.severity.badgeLabel,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: color,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+            const SizedBox(height: 4),
+            TextButton(
+              onPressed: acknowledged ? null : onAcknowledge,
+              style: TextButton.styleFrom(
+                minimumSize: const Size(0, 28),
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: Text(acknowledged ? 'Acked' : 'Ack'),
+            ),
+          ],
         ),
       ),
     );

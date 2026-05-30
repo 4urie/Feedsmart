@@ -40,13 +40,19 @@ class MockIotService extends ChangeNotifier {
   MockIotService._() {
     _emitReading();
     _emitPower();
-  _loadPersistedState();
-    _readingTimer =
-        Timer.periodic(const Duration(seconds: 3), (_) => _emitReading());
-    _powerTimer =
-        Timer.periodic(const Duration(seconds: 5), (_) => _emitPower());
-  _scheduleTimer =
-    Timer.periodic(const Duration(seconds: 10), (_) => _checkScheduledFeedings());
+    _loadPersistedState();
+    _readingTimer = Timer.periodic(
+      const Duration(seconds: 3),
+      (_) => _emitReading(),
+    );
+    _powerTimer = Timer.periodic(
+      const Duration(seconds: 5),
+      (_) => _emitPower(),
+    );
+    _scheduleTimer = Timer.periodic(
+      const Duration(seconds: 10),
+      (_) => _checkScheduledFeedings(),
+    );
   }
 
   static final MockIotService instance = MockIotService._();
@@ -89,10 +95,9 @@ class MockIotService extends ChangeNotifier {
 
   /// Configured feeding schedules, newest first by next run time.
   List<FeedingSchedule> get feedingSchedules => List.unmodifiable(
-        [..._feedingSchedules]
-          ..sort((a, b) =>
-              _compareScheduleTime(a, b, DateTime.now())),
-      );
+    [..._feedingSchedules]
+      ..sort((a, b) => _compareScheduleTime(a, b, DateTime.now())),
+  );
 
   /// Completed feeding logs, newest first.
   List<FeedingLogEntry> get feedingLogs => List.unmodifiable(_feedingLogs);
@@ -109,9 +114,11 @@ class MockIotService extends ChangeNotifier {
         final decoded = jsonDecode(scheduleRaw) as List<dynamic>;
         _feedingSchedules
           ..clear()
-          ..addAll(decoded.map(
-            (e) => FeedingSchedule.fromJson(e as Map<String, dynamic>),
-          ));
+          ..addAll(
+            decoded.map(
+              (e) => FeedingSchedule.fromJson(e as Map<String, dynamic>),
+            ),
+          );
       } catch (_) {
         _feedingSchedules.clear();
       }
@@ -123,9 +130,11 @@ class MockIotService extends ChangeNotifier {
         final decoded = jsonDecode(logRaw) as List<dynamic>;
         _feedingLogs
           ..clear()
-          ..addAll(decoded.map(
-            (e) => FeedingLogEntry.fromJson(e as Map<String, dynamic>),
-          ));
+          ..addAll(
+            decoded.map(
+              (e) => FeedingLogEntry.fromJson(e as Map<String, dynamic>),
+            ),
+          );
       } catch (_) {
         _feedingLogs.clear();
       }
@@ -147,11 +156,7 @@ class MockIotService extends ChangeNotifier {
     );
   }
 
-  int _compareScheduleTime(
-    FeedingSchedule a,
-    FeedingSchedule b,
-    DateTime now,
-  ) {
+  int _compareScheduleTime(FeedingSchedule a, FeedingSchedule b, DateTime now) {
     final aNext = _nextScheduledOccurrence(a, now);
     final bNext = _nextScheduledOccurrence(b, now);
     return aNext.compareTo(bNext);
@@ -190,16 +195,19 @@ class MockIotService extends ChangeNotifier {
     return !diff.isNegative && diff.inSeconds <= 60;
   }
 
-  void _checkScheduledFeedings() {
+  Future<void> _checkScheduledFeedings() async {
     if (_motorOn || _feedingSchedules.isEmpty) return;
     final now = DateTime.now();
 
     for (final schedule in _feedingSchedules) {
       if (_shouldFireSchedule(schedule, now)) {
-        _startFeeding(
-          schedule: schedule,
-          trigger: FeedingTrigger.automatic,
+        final error = await publishFeedCommand(
+          grams: schedule.grams,
+          durationSeconds: schedule.durationSeconds,
         );
+        if (error != null) return;
+
+        _startFeeding(schedule: schedule, trigger: FeedingTrigger.automatic);
         break;
       }
     }
@@ -227,6 +235,10 @@ class MockIotService extends ChangeNotifier {
     int grams = 400,
     double durationSeconds = 5,
   }) async {
+    if (_motorOn) {
+      return 'Feeder is already running.';
+    }
+
     final client = SupabaseConfig.client;
     if (client == null) {
       return 'Supabase is not configured.';
@@ -308,8 +320,9 @@ class MockIotService extends ChangeNotifier {
     if (scheduleId != null) {
       final index = _feedingSchedules.indexWhere((s) => s.id == scheduleId);
       if (index != -1) {
-        _feedingSchedules[index] = _feedingSchedules[index]
-            .copyWith(lastTriggeredAt: now);
+        _feedingSchedules[index] = _feedingSchedules[index].copyWith(
+          lastTriggeredAt: now,
+        );
       }
     }
 
@@ -354,7 +367,7 @@ class MockIotService extends ChangeNotifier {
       temperature: ambient,
       objectTemperature: objectTemp,
       humidity: 40 + _rand.nextDouble() * 50,
-      airQualityPpm: 120 + _rand.nextDouble() * 500, // 120–620 ppm
+      airQualityPpm: _rand.nextDouble() * 260,
       timestamp: DateTime.now(),
     );
     _lastReading = reading;
@@ -415,8 +428,10 @@ class MockIotService extends ChangeNotifier {
   // ---------------------------------------------------------------------------
   // Helper to build a 7-day weight history relative to today
   // ---------------------------------------------------------------------------
-  static List<WeightEntry> _weightHistory(
-      {required double currentKg, required double dailyGain}) {
+  static List<WeightEntry> _weightHistory({
+    required double currentKg,
+    required double dailyGain,
+  }) {
     final now = DateTime.now();
     return List.generate(7, (i) {
       final dayOffset = 6 - i; // index 0 = 6 days ago, index 6 = today
@@ -429,175 +444,174 @@ class MockIotService extends ChangeNotifier {
 
   /// Mock list of 5 pigs with varied stages, feeding statuses, and profiles.
   List<Pig> get pigs => [
-        Pig(
-          rfid: 'RFID001',
-          name: 'Bruno',
-          breed: 'Landrace',
-          cageId: 'cage1',
-          ageDays: 45,
-          stage: PigStage.grower,
-          status: FeedingStatus.canEatNow,
-          weightKg: 28.4,
-          weightHistory: _weightHistory(currentKg: 28.4, dailyGain: 0.35),
-          lastFedAt: DateTime.now().subtract(const Duration(hours: 5)),
-          notes:
-              'Energetic and healthy. Gained well this week. Watch for signs of heat stress in summer.',
-          vaccinations: [
-            VaccinationRecord(
-              vaccine: 'Porcine Circovirus (PCV2)',
-              dateGiven: DateTime.now().subtract(const Duration(days: 30)),
-              nextDueDate: DateTime.now().add(const Duration(days: 150)),
-            ),
-            VaccinationRecord(
-              vaccine: 'Erysipelas',
-              dateGiven: DateTime.now().subtract(const Duration(days: 14)),
-              nextDueDate: DateTime.now().add(const Duration(days: 5)),
-            ),
-          ],
+    Pig(
+      rfid: 'RFID001',
+      name: 'Bruno',
+      breed: 'Landrace',
+      cageId: 'cage1',
+      ageDays: 45,
+      stage: PigStage.grower,
+      status: FeedingStatus.canEatNow,
+      weightKg: 28.4,
+      weightHistory: _weightHistory(currentKg: 28.4, dailyGain: 0.35),
+      lastFedAt: DateTime.now().subtract(const Duration(hours: 5)),
+      notes:
+          'Energetic and healthy. Gained well this week. Watch for signs of heat stress in summer.',
+      vaccinations: [
+        VaccinationRecord(
+          vaccine: 'Porcine Circovirus (PCV2)',
+          dateGiven: DateTime.now().subtract(const Duration(days: 30)),
+          nextDueDate: DateTime.now().add(const Duration(days: 150)),
         ),
-        Pig(
-          rfid: 'RFID002',
-          name: 'Pippa',
-          breed: 'Yorkshire',
-          cageId: 'cage2',
-          ageDays: 30,
-          stage: PigStage.starter,
-          status: FeedingStatus.nextFeeding,
-          hoursUntilNextFeeding: 2,
-          weightKg: 9.1,
-          weightHistory: _weightHistory(currentKg: 9.1, dailyGain: 0.18),
-          lastFedAt: DateTime.now().subtract(const Duration(hours: 2)),
-          notes: 'Recently transitioned from milk. Appetite is moderate.',
-          vaccinations: [
-            VaccinationRecord(
-              vaccine: 'Mycoplasma Hyopneumoniae',
-              dateGiven: DateTime.now().subtract(const Duration(days: 7)),
-              nextDueDate: DateTime.now().add(const Duration(days: 14)),
-            ),
-          ],
+        VaccinationRecord(
+          vaccine: 'Erysipelas',
+          dateGiven: DateTime.now().subtract(const Duration(days: 14)),
+          nextDueDate: DateTime.now().add(const Duration(days: 5)),
         ),
-        Pig(
-          rfid: 'RFID003',
-          name: 'Max',
-          breed: 'Duroc',
-          cageId: 'cage1',
-          ageDays: 60,
-          stage: PigStage.grower,
-          status: FeedingStatus.alreadyFed,
-          weightKg: 35.7,
-          weightHistory: _weightHistory(currentKg: 35.7, dailyGain: 0.40),
-          lastFedAt: DateTime.now().subtract(const Duration(minutes: 45)),
-          notes: 'Top performer. Consistent feed conversion rate.',
-          vaccinations: [
-            VaccinationRecord(
-              vaccine: 'Porcine Circovirus (PCV2)',
-              dateGiven: DateTime.now().subtract(const Duration(days: 45)),
-              nextDueDate: DateTime.now().add(const Duration(days: 135)),
-            ),
-            VaccinationRecord(
-              vaccine: 'PRRS Virus',
-              dateGiven: DateTime.now().subtract(const Duration(days: 20)),
-              nextDueDate: DateTime.now().subtract(const Duration(days: 2)),
-            ),
-          ],
+      ],
+    ),
+    Pig(
+      rfid: 'RFID002',
+      name: 'Pippa',
+      breed: 'Yorkshire',
+      cageId: 'cage2',
+      ageDays: 30,
+      stage: PigStage.starter,
+      status: FeedingStatus.nextFeeding,
+      hoursUntilNextFeeding: 2,
+      weightKg: 9.1,
+      weightHistory: _weightHistory(currentKg: 9.1, dailyGain: 0.18),
+      lastFedAt: DateTime.now().subtract(const Duration(hours: 2)),
+      notes: 'Recently transitioned from milk. Appetite is moderate.',
+      vaccinations: [
+        VaccinationRecord(
+          vaccine: 'Mycoplasma Hyopneumoniae',
+          dateGiven: DateTime.now().subtract(const Duration(days: 7)),
+          nextDueDate: DateTime.now().add(const Duration(days: 14)),
         ),
-        Pig(
-          rfid: 'RFID004',
-          name: 'Tiny',
-          breed: 'Pietrain',
-          cageId: 'cage2',
-          ageDays: 25,
-          stage: PigStage.starter,
-          status: FeedingStatus.canEatNow,
-          weightKg: 7.2,
-          weightHistory: _weightHistory(currentKg: 7.2, dailyGain: 0.15),
-          lastFedAt: DateTime.now().subtract(const Duration(hours: 6)),
-          notes: 'Smallest in the batch. Needs close monitoring.',
-          vaccinations: [
-            VaccinationRecord(
-              vaccine: 'Swine Influenza (SIV)',
-              dateGiven: DateTime.now().subtract(const Duration(days: 5)),
-              nextDueDate: DateTime.now().add(const Duration(days: 3)),
-            ),
-          ],
+      ],
+    ),
+    Pig(
+      rfid: 'RFID003',
+      name: 'Max',
+      breed: 'Duroc',
+      cageId: 'cage1',
+      ageDays: 60,
+      stage: PigStage.grower,
+      status: FeedingStatus.alreadyFed,
+      weightKg: 35.7,
+      weightHistory: _weightHistory(currentKg: 35.7, dailyGain: 0.40),
+      lastFedAt: DateTime.now().subtract(const Duration(minutes: 45)),
+      notes: 'Top performer. Consistent feed conversion rate.',
+      vaccinations: [
+        VaccinationRecord(
+          vaccine: 'Porcine Circovirus (PCV2)',
+          dateGiven: DateTime.now().subtract(const Duration(days: 45)),
+          nextDueDate: DateTime.now().add(const Duration(days: 135)),
         ),
-        Pig(
-          rfid: 'RFID005',
-          name: 'Mama Rose',
-          breed: 'Large White',
-          cageId: 'cage3',
-          ageDays: 180,
-          stage: PigStage.lactating,
-          status: FeedingStatus.nextFeeding,
-          hoursUntilNextFeeding: 5,
-          weightKg: 142.5,
-          weightHistory: _weightHistory(currentKg: 142.5, dailyGain: 0.20),
-          lastFedAt: DateTime.now().subtract(const Duration(hours: 4)),
-          notes:
-              'Currently nursing 9 piglets. High water intake is expected. Increase ration by 10% next week.',
-          vaccinations: [
-            VaccinationRecord(
-              vaccine: 'Erysipelas',
-              dateGiven: DateTime.now().subtract(const Duration(days: 60)),
-              nextDueDate: DateTime.now().add(const Duration(days: 120)),
-            ),
-            VaccinationRecord(
-              vaccine: 'E. Coli (Sow Vaccination)',
-              dateGiven: DateTime.now().subtract(const Duration(days: 21)),
-              nextDueDate: null,
-            ),
-          ],
+        VaccinationRecord(
+          vaccine: 'PRRS Virus',
+          dateGiven: DateTime.now().subtract(const Duration(days: 20)),
+          nextDueDate: DateTime.now().subtract(const Duration(days: 2)),
         ),
-      ];
+      ],
+    ),
+    Pig(
+      rfid: 'RFID004',
+      name: 'Tiny',
+      breed: 'Pietrain',
+      cageId: 'cage2',
+      ageDays: 25,
+      stage: PigStage.starter,
+      status: FeedingStatus.canEatNow,
+      weightKg: 7.2,
+      weightHistory: _weightHistory(currentKg: 7.2, dailyGain: 0.15),
+      lastFedAt: DateTime.now().subtract(const Duration(hours: 6)),
+      notes: 'Smallest in the batch. Needs close monitoring.',
+      vaccinations: [
+        VaccinationRecord(
+          vaccine: 'Swine Influenza (SIV)',
+          dateGiven: DateTime.now().subtract(const Duration(days: 5)),
+          nextDueDate: DateTime.now().add(const Duration(days: 3)),
+        ),
+      ],
+    ),
+    Pig(
+      rfid: 'RFID005',
+      name: 'Mama Rose',
+      breed: 'Large White',
+      cageId: 'cage3',
+      ageDays: 180,
+      stage: PigStage.lactating,
+      status: FeedingStatus.nextFeeding,
+      hoursUntilNextFeeding: 5,
+      weightKg: 142.5,
+      weightHistory: _weightHistory(currentKg: 142.5, dailyGain: 0.20),
+      lastFedAt: DateTime.now().subtract(const Duration(hours: 4)),
+      notes:
+          'Currently nursing 9 piglets. High water intake is expected. Increase ration by 10% next week.',
+      vaccinations: [
+        VaccinationRecord(
+          vaccine: 'Erysipelas',
+          dateGiven: DateTime.now().subtract(const Duration(days: 60)),
+          nextDueDate: DateTime.now().add(const Duration(days: 120)),
+        ),
+        VaccinationRecord(
+          vaccine: 'E. Coli (Sow Vaccination)',
+          dateGiven: DateTime.now().subtract(const Duration(days: 21)),
+          nextDueDate: null,
+        ),
+      ],
+    ),
+  ];
 
   // ---------------------------------------------------------------------------
   // Mock alerts shown on the Alerts screen.
   // ---------------------------------------------------------------------------
   List<AlertItem> get alerts => [
-        AlertItem(
-          type: AlertType.feedLow,
-          message: 'Feed level is below 20%. Refill silo soon.',
-          severity: AlertSeverity.warning,
-          timestamp: DateTime.now().subtract(const Duration(minutes: 10)),
-        ),
-        AlertItem(
-          type: AlertType.waterLow,
-          message: 'Water level is below 15%.',
-          severity: AlertSeverity.warning,
-          timestamp: DateTime.now().subtract(const Duration(minutes: 25)),
-        ),
-        AlertItem(
-          type: AlertType.highTemperature,
-          message: 'Temperature exceeded 35°C — activate cooling.',
-          severity: AlertSeverity.critical,
-          timestamp: DateTime.now().subtract(const Duration(hours: 1)),
-        ),
-        AlertItem(
-          type: AlertType.airQualityBad,
-          message: 'MQ135 reading above 500 ppm — ventilate pen.',
-          severity: AlertSeverity.critical,
-          timestamp: DateTime.now().subtract(const Duration(minutes: 40)),
-        ),
-        AlertItem(
-          type: AlertType.feedingMissed,
-          message: 'Cage 2 missed scheduled feeding window.',
-          severity: AlertSeverity.critical,
-          timestamp: DateTime.now().subtract(const Duration(hours: 2)),
-        ),
-        AlertItem(
-          type: AlertType.powerFallback,
-          message: 'Solar output dropped; switched to grid fallback.',
-          severity: AlertSeverity.warning,
-          timestamp: DateTime.now().subtract(const Duration(hours: 3)),
-        ),
-        AlertItem(
-          type: AlertType.offlineAutonomous,
-          message:
-              'Network unreachable — running in autonomous dispense mode.',
-          severity: AlertSeverity.info,
-          timestamp: DateTime.now().subtract(const Duration(hours: 4)),
-        ),
-      ];
+    AlertItem(
+      type: AlertType.feedLow,
+      message: 'Feed level is below 20%. Refill silo soon.',
+      severity: AlertSeverity.warning,
+      timestamp: DateTime.now().subtract(const Duration(minutes: 10)),
+    ),
+    AlertItem(
+      type: AlertType.waterLow,
+      message: 'Water level is below 15%.',
+      severity: AlertSeverity.warning,
+      timestamp: DateTime.now().subtract(const Duration(minutes: 25)),
+    ),
+    AlertItem(
+      type: AlertType.highTemperature,
+      message: 'Temperature exceeded 35°C — activate cooling.',
+      severity: AlertSeverity.critical,
+      timestamp: DateTime.now().subtract(const Duration(hours: 1)),
+    ),
+    AlertItem(
+      type: AlertType.airQualityBad,
+      message: 'Air quality value is poor - ventilate pen.',
+      severity: AlertSeverity.critical,
+      timestamp: DateTime.now().subtract(const Duration(minutes: 40)),
+    ),
+    AlertItem(
+      type: AlertType.feedingMissed,
+      message: 'Cage 2 missed scheduled feeding window.',
+      severity: AlertSeverity.critical,
+      timestamp: DateTime.now().subtract(const Duration(hours: 2)),
+    ),
+    AlertItem(
+      type: AlertType.powerFallback,
+      message: 'Solar output dropped; switched to grid fallback.',
+      severity: AlertSeverity.warning,
+      timestamp: DateTime.now().subtract(const Duration(hours: 3)),
+    ),
+    AlertItem(
+      type: AlertType.offlineAutonomous,
+      message: 'Network unreachable — running in autonomous dispense mode.',
+      severity: AlertSeverity.info,
+      timestamp: DateTime.now().subtract(const Duration(hours: 4)),
+    ),
+  ];
 
   // ---------------------------------------------------------------------------
   // Mock history: 5-minute consumption logs + dispense events + readings.
@@ -618,7 +632,7 @@ class MockIotService extends ChangeNotifier {
       HistoryEntry(
         type: HistoryType.sensorReading,
         message:
-            'Feed 82% | Water 74% | Temp 27.4°C | Humidity 62% | Air 260 ppm',
+            'Feed 82% | Water 74% | Temp 27.4°C | Humidity 62% | Air Quality 210',
         timestamp: now.subtract(const Duration(minutes: 5)),
       ),
       HistoryEntry(
@@ -644,19 +658,18 @@ class MockIotService extends ChangeNotifier {
       HistoryEntry(
         type: HistoryType.sensorReading,
         message:
-            'Feed 90% | Water 82% | Temp 26.1°C | Humidity 58% | Air 210 ppm',
+            'Feed 90% | Water 82% | Temp 26.1°C | Humidity 58% | Air Quality 82',
         timestamp: now.subtract(const Duration(hours: 2)),
       ),
       HistoryEntry(
         type: HistoryType.feedingLog,
-        message:
-            'Cage 3 dispensed 650g Lactating (autonomous, duration 13.4s)',
+        message: 'Cage 3 dispensed 650g Lactating (autonomous, duration 13.4s)',
         timestamp: now.subtract(const Duration(hours: 3)),
       ),
       HistoryEntry(
         type: HistoryType.sensorReading,
         message:
-            'Feed 95% | Water 88% | Temp 25.6°C | Humidity 55% | Air 180 ppm',
+            'Feed 95% | Water 88% | Temp 25.6°C | Humidity 55% | Air Quality 35',
         timestamp: now.subtract(const Duration(hours: 4)),
       ),
       HistoryEntry(
@@ -705,7 +718,7 @@ class MockIotService extends ChangeNotifier {
         temperature: temps[i],
         objectTemperature: temps[i] + objectOffsets[i],
         humidity: humidities[i],
-        airQualityPpm: 200 + i * 15.0,
+        airQualityPpm: 35 + i * 22.0,
         timestamp: now.subtract(Duration(days: dayOffset)),
       );
     });

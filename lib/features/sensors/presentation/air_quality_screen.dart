@@ -10,127 +10,138 @@ class AirQualityScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final sensorAsync = ref.watch(sensorReadingProvider);
-    final service = ref.watch(mockIotServiceProvider);
+    final airCurrentAsync = ref.watch(airQualityCurrentProvider);
+    final airHistoryAsync = ref.watch(airQualityHistoryProvider);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Air Quality – Ammonia Monitor')),
+      appBar: AppBar(title: const Text('Air Quality')),
       body: sensorAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => Center(child: Text('$e')),
-        data: (reading) {
-          final ppm = reading.airQualityPpm;
-          final statusLevel = ppm > 500
-              ? StatusLevel.danger
-              : ppm > 350
-                  ? StatusLevel.warning
-                  : StatusLevel.safe;
-          final statusLabel = ppm > 500
-              ? 'Dangerous – Ventilate Now!'
-              : ppm > 350
-                  ? 'Warning – Poor Quality'
-                  : 'Safe';
-          final airColor = ppm > 500
-              ? Colors.red.shade600
-              : ppm > 350
-                  ? Colors.orange.shade700
-                  : Colors.teal.shade600;
-          final progress = (ppm / 620).clamp(0.0, 1.0);
+        data: (_) {
+          final liveAir = airCurrentAsync.value;
+          final value = liveAir?.value;
+          final updatedAt = liveAir?.timestamp;
+          final history = airHistoryAsync.value ?? const <AirQualityReading>[];
+          final status = value == null
+              ? _AirQualityStatus(
+                  label: 'Waiting',
+                  level: StatusLevel.info,
+                  color: Colors.blue.shade600,
+                )
+              : _classifyAirQuality(value);
+          final progress = value == null ? 0.0 : (value / 250).clamp(0.0, 1.0);
 
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              // ── Big reading ─────────────────────────────────────
               Card(
-                color: airColor.withValues(alpha: 0.08),
+                color: status.color.withValues(alpha: 0.08),
                 child: Padding(
                   padding: const EdgeInsets.all(20),
                   child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Icon(Icons.air, size: 40, color: airColor),
-                      const SizedBox(height: 8),
-                      Text(
-                        '${ppm.toStringAsFixed(0)} ppm',
-                        style: Theme.of(context)
-                            .textTheme
-                            .displaySmall
-                            ?.copyWith(
-                                fontWeight: FontWeight.w900,
-                                color: airColor),
+                      Row(
+                        children: [
+                          Icon(Icons.air, size: 32, color: status.color),
+                          const SizedBox(width: 10),
+                          Text(
+                            'Air Quality',
+                            style: Theme.of(context).textTheme.titleLarge
+                                ?.copyWith(fontWeight: FontWeight.w800),
+                          ),
+                        ],
                       ),
-                      const SizedBox(height: 6),
-                      Text('NH₃ (Ammonia) – MQ135 Sensor',
-                          style: Theme.of(context)
-                              .textTheme
-                              .bodySmall
-                              ?.copyWith(
-                                  color: Theme.of(context)
-                                      .colorScheme
-                                      .onSurfaceVariant)),
-                      const SizedBox(height: 8),
-                      StatusBadge(label: statusLabel, level: statusLevel),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 18),
+                      _MetricRow(
+                        label: 'Current Sensor Value',
+                        value: value?.toStringAsFixed(0) ?? '--',
+                        color: status.color,
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Text(
+                            'Status:',
+                            style: Theme.of(context).textTheme.bodyMedium
+                                ?.copyWith(fontWeight: FontWeight.w700),
+                          ),
+                          const SizedBox(width: 8),
+                          StatusBadge(label: status.label, level: status.level),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        'Last Updated: ${updatedAt == null ? 'Waiting for ESP32' : _formatUpdatedAt(updatedAt)}',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                      const SizedBox(height: 14),
                       ClipRRect(
                         borderRadius: BorderRadius.circular(8),
                         child: LinearProgressIndicator(
                           value: progress,
                           minHeight: 12,
-                          backgroundColor:
-                              airColor.withValues(alpha: 0.2),
-                          valueColor: AlwaysStoppedAnimation(airColor),
+                          backgroundColor: status.color.withValues(alpha: 0.2),
+                          valueColor: AlwaysStoppedAnimation(status.color),
                         ),
-                      ),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text('0 ppm (Clean)',
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .labelSmall),
-                          Text('620+ ppm (Toxic)',
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .labelSmall),
-                        ],
                       ),
                     ],
                   ),
                 ),
               ),
               const SizedBox(height: 14),
-
-              // ── Reference table ──────────────────────────────────
               Card(
                 elevation: 0,
-                color:
-                    Theme.of(context).colorScheme.surfaceContainerHighest,
+                color: Theme.of(context).colorScheme.surfaceContainerHighest,
                 child: Padding(
                   padding: const EdgeInsets.all(14),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Ammonia Level Reference',
-                          style: Theme.of(context)
-                              .textTheme
-                              .titleSmall
-                              ?.copyWith(fontWeight: FontWeight.w700)),
+                      Text(
+                        'Classification',
+                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
                       const SizedBox(height: 10),
-                      _RefRow(color: Colors.teal.shade600, label: 'Safe – Normal ventilation', range: '< 350 ppm'),
+                      _RefRow(
+                        color: Colors.green.shade600,
+                        label: 'Good',
+                        range: '0-50',
+                      ),
                       const SizedBox(height: 6),
-                      _RefRow(color: Colors.orange.shade700, label: 'Warning – Increase airflow', range: '350–500 ppm'),
+                      _RefRow(
+                        color: Colors.blue.shade600,
+                        label: 'Moderate',
+                        range: '51-100',
+                      ),
                       const SizedBox(height: 6),
-                      _RefRow(color: Colors.red.shade600, label: 'Dangerous – Evacuate & ventilate', range: '> 500 ppm'),
+                      _RefRow(
+                        color: Colors.orange.shade700,
+                        label: 'Warning',
+                        range: '101-200',
+                      ),
+                      const SizedBox(height: 6),
+                      _RefRow(
+                        color: Colors.red.shade600,
+                        label: 'Poor',
+                        range: '201+',
+                      ),
                     ],
                   ),
                 ),
               ),
               const SizedBox(height: 14),
-
-              // ── 7-day trend ──────────────────────────────────────
-              Text('Air Quality Trend (7 Days)',
-                  style: Theme.of(context)
-                      .textTheme
-                      .titleMedium
-                      ?.copyWith(fontWeight: FontWeight.w700)),
+              Text(
+                'Air Quality Values Over Time',
+                style: Theme.of(
+                  context,
+                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+              ),
               const SizedBox(height: 10),
               Card(
                 child: Padding(
@@ -138,42 +149,39 @@ class AirQualityScreen extends ConsumerWidget {
                   child: SizedBox(
                     height: 160,
                     child: _AirChart(
-                        history: service.sensorHistory,
-                        theme: Theme.of(context)),
+                      history: history,
+                      theme: Theme.of(context),
+                    ),
                   ),
                 ),
               ),
-
-              if (ppm > 350) ...[
+              if (value != null &&
+                  (status.level == StatusLevel.warning ||
+                      status.level == StatusLevel.danger)) ...[
                 const SizedBox(height: 14),
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
-                    color: airColor.withValues(alpha: 0.10),
+                    color: status.color.withValues(alpha: 0.10),
                     borderRadius: BorderRadius.circular(14),
                     border: Border.all(
-                        color: airColor.withValues(alpha: 0.3)),
+                      color: status.color.withValues(alpha: 0.3),
+                    ),
                   ),
                   child: Row(
                     children: [
-                      Icon(
-                          ppm > 500
-                              ? Icons.error_outline
-                              : Icons.warning_amber_rounded,
-                          color: airColor,
-                          size: 24),
+                      Icon(status.level.icon, color: status.color, size: 24),
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
-                          ppm > 500
-                              ? 'DANGER: Ammonia level is toxic! Open all vents immediately and evacuate the barn.'
-                              : 'Warning: Ammonia is elevated. Increase ventilation and monitor closely.',
-                          style: Theme.of(context)
-                              .textTheme
-                              .bodyMedium
+                          status.level == StatusLevel.danger
+                              ? 'Air quality is poor. Increase ventilation and inspect the area.'
+                              : 'Air quality needs attention. Improve airflow and continue monitoring.',
+                          style: Theme.of(context).textTheme.bodyMedium
                               ?.copyWith(
-                                  color: airColor,
-                                  fontWeight: FontWeight.w600),
+                                color: status.color,
+                                fontWeight: FontWeight.w600,
+                              ),
                         ),
                       ),
                     ],
@@ -186,6 +194,91 @@ class AirQualityScreen extends ConsumerWidget {
       ),
     );
   }
+
+  String _formatUpdatedAt(DateTime dateTime) {
+    final local = dateTime.toLocal();
+    final hour = local.hour.toString().padLeft(2, '0');
+    final minute = local.minute.toString().padLeft(2, '0');
+    return '${local.month}/${local.day} $hour:$minute';
+  }
+}
+
+class _AirQualityStatus {
+  final String label;
+  final StatusLevel level;
+  final Color color;
+
+  const _AirQualityStatus({
+    required this.label,
+    required this.level,
+    required this.color,
+  });
+}
+
+_AirQualityStatus _classifyAirQuality(double value) {
+  if (value <= 50) {
+    return _AirQualityStatus(
+      label: 'Good',
+      level: StatusLevel.safe,
+      color: Colors.green.shade600,
+    );
+  }
+  if (value <= 100) {
+    return _AirQualityStatus(
+      label: 'Moderate',
+      level: StatusLevel.info,
+      color: Colors.blue.shade600,
+    );
+  }
+  if (value <= 200) {
+    return _AirQualityStatus(
+      label: 'Warning',
+      level: StatusLevel.warning,
+      color: Colors.orange.shade700,
+    );
+  }
+  return _AirQualityStatus(
+    label: 'Poor',
+    level: StatusLevel.danger,
+    color: Colors.red.shade600,
+  );
+}
+
+class _MetricRow extends StatelessWidget {
+  final String label;
+  final String value;
+  final Color color;
+
+  const _MetricRow({
+    required this.label,
+    required this.value,
+    required this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        Expanded(
+          child: Text(
+            '$label:',
+            style: theme.textTheme.bodyMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+        Text(
+          value,
+          style: theme.textTheme.displaySmall?.copyWith(
+            fontWeight: FontWeight.w900,
+            color: color,
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 class _RefRow extends StatelessWidget {
@@ -193,19 +286,32 @@ class _RefRow extends StatelessWidget {
   final String label;
   final String range;
 
-  const _RefRow({required this.color, required this.label, required this.range});
+  const _RefRow({
+    required this.color,
+    required this.label,
+    required this.range,
+  });
 
   @override
   Widget build(BuildContext context) {
     return Row(
       children: [
-        Container(width: 12, height: 12,
-            decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+        Container(
+          width: 12,
+          height: 12,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+        ),
         const SizedBox(width: 10),
-        Expanded(child: Text(label, style: Theme.of(context).textTheme.bodySmall)),
-        Text(range,
-            style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                fontWeight: FontWeight.w700, color: color)),
+        Expanded(
+          child: Text(label, style: Theme.of(context).textTheme.bodySmall),
+        ),
+        Text(
+          range,
+          style: Theme.of(context).textTheme.labelSmall?.copyWith(
+            fontWeight: FontWeight.w700,
+            color: color,
+          ),
+        ),
       ],
     );
   }
@@ -214,17 +320,30 @@ class _RefRow extends StatelessWidget {
 class _AirChart extends StatelessWidget {
   final List<dynamic> history;
   final ThemeData theme;
+
   const _AirChart({required this.history, required this.theme});
 
   @override
   Widget build(BuildContext context) {
     final color = Colors.teal.shade500;
-    final spots = history
-        .asMap()
-        .entries
-        .map((e) => FlSpot(
-            e.key.toDouble(), (e.value.airQualityPpm as double)))
-        .toList();
+    final spots = history.asMap().entries.map((entry) {
+      final value = entry.value;
+      final airValue = value is AirQualityReading
+          ? value.value
+          : value.airQualityPpm as double;
+      return FlSpot(entry.key.toDouble(), airValue);
+    }).toList();
+
+    if (spots.isEmpty) {
+      return Center(
+        child: Text(
+          'No air quality history yet',
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+      );
+    }
 
     return LineChart(
       LineChartData(
@@ -242,10 +361,13 @@ class _AirChart extends StatelessWidget {
             sideTitles: SideTitles(
               showTitles: true,
               reservedSize: 36,
-              getTitlesWidget: (v, _) => Text(v.toStringAsFixed(0),
-                  style: theme.textTheme.labelSmall?.copyWith(
-                      fontSize: 8,
-                      color: theme.colorScheme.onSurfaceVariant)),
+              getTitlesWidget: (v, _) => Text(
+                v.toStringAsFixed(0),
+                style: theme.textTheme.labelSmall?.copyWith(
+                  fontSize: 8,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
             ),
           ),
           bottomTitles: AxisTitles(
@@ -256,18 +378,26 @@ class _AirChart extends StatelessWidget {
                 if (idx < 0 || idx >= history.length) {
                   return const SizedBox.shrink();
                 }
-                final d = history[idx].timestamp as DateTime;
-                return Text('${d.month}/${d.day}',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                        fontSize: 8,
-                        color: theme.colorScheme.onSurfaceVariant));
+
+                final timestamp = history[idx].timestamp;
+                if (timestamp is! DateTime) return const SizedBox.shrink();
+
+                return Text(
+                  '${timestamp.month}/${timestamp.day}',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    fontSize: 8,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                );
               },
             ),
           ),
           topTitles: const AxisTitles(
-              sideTitles: SideTitles(showTitles: false)),
+            sideTitles: SideTitles(showTitles: false),
+          ),
           rightTitles: const AxisTitles(
-              sideTitles: SideTitles(showTitles: false)),
+            sideTitles: SideTitles(showTitles: false),
+          ),
         ),
         lineBarsData: [
           LineChartBarData(
@@ -277,7 +407,9 @@ class _AirChart extends StatelessWidget {
             barWidth: 3,
             dotData: const FlDotData(show: false),
             belowBarData: BarAreaData(
-                show: true, color: color.withValues(alpha: 0.1)),
+              show: true,
+              color: color.withValues(alpha: 0.1),
+            ),
           ),
         ],
       ),

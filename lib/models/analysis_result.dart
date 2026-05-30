@@ -64,16 +64,19 @@ class AnalysisResult {
       reasons.add('High humidity (${r.humidity.toStringAsFixed(0)}%)');
     }
 
-    if (r.airQualityPpm > 500) {
+    if (r.airQualityPpm > 200) {
       condition = PenCondition.depleted;
-      reasons.add('Hazardous air quality (${r.airQualityPpm.toStringAsFixed(0)} ppm)');
-    } else if (r.airQualityPpm > 350) {
+      reasons.add('Poor air quality (${r.airQualityPpm.toStringAsFixed(0)})');
+    } else if (r.airQualityPpm > 100) {
       if (condition == PenCondition.normal) condition = PenCondition.warning;
-      reasons.add('Poor air quality (${r.airQualityPpm.toStringAsFixed(0)} ppm)');
+      reasons.add(
+        'Air quality warning (${r.airQualityPpm.toStringAsFixed(0)})',
+      );
     }
 
     // Cooling need: heat-stress envelope for swine.
-    final cooling = r.temperature > 30 || (r.temperature > 28 && r.humidity > 75);
+    final cooling =
+        r.temperature > 30 || (r.temperature > 28 && r.humidity > 75);
 
     if (reasons.isEmpty) reasons.add('All readings within safe range');
     return AnalysisResult(

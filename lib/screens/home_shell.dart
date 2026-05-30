@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import 'alerts_screen.dart';
 import 'dashboard_screen.dart';
-import 'dispenser_screen.dart';
 import 'insights_screen.dart';
 import 'pigs_screen.dart';
 
@@ -19,7 +18,6 @@ class _HomeShellState extends State<HomeShell> {
   static const _screens = <Widget>[
     DashboardScreen(),
     PigsScreen(),
-    DispenserScreen(),
     AlertsScreen(),
     InsightsScreen(),
   ];
@@ -37,14 +35,7 @@ class _HomeShellState extends State<HomeShell> {
             selectedIcon: Icon(Icons.dashboard),
             label: 'Dashboard',
           ),
-          NavigationDestination(
-            icon: Icon(Icons.pets),
-            label: 'Pigs',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.restaurant_menu),
-            label: 'Dispenser',
-          ),
+          NavigationDestination(icon: Icon(Icons.pets), label: 'Pigs'),
           NavigationDestination(
             icon: Icon(Icons.warning_amber_rounded),
             label: 'Alerts',
