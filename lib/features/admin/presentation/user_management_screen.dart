@@ -16,7 +16,6 @@ class UserManagementScreen extends ConsumerStatefulWidget {
 class _UserManagementScreenState extends ConsumerState<UserManagementScreen> {
   bool _busy = false;
   List<ManagedUser> _users = const [];
-  List<RolePermission> _permissions = const [];
   String? _loadError;
 
   @override
@@ -29,11 +28,9 @@ class _UserManagementScreenState extends ConsumerState<UserManagementScreen> {
     try {
       final repo = ref.read(userManagementRepositoryProvider);
       final users = await repo.listUsers();
-      final permissions = await repo.listRolePermissions();
       if (!mounted) return;
       setState(() {
         _users = users;
-        _permissions = permissions;
         _loadError = null;
       });
     } catch (e) {
@@ -41,7 +38,6 @@ class _UserManagementScreenState extends ConsumerState<UserManagementScreen> {
       setState(() {
         _loadError = e.toString();
         _users = const [];
-        _permissions = const [];
       });
     }
   }
@@ -234,19 +230,6 @@ class _UserManagementScreenState extends ConsumerState<UserManagementScreen> {
     }
   }
 
-  Future<void> _togglePermission(RolePermission permission, bool enabled) {
-    return _runAction(
-      () => ref
-          .read(userManagementRepositoryProvider)
-          .updateRolePermission(
-            role: permission.role,
-            permissionKey: permission.permissionKey,
-            enabled: enabled,
-          ),
-      '${permission.label} updated for ${_roleLabel(permission.role)}.',
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final user = ref.watch(currentUserProvider);
@@ -257,62 +240,43 @@ class _UserManagementScreenState extends ConsumerState<UserManagementScreen> {
       );
     }
 
-    return DefaultTabController(
-      length: 2,
-      child: Scaffold(
-        appBar: AppBar(
-          title: const Text('User Management'),
-          actions: [
-            IconButton(
-              onPressed: _busy ? null : _runHealthCheck,
-              icon: const Icon(Icons.health_and_safety_outlined),
-              tooltip: 'Health check',
-            ),
-            IconButton(
-              onPressed: _busy ? null : _loadAdminData,
-              icon: const Icon(Icons.refresh),
-              tooltip: 'Refresh admin data',
-            ),
-          ],
-          bottom: const TabBar(
-            tabs: [
-              Tab(icon: Icon(Icons.people_alt_outlined), text: 'Accounts'),
-              Tab(icon: Icon(Icons.rule_folder_outlined), text: 'Roles'),
-            ],
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('User Management'),
+        actions: [
+          IconButton(
+            onPressed: _busy ? null : _runHealthCheck,
+            icon: const Icon(Icons.health_and_safety_outlined),
+            tooltip: 'Health check',
           ),
+          IconButton(
+            onPressed: _busy ? null : _loadAdminData,
+            icon: const Icon(Icons.refresh),
+            tooltip: 'Refresh admin data',
+          ),
+        ],
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: _busy ? null : () => _showAccountDialog(),
+        icon: const Icon(Icons.person_add_alt_1),
+        label: const Text('Create'),
+      ),
+      body: _AccountsTab(
+        busy: _busy,
+        users: _users,
+        loadError: _loadError,
+        onEdit: (account) => _showAccountDialog(account: account),
+        onDeactivate: (account) => _runAction(
+          () => ref
+              .read(userManagementRepositoryProvider)
+              .disableAccount(account.id),
+          'Account deactivated for ${account.username}.',
         ),
-        floatingActionButton: FloatingActionButton.extended(
-          onPressed: _busy ? null : () => _showAccountDialog(),
-          icon: const Icon(Icons.person_add_alt_1),
-          label: const Text('Create'),
-        ),
-        body: TabBarView(
-          children: [
-            _AccountsTab(
-              busy: _busy,
-              users: _users,
-              loadError: _loadError,
-              onEdit: (account) => _showAccountDialog(account: account),
-              onDeactivate: (account) => _runAction(
-                () => ref
-                    .read(userManagementRepositoryProvider)
-                    .disableAccount(account.id),
-                'Account deactivated for ${account.username}.',
-              ),
-              onResetPassword: (account) => _runAction(
-                () => ref
-                    .read(userManagementRepositoryProvider)
-                    .sendPasswordReset(account.username),
-                'Password reset email sent to ${account.username}.',
-              ),
-            ),
-            _PermissionsTab(
-              busy: _busy,
-              permissions: _permissions,
-              loadError: _loadError,
-              onChanged: _togglePermission,
-            ),
-          ],
+        onResetPassword: (account) => _runAction(
+          () => ref
+              .read(userManagementRepositoryProvider)
+              .sendPasswordReset(account.username),
+          'Password reset email sent to ${account.username}.',
         ),
       ),
     );
@@ -422,92 +386,6 @@ class _AccountsTab extends StatelessWidget {
   }
 }
 
-class _PermissionsTab extends StatelessWidget {
-  final bool busy;
-  final List<RolePermission> permissions;
-  final String? loadError;
-  final void Function(RolePermission permission, bool enabled) onChanged;
-
-  const _PermissionsTab({
-    required this.busy,
-    required this.permissions,
-    required this.loadError,
-    required this.onChanged,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    if (permissions.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Text(loadError ?? 'No role permissions found.'),
-        ),
-      );
-    }
-
-    final roles = <String>{for (final item in permissions) item.role}.toList()
-      ..sort();
-
-    return ListView.separated(
-      padding: const EdgeInsets.all(16),
-      itemCount: roles.length,
-      separatorBuilder: (_, _) => const SizedBox(height: 12),
-      itemBuilder: (context, index) {
-        final role = roles[index];
-        final rolePermissions = permissions
-            .where((permission) => permission.role == role)
-            .toList();
-
-        return Card(
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Icon(
-                      role == 'admin'
-                          ? Icons.admin_panel_settings_outlined
-                          : Icons.badge_outlined,
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      _roleLabel(role),
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  _roleDescription(role),
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-                ),
-                const Divider(height: 20),
-                for (final permission in rolePermissions)
-                  SwitchListTile(
-                    value: permission.enabled,
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(permission.label),
-                    subtitle: Text(permission.category),
-                    onChanged: busy
-                        ? null
-                        : (value) => onChanged(permission, value),
-                  ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-}
-
 class _StatusChip extends StatelessWidget {
   final bool active;
 
@@ -536,15 +414,5 @@ String _roleLabel(String role) {
     'admin' => 'Admin',
     'caretaker' => 'Caretaker',
     _ => role,
-  };
-}
-
-String _roleDescription(String role) {
-  return switch (role) {
-    'admin' =>
-      'Full access to analytics, account management, and system setup.',
-    'caretaker' =>
-      'Operational access for monitoring, feeding, alerts, and reports.',
-    _ => 'Custom permission set.',
   };
 }

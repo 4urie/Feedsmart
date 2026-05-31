@@ -1,7 +1,7 @@
 # FeedSmart Supabase Setup
 
 1. Open your Supabase project, then go to SQL Editor.
-2. Run `schema.sql` to create/update the FeedSmart tables, auth profiles, role policies, and user-management RPCs.
+2. Run `schema.sql` to create/update the FeedSmart tables, auth profiles, and user-management RPCs.
 3. Optional: run `seed.sql` only if you want demo farm records (cages/pigs).
 4. Get your Project URL and anon public key from Project Settings > API.
 5. Create a `.env` file in the project root:
@@ -40,13 +40,13 @@ Admin user management RPCs included in `schema.sql`:
 - `public.admin_disable_account(p_user_id uuid)`:
   disables a non-admin profile and bans auth sign-in.
 
-The `profiles` table includes `is_active` for disabled-account state. The
-`role_permissions` table stores admin-managed permission toggles for each role.
+The `profiles` table includes `is_active` for disabled-account state. Access is
+based on the user's role: admins can use user management and admin analytics;
+caretakers can use operational pages including cages.
 
 Tables created:
 
 - `profiles`
-- `role_permissions`
 - `cages`
 - `pigs`
 - `feeding_schedules`
@@ -55,4 +55,22 @@ Tables created:
 - `sensor_readings`
 - `alerts`
 - `power_statuses`
+- `devices`
 - `daily_consumption`
+
+ESP32 heartbeat:
+
+Upsert `public.devices` every 15-30 seconds so the app can show whether the IoT
+device is online. The dashboard treats the device as offline if `last_seen_at`
+is older than 60 seconds.
+
+```json
+{
+  "device_id": "esp32_1",
+  "name": "Main ESP32",
+  "last_seen_at": "current timestamp",
+  "firmware_version": "1.0.0",
+  "battery_percent": 87,
+  "online": true
+}
+```

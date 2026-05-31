@@ -3,8 +3,9 @@ import '../data/auth_repository.dart';
 import '../domain/app_user.dart';
 import '../domain/user_role.dart';
 
-final authRepositoryProvider =
-    Provider<AuthRepository>((_) => AuthRepository());
+final authRepositoryProvider = Provider<AuthRepository>(
+  (_) => AuthRepository(),
+);
 
 /// Manages authentication state across the app lifecycle.
 ///
@@ -66,23 +67,34 @@ class AuthNotifier extends StateNotifier<AsyncValue<AppUser?>> {
       if (mounted) state = const AsyncData(null);
     }
   }
+
+  Future<AppUser?> refreshCurrentUser() async {
+    try {
+      final user = await _repo.refreshCurrentUser();
+      if (mounted) state = AsyncData(user);
+      return user;
+    } catch (_) {
+      return null;
+    }
+  }
 }
 
 final authNotifierProvider =
     StateNotifierProvider<AuthNotifier, AsyncValue<AppUser?>>(
-  (ref) => AuthNotifier(ref.watch(authRepositoryProvider)),
-);
+      (ref) => AuthNotifier(ref.watch(authRepositoryProvider)),
+    );
 
 /// Convenience: the current signed-in user, or null if logged out / loading / error.
 ///
 /// Uses [AsyncValue.maybeWhen] so `AsyncData(null)` after sign-out is treated as
 /// "no user". [AsyncValue.valueOrNull] can conflate states across Riverpod versions.
 final currentUserProvider = Provider<AppUser?>((ref) {
-  return ref.watch(authNotifierProvider).maybeWhen(
-        data: (user) => user,
-        orElse: () => null,
-      );
+  return ref
+      .watch(authNotifierProvider)
+      .maybeWhen(data: (user) => user, orElse: () => null);
 });
 
 /// Theme mode persisted in state (toggled from SettingsScreen).
-final themeModeProvider = StateProvider<int>((_) => 0); // 0=system,1=light,2=dark
+final themeModeProvider = StateProvider<int>(
+  (_) => 0,
+); // 0=system,1=light,2=dark

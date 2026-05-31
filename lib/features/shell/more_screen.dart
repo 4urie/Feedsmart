@@ -53,7 +53,7 @@ class MoreScreen extends ConsumerWidget {
           icon: Icons.manage_accounts_outlined,
           color: Colors.blueGrey.shade700,
           label: 'User Management',
-          subtitle: 'Caretakers, roles & permissions',
+          subtitle: 'Caretaker accounts',
           path: '/app/more/admin/users',
         ),
       _MoreItem(

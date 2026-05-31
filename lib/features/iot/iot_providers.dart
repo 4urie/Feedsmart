@@ -77,8 +77,10 @@ DateTime? _lastOfflineAlertInsertedAt;
 
 /// ESP32 cloud connection freshness based on Supabase timestamps.
 ///
-/// If sensor_current or power_statuses stops updating for 60 seconds, the app
-/// reports Offline / Autonomous Mode and records a reassuring alert.
+/// The dedicated devices heartbeat is the primary source. If it is not
+/// available yet, sensor_current or power_statuses can still prove the ESP32
+/// is alive. After 60 seconds without an update, the app reports
+/// Offline / Autonomous Mode and records a reassuring alert.
 final deviceConnectionStatusProvider =
     StreamProvider.autoDispose<DeviceConnectionStatus>((ref) {
       return _pollDeviceConnectionStatus();
@@ -100,6 +102,21 @@ Future<DeviceConnectionStatus> _fetchDeviceConnectionStatus() async {
   DateTime? latest;
 
   try {
+    final List<dynamic> deviceRows = await client
+        .from('devices')
+        .select('last_seen_at')
+        .eq('device_id', 'esp32_1')
+        .limit(1);
+
+    if (deviceRows.isNotEmpty) {
+      final row = Map<String, dynamic>.from(deviceRows.first as Map);
+      latest = _parseDate(row['last_seen_at']);
+    }
+  } catch (_) {
+    // Fall back to sensor/power freshness for older schemas.
+  }
+
+  try {
     final List<dynamic> sensorRows = await client
         .from('sensor_current')
         .select('updated_at')
@@ -108,7 +125,7 @@ Future<DeviceConnectionStatus> _fetchDeviceConnectionStatus() async {
 
     if (sensorRows.isNotEmpty) {
       final row = Map<String, dynamic>.from(sensorRows.first as Map);
-      latest = _parseDate(row['updated_at']);
+      latest = _latestDate(latest, _parseDate(row['updated_at']));
     }
   } catch (_) {
     // Fall back to power status below.
@@ -123,14 +140,10 @@ Future<DeviceConnectionStatus> _fetchDeviceConnectionStatus() async {
 
     if (powerRows.isNotEmpty) {
       final row = Map<String, dynamic>.from(powerRows.first as Map);
-      final powerTimestamp = _parseDate(row['timestamp']);
-      if (latest == null ||
-          (powerTimestamp != null && powerTimestamp.isAfter(latest))) {
-        latest = powerTimestamp;
-      }
+      latest = _latestDate(latest, _parseDate(row['timestamp']));
     }
   } catch (_) {
-    // The sensor timestamp remains the source of truth if power polling fails.
+    // The newest available timestamp remains the source of truth.
   }
 
   final status = DeviceConnectionStatus(
@@ -408,6 +421,12 @@ DateTime? _parseDate(dynamic value) {
   final raw = value?.toString();
   if (raw == null || raw.isEmpty) return null;
   return DateTime.tryParse(raw)?.toLocal();
+}
+
+DateTime? _latestDate(DateTime? current, DateTime? candidate) {
+  if (candidate == null) return current;
+  if (current == null || candidate.isAfter(current)) return candidate;
+  return current;
 }
 
 AlertType _alertTypeFromKey(String? key) {

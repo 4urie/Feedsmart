@@ -22,6 +22,7 @@ class UserPermission {
   static const caretakerDefaults = {
     viewDashboard,
     managePigs,
+    manageCages,
     manageFeeding,
     acknowledgeAlerts,
     viewReports,

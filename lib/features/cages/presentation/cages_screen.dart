@@ -22,8 +22,7 @@ class CagesScreen extends ConsumerWidget {
               title: 'No cages found',
             )
           : sensorAsync.when(
-              loading: () =>
-                  const Center(child: CircularProgressIndicator()),
+              loading: () => const Center(child: CircularProgressIndicator()),
               error: (e, _) => Center(child: Text('$e')),
               data: (reading) => ListView.builder(
                 padding: const EdgeInsets.all(16),
@@ -84,21 +83,31 @@ class _CageCard extends StatelessWidget {
                       color: cs.primaryContainer,
                       borderRadius: BorderRadius.circular(12),
                     ),
-                    child: Icon(Icons.grid_view_rounded,
-                        color: cs.onPrimaryContainer),
+                    child: Icon(
+                      Icons.grid_view_rounded,
+                      color: cs.onPrimaryContainer,
+                    ),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(cage.name,
-                            style: theme.textTheme.titleMedium
-                                ?.copyWith(fontWeight: FontWeight.w700)),
                         Text(
-                          '${cage.occupancy} / ${cage.capacity} pigs  •  ${cage.isEmpty ? "Empty" : cage.isFull ? "Full" : "Available"}',
-                          style: theme.textTheme.bodySmall
-                              ?.copyWith(color: cs.onSurfaceVariant),
+                          cage.name,
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        Text(
+                          '${cage.occupancy} / ${cage.capacity} pigs  •  ${cage.isEmpty
+                              ? "Empty"
+                              : cage.isFull
+                              ? "Full"
+                              : "Available"}',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: cs.onSurfaceVariant,
+                          ),
                         ),
                       ],
                     ),
@@ -117,16 +126,17 @@ class _CageCard extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('Occupancy  ${cage.occupancy}/${cage.capacity}',
-                            style: theme.textTheme.labelSmall),
+                        Text(
+                          'Occupancy  ${cage.occupancy}/${cage.capacity}',
+                          style: theme.textTheme.labelSmall,
+                        ),
                         const SizedBox(height: 3),
                         ClipRRect(
                           borderRadius: BorderRadius.circular(4),
                           child: LinearProgressIndicator(
                             value: cage.occupancyRatio,
                             minHeight: 7,
-                            backgroundColor:
-                                occColor.withValues(alpha: 0.15),
+                            backgroundColor: occColor.withValues(alpha: 0.15),
                             valueColor: AlwaysStoppedAnimation(occColor),
                           ),
                         ),
@@ -194,9 +204,13 @@ class _MiniStat extends StatelessWidget {
         children: [
           Icon(icon, size: 14, color: color),
           const SizedBox(width: 6),
-          Text('$label: $value',
-              style: theme.textTheme.labelSmall
-                  ?.copyWith(fontWeight: FontWeight.w600, color: color)),
+          Text(
+            '$label: $value',
+            style: theme.textTheme.labelSmall?.copyWith(
+              fontWeight: FontWeight.w600,
+              color: color,
+            ),
+          ),
         ],
       ),
     );

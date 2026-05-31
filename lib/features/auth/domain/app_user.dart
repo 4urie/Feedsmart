@@ -37,11 +37,6 @@ class AppUser {
 }
 
 Set<String> _permissionsFromJson(Map<String, dynamic> json) {
-  final raw = json['permissions'];
-  if (raw is List) {
-    return raw.whereType<String>().toSet();
-  }
-
   final role = UserRole.values.firstWhere(
     (r) => r.storageKey == json['role'],
     orElse: () => UserRole.caretaker,

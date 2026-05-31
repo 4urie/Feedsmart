@@ -20,7 +20,9 @@ class CageDetailScreen extends ConsumerWidget {
       return Scaffold(
         appBar: AppBar(title: const Text('Cage')),
         body: EmptyState(
-            icon: Icons.grid_view_rounded, title: 'Cage not found'),
+          icon: Icons.grid_view_rounded,
+          title: 'Cage not found',
+        ),
       );
     }
     return _CageDetailView(cage: cage);
@@ -61,21 +63,31 @@ class _CageDetailView extends ConsumerWidget {
               padding: const EdgeInsets.all(16),
               child: Row(
                 children: [
-                  Icon(Icons.grid_view_rounded,
-                      size: 40, color: cs.onPrimaryContainer),
+                  Icon(
+                    Icons.grid_view_rounded,
+                    size: 40,
+                    color: cs.onPrimaryContainer,
+                  ),
                   const SizedBox(width: 14),
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(cage.name,
-                          style: theme.textTheme.titleLarge?.copyWith(
-                              fontWeight: FontWeight.w800,
-                              color: cs.onPrimaryContainer)),
                       Text(
-                        '${cage.occupancy} of ${cage.capacity} pigs  •  ${cage.isFull ? "Full" : cage.isEmpty ? "Empty" : "Available"}',
+                        cage.name,
+                        style: theme.textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w800,
+                          color: cs.onPrimaryContainer,
+                        ),
+                      ),
+                      Text(
+                        '${cage.occupancy} of ${cage.capacity} pigs  •  ${cage.isFull
+                            ? "Full"
+                            : cage.isEmpty
+                            ? "Empty"
+                            : "Available"}',
                         style: theme.textTheme.bodySmall?.copyWith(
-                            color: cs.onPrimaryContainer
-                                .withValues(alpha: 0.75)),
+                          color: cs.onPrimaryContainer.withValues(alpha: 0.75),
+                        ),
                       ),
                     ],
                   ),
@@ -115,9 +127,7 @@ class _CageDetailView extends ConsumerWidget {
           const SizedBox(height: 14),
 
           // ── Assigned pigs ─────────────────────────────────────────
-          SectionHeader(
-            title: 'Assigned Pigs (${assignedPigs.length})',
-          ),
+          SectionHeader(title: 'Assigned Pigs (${assignedPigs.length})'),
           if (assignedPigs.isEmpty)
             const EmptyState(
               icon: Icons.pets,
@@ -125,18 +135,23 @@ class _CageDetailView extends ConsumerWidget {
               subtitle: 'Tap the + icon to assign pigs to this cage.',
             )
           else
-            ...assignedPigs.map((p) => _PigListTile(
-                  pig: p,
-                  onView: () => context.push('/app/pigs/${p.rfid}'),
-                  onRemove: () => _unassign(context, ref, p),
-                )),
+            ...assignedPigs.map(
+              (p) => _PigListTile(
+                pig: p,
+                onView: () => context.push('/app/pigs/${p.rfid}'),
+                onRemove: () => _unassign(context, ref, p),
+              ),
+            ),
         ],
       ),
     );
   }
 
   Future<void> _showAssignDialog(
-      BuildContext context, WidgetRef ref, List<Pig> allPigs) async {
+    BuildContext context,
+    WidgetRef ref,
+    List<Pig> allPigs,
+  ) async {
     final unassigned = allPigs
         .where((p) => !cage.assignedPigIds.contains(p.rfid))
         .toList();
@@ -144,8 +159,8 @@ class _CageDetailView extends ConsumerWidget {
     if (unassigned.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-            content:
-                Text('All pigs are already assigned to a cage.')),
+          content: Text('All pigs are already assigned to a cage.'),
+        ),
       );
       return;
     }
@@ -279,9 +294,12 @@ class _PigListTile extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 8),
       child: ListTile(
         leading: const CircleAvatar(child: Icon(Icons.pets, size: 18)),
-        title: Text(pig.name,
-            style:
-                theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
+        title: Text(
+          pig.name,
+          style: theme.textTheme.bodyMedium?.copyWith(
+            fontWeight: FontWeight.w600,
+          ),
+        ),
         subtitle: Text(
           '${pig.rfid}  •  ${pig.weightKg.toStringAsFixed(1)} kg',
           style: theme.textTheme.labelSmall,
@@ -297,8 +315,11 @@ class _PigListTile extends StatelessWidget {
               tooltip: 'View pig details',
             ),
             IconButton(
-              icon: Icon(Icons.remove_circle_outline,
-                  size: 18, color: Colors.red.shade600),
+              icon: Icon(
+                Icons.remove_circle_outline,
+                size: 18,
+                color: Colors.red.shade600,
+              ),
               onPressed: onRemove,
               tooltip: 'Remove from cage',
             ),

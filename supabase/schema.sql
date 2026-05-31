@@ -52,6 +52,9 @@
   exception when duplicate_object then null;
   end $$;
 
+  drop function if exists public.current_user_permissions();
+  drop table if exists public.role_permissions;
+
   create or replace function public.set_updated_at()
   returns trigger
   language plpgsql
@@ -73,39 +76,6 @@
 
   alter table public.profiles
     add column if not exists is_active boolean not null default true;
-
-  create table if not exists public.role_permissions (
-    role public.user_role not null,
-    permission_key text not null check (length(trim(permission_key)) > 0),
-    label text not null check (length(trim(label)) > 0),
-    category text not null default 'General',
-    enabled boolean not null default false,
-    created_at timestamptz not null default now(),
-    updated_at timestamptz not null default now(),
-    primary key (role, permission_key)
-  );
-
-  insert into public.role_permissions (role, permission_key, label, category, enabled)
-  values
-    ('admin', 'view_dashboard', 'View dashboard', 'Monitoring', true),
-    ('admin', 'manage_pigs', 'Manage pigs', 'Farm records', true),
-    ('admin', 'manage_cages', 'Manage cages', 'Farm records', true),
-    ('admin', 'manage_feeding', 'Manage feeding', 'Operations', true),
-    ('admin', 'acknowledge_alerts', 'Acknowledge alerts', 'Operations', true),
-    ('admin', 'view_reports', 'View reports', 'Reporting', true),
-    ('admin', 'view_admin_analytics', 'View admin analytics', 'Administration', true),
-    ('admin', 'manage_users', 'Manage users and roles', 'Administration', true),
-    ('caretaker', 'view_dashboard', 'View dashboard', 'Monitoring', true),
-    ('caretaker', 'manage_pigs', 'Manage pigs', 'Farm records', true),
-    ('caretaker', 'manage_cages', 'Manage cages', 'Farm records', false),
-    ('caretaker', 'manage_feeding', 'Manage feeding', 'Operations', true),
-    ('caretaker', 'acknowledge_alerts', 'Acknowledge alerts', 'Operations', true),
-    ('caretaker', 'view_reports', 'View reports', 'Reporting', true),
-    ('caretaker', 'view_admin_analytics', 'View admin analytics', 'Administration', false),
-    ('caretaker', 'manage_users', 'Manage users and roles', 'Administration', false)
-  on conflict (role, permission_key) do update
-    set label = excluded.label,
-        category = excluded.category;
 
   create table if not exists public.cages (
     id text primary key,
@@ -259,6 +229,19 @@
     timestamp timestamptz not null default now()
   );
 
+  create table if not exists public.devices (
+    device_id text primary key,
+    name text not null default '',
+    last_seen_at timestamptz not null default now(),
+    firmware_version text,
+    battery_percent integer check (
+      battery_percent is null or battery_percent between 0 and 100
+    ),
+    online boolean not null default true,
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now()
+  );
+
   create table if not exists public.daily_consumption (
     date date primary key,
     feed_grams integer not null default 0 check (feed_grams >= 0),
@@ -308,6 +291,9 @@
 
   create index if not exists rfid_scans_device_scanned_at_idx
     on public.rfid_scans (device_id, scanned_at desc);
+
+  create index if not exists devices_last_seen_at_idx
+    on public.devices (last_seen_at desc);
 
   create or replace function public.set_task_handover_author()
   returns trigger
@@ -487,11 +473,6 @@
   before update on public.profiles
   for each row execute function public.set_updated_at();
 
-  drop trigger if exists role_permissions_set_updated_at on public.role_permissions;
-  create trigger role_permissions_set_updated_at
-  before update on public.role_permissions
-  for each row execute function public.set_updated_at();
-
   drop trigger if exists cages_set_updated_at on public.cages;
   create trigger cages_set_updated_at
   before update on public.cages
@@ -510,6 +491,11 @@
   drop trigger if exists feed_commands_set_updated_at on public.feed_commands;
   create trigger feed_commands_set_updated_at
   before update on public.feed_commands
+  for each row execute function public.set_updated_at();
+
+  drop trigger if exists devices_set_updated_at on public.devices;
+  create trigger devices_set_updated_at
+  before update on public.devices
   for each row execute function public.set_updated_at();
 
   drop trigger if exists daily_consumption_set_updated_at on public.daily_consumption;
@@ -923,7 +909,6 @@
   grant execute on function public.admin_update_account(uuid, text, public.user_role, boolean, text) to authenticated;
 
   alter table public.profiles enable row level security;
-  alter table public.role_permissions enable row level security;
   alter table public.cages enable row level security;
   alter table public.pigs enable row level security;
   alter table public.feeding_schedules enable row level security;
@@ -934,6 +919,7 @@
   alter table public.sensor_readings enable row level security;
   alter table public.alerts enable row level security;
   alter table public.power_statuses enable row level security;
+  alter table public.devices enable row level security;
   alter table public.daily_consumption enable row level security;
   alter table public.audit_logs enable row level security;
   alter table public.task_handover_logs enable row level security;
@@ -950,19 +936,6 @@
   to authenticated
   using (id = auth.uid() or public.current_user_role() = 'admin')
   with check (id = auth.uid() or public.current_user_role() = 'admin');
-
-  drop policy if exists "Admins read role permissions" on public.role_permissions;
-  create policy "Admins read role permissions"
-  on public.role_permissions for select
-  to authenticated
-  using (public.current_user_role() = 'admin');
-
-  drop policy if exists "Admins manage role permissions" on public.role_permissions;
-  create policy "Admins manage role permissions"
-  on public.role_permissions for all
-  to authenticated
-  using (public.current_user_role() = 'admin')
-  with check (public.current_user_role() = 'admin');
 
   drop policy if exists "Authenticated users read cages" on public.cages;
   create policy "Authenticated users read cages"
@@ -1101,6 +1074,26 @@
   on public.power_statuses for insert
   to authenticated
   with check (public.current_user_role() in ('admin', 'caretaker'));
+
+  drop policy if exists "Authenticated users read devices" on public.devices;
+  create policy "Authenticated users read devices"
+  on public.devices for select
+  to authenticated
+  using (true);
+
+  drop policy if exists "Devices upsert device heartbeat" on public.devices;
+  drop policy if exists "Devices insert device heartbeat" on public.devices;
+  create policy "Devices insert device heartbeat"
+  on public.devices for insert
+  to anon
+  with check (true);
+
+  drop policy if exists "Devices update device heartbeat" on public.devices;
+  create policy "Devices update device heartbeat"
+  on public.devices for update
+  to anon
+  using (true)
+  with check (true);
 
   drop policy if exists "Authenticated users read daily consumption" on public.daily_consumption;
   create policy "Authenticated users read daily consumption"

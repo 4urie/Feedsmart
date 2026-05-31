@@ -96,6 +96,25 @@ class AuthRepository {
     await prefs.remove(_sessionKey);
   }
 
+  Future<AppUser?> refreshCurrentUser() async {
+    if (!SupabaseConfig.isConfigured) {
+      return restoreSession();
+    }
+
+    final user = await _restoreSupabaseSession();
+    if (user != null) {
+      await _persistSession(user);
+    }
+    return user;
+  }
+
+  Future<bool> hasPermission({
+    required UserRole role,
+    required String permissionKey,
+  }) async {
+    return _defaultPermissionsForRole(role).contains(permissionKey);
+  }
+
   Future<void> _persistSession(AppUser user) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_sessionKey, jsonEncode(user.toJson()));
@@ -168,7 +187,7 @@ class AuthRepository {
         id: user.id,
         username: user.email?.split('@').first ?? 'user',
         role: UserRole.caretaker,
-        permissions: UserPermission.caretakerDefaults,
+        permissions: _defaultPermissionsForRole(UserRole.caretaker),
       );
     }
   }
@@ -197,32 +216,9 @@ class AuthRepository {
       (r) => r.storageKey == profile['role'],
       orElse: () => UserRole.caretaker,
     );
-    profile['permissions'] = await _permissionsForRole(role);
+    profile['permissions'] = _defaultPermissionsForRole(role);
 
     return AppUser.fromJson(profile);
-  }
-
-  Future<Set<String>> _permissionsForRole(UserRole role) async {
-    final client = SupabaseConfig.client;
-    if (client == null) return _defaultPermissionsForRole(role);
-
-    try {
-      final rows = await client
-          .from('role_permissions')
-          .select('permission_key')
-          .eq('role', role.storageKey)
-          .eq('enabled', true);
-
-      final permissions = (rows as List<dynamic>)
-          .map((row) => (row as Map)['permission_key'])
-          .whereType<String>()
-          .toSet();
-
-      if (permissions.isEmpty) return _defaultPermissionsForRole(role);
-      return permissions;
-    } catch (_) {
-      return _defaultPermissionsForRole(role);
-    }
   }
 
   Set<String> _defaultPermissionsForRole(UserRole role) {

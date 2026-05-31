@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import '../auth/domain/user_permission.dart';
-import '../auth/presentation/auth_providers.dart';
 
 /// Bottom-navigation shell that wraps all 5 main tabs.
 ///
@@ -15,20 +13,11 @@ class MainShell extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final user = ref.watch(currentUserProvider);
     return Scaffold(
       body: navigationShell,
       bottomNavigationBar: NavigationBar(
         selectedIndex: navigationShell.currentIndex,
-        onDestinationSelected: (index) {
-          if (index == 2 && user?.can(UserPermission.manageCages) != true) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('Cage access is not enabled.')),
-            );
-            return;
-          }
-          _onDestinationSelected(index);
-        },
+        onDestinationSelected: _onDestinationSelected,
         destinations: const [
           NavigationDestination(
             icon: Icon(Icons.dashboard_outlined),
