@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -46,6 +47,7 @@ class TempData {
 class ApiService {
   static String get _baseUrl => AppConfig.apiBaseUrl;
   static String get baseUrl => _baseUrl;
+  static const String esp32SetupBaseUrl = 'http://192.168.4.1';
 
   static Future<TempData> fetchTemp() async {
     final uri = Uri.parse('$_baseUrl/data');
@@ -76,23 +78,29 @@ class ApiService {
     required String password,
     required bool phoneHotspot,
   }) async {
-    final uri = Uri.parse('$_baseUrl/wifi');
+    final uri = Uri.parse('$esp32SetupBaseUrl/wifi');
     try {
       final response = await http
           .post(
             uri,
-            headers: const {'Content-Type': 'application/json'},
-            body: jsonEncode({
+            headers: const {
+              'Content-Type': 'application/x-www-form-urlencoded',
+            },
+            body: {
               'ssid': ssid,
               'password': password,
               'mode': phoneHotspot ? 'phone_hotspot' : 'farm_wifi',
-            }),
+            },
           )
-          .timeout(const Duration(seconds: 8));
+          .timeout(const Duration(seconds: 15));
 
       if (response.statusCode < 200 || response.statusCode >= 300) {
         throw Exception('HTTP ${response.statusCode} from $uri');
       }
+    } on TimeoutException {
+      throw Exception(
+        'Timed out waiting for the ESP32. It may have saved the new WiFi and restarted.',
+      );
     } on SocketException catch (e) {
       throw Exception('Cannot reach ESP32 setup endpoint (${e.message})');
     } on HttpException catch (e) {
