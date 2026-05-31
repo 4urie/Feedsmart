@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../features/auth/domain/user_permission.dart';
 import '../../features/auth/presentation/auth_providers.dart';
-import '../../features/auth/domain/user_role.dart';
 
 class MoreScreen extends ConsumerWidget {
   const MoreScreen({super.key});
@@ -10,16 +10,21 @@ class MoreScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(currentUserProvider);
-    final isAdmin = user?.role == UserRole.admin;
+    final canViewAdminAnalytics =
+        user?.can(UserPermission.viewAdminAnalytics) ?? false;
+    final canManageUsers = user?.can(UserPermission.manageUsers) ?? false;
+    final canManageFeeding = user?.can(UserPermission.manageFeeding) ?? false;
+    final canViewReports = user?.can(UserPermission.viewReports) ?? false;
 
     final items = [
-      _MoreItem(
-        icon: Icons.bar_chart_rounded,
-        color: Colors.green.shade600,
-        label: 'Feed Analytics',
-        subtitle: 'Charts, schedules & logs',
-        path: '/app/more/feeding',
-      ),
+      if (canManageFeeding)
+        _MoreItem(
+          icon: Icons.bar_chart_rounded,
+          color: Colors.green.shade600,
+          label: 'Feed Analytics',
+          subtitle: 'Charts, schedules & logs',
+          path: '/app/more/feeding',
+        ),
       _MoreItem(
         icon: Icons.notifications_outlined,
         color: Colors.orange.shade700,
@@ -27,14 +32,15 @@ class MoreScreen extends ConsumerWidget {
         subtitle: 'Alerts & warnings',
         path: '/app/more/notifications',
       ),
-      _MoreItem(
-        icon: Icons.history,
-        color: Colors.indigo.shade500,
-        label: 'Reports & History',
-        subtitle: 'Feeding, sensor & activity logs',
-        path: '/app/more/reports',
-      ),
-      if (isAdmin)
+      if (canViewReports)
+        _MoreItem(
+          icon: Icons.history,
+          color: Colors.indigo.shade500,
+          label: 'Reports & History',
+          subtitle: 'Feeding, sensor & activity logs',
+          path: '/app/more/reports',
+        ),
+      if (canViewAdminAnalytics)
         _MoreItem(
           icon: Icons.admin_panel_settings_outlined,
           color: Colors.deepPurple.shade600,
@@ -42,12 +48,12 @@ class MoreScreen extends ConsumerWidget {
           subtitle: 'Advanced farm analytics',
           path: '/app/more/admin',
         ),
-      if (isAdmin)
+      if (canManageUsers)
         _MoreItem(
           icon: Icons.manage_accounts_outlined,
           color: Colors.blueGrey.shade700,
           label: 'User Management',
-          subtitle: 'Add caretakers and manage accounts',
+          subtitle: 'Caretakers, roles & permissions',
           path: '/app/more/admin/users',
         ),
       _MoreItem(

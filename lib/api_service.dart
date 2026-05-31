@@ -70,4 +70,37 @@ class ApiService {
       throw Exception('Invalid JSON from $_baseUrl (${e.message})');
     }
   }
+
+  static Future<void> configureWifi({
+    required String ssid,
+    required String password,
+    required bool phoneHotspot,
+  }) async {
+    final uri = Uri.parse('$_baseUrl/wifi');
+    try {
+      final response = await http
+          .post(
+            uri,
+            headers: const {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'ssid': ssid,
+              'password': password,
+              'mode': phoneHotspot ? 'phone_hotspot' : 'farm_wifi',
+            }),
+          )
+          .timeout(const Duration(seconds: 8));
+
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw Exception('HTTP ${response.statusCode} from $uri');
+      }
+    } on SocketException catch (e) {
+      throw Exception('Cannot reach ESP32 setup endpoint (${e.message})');
+    } on HttpException catch (e) {
+      throw Exception('HTTP error from ESP32 setup endpoint (${e.message})');
+    } on FormatException catch (e) {
+      throw Exception(
+        'Invalid response from ESP32 setup endpoint (${e.message})',
+      );
+    }
+  }
 }

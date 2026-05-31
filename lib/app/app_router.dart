@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import '../features/auth/domain/user_role.dart';
+import '../features/auth/domain/user_permission.dart';
 import '../features/auth/presentation/auth_providers.dart';
 import '../features/auth/presentation/login_screen.dart';
 import '../features/auth/presentation/register_screen.dart';
@@ -59,10 +59,31 @@ class _RouterNotifier extends ChangeNotifier {
     // Authenticated: skip splash/login/register.
     if (isSplash || isAuthPath) return '/app/dashboard';
 
-    // Admin-only paths: redirect caretakers to dashboard.
+    // Admin-only paths: redirect users without the matching permission.
     final path = state.fullPath ?? '';
-    if (path.startsWith('/app/more/admin') && user.role != UserRole.admin) {
+    if (path == '/app/more/admin' &&
+        !user.can(UserPermission.viewAdminAnalytics)) {
       return '/app/dashboard';
+    }
+    if (path.startsWith('/app/more/admin/users') &&
+        !user.can(UserPermission.manageUsers)) {
+      return '/app/dashboard';
+    }
+    if ((path == '/app/pigs/add' || path.endsWith('/edit')) &&
+        !user.can(UserPermission.managePigs)) {
+      return '/app/pigs';
+    }
+    if (path.startsWith('/app/cages') &&
+        !user.can(UserPermission.manageCages)) {
+      return '/app/dashboard';
+    }
+    if (path.startsWith('/app/more/feeding') &&
+        !user.can(UserPermission.manageFeeding)) {
+      return '/app/more';
+    }
+    if (path.startsWith('/app/more/reports') &&
+        !user.can(UserPermission.viewReports)) {
+      return '/app/more';
     }
 
     return null;

@@ -35,14 +35,18 @@ Admin user management RPCs included in `schema.sql`:
 
 - `public.admin_create_caretaker(p_username text, p_password text)`:
   creates a caretaker auth user + profile row.
+- `public.admin_update_account(p_user_id uuid, p_username text, p_role user_role, p_is_active boolean, p_password text)`:
+  edits username, role, active/deactivated state, and optionally password.
 - `public.admin_disable_account(p_user_id uuid)`:
   disables a non-admin profile and bans auth sign-in.
 
-The `profiles` table also includes `is_active` for disabled-account state.
+The `profiles` table includes `is_active` for disabled-account state. The
+`role_permissions` table stores admin-managed permission toggles for each role.
 
 Tables created:
 
 - `profiles`
+- `role_permissions`
 - `cages`
 - `pigs`
 - `feeding_schedules`

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../features/auth/domain/user_permission.dart';
+import '../../../features/auth/presentation/auth_providers.dart';
 import '../../../models/pig.dart';
 import '../../../widgets/pig_card.dart';
 import '../data/pigs_repository.dart';
@@ -20,11 +22,14 @@ class _PigsScreenState extends ConsumerState<PigsScreen> {
   @override
   Widget build(BuildContext context) {
     final allPigs = ref.watch(pigsNotifierProvider);
+    final canManagePigs =
+        ref.watch(currentUserProvider)?.can(UserPermission.managePigs) ?? false;
     final cs = Theme.of(context).colorScheme;
 
     final pigs = allPigs.where((p) {
       final matchFilter = _filter == null || p.status == _filter;
-      final matchSearch = _search.isEmpty ||
+      final matchSearch =
+          _search.isEmpty ||
           p.name.toLowerCase().contains(_search.toLowerCase()) ||
           p.rfid.toLowerCase().contains(_search.toLowerCase()) ||
           p.breed.toLowerCase().contains(_search.toLowerCase());
@@ -48,17 +53,18 @@ class _PigsScreenState extends ConsumerState<PigsScreen> {
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        icon: const Icon(Icons.add),
-        label: const Text('Add Pig'),
-        onPressed: () => context.push('/app/pigs/add'),
-      ),
+      floatingActionButton: canManagePigs
+          ? FloatingActionButton.extended(
+              icon: const Icon(Icons.add),
+              label: const Text('Add Pig'),
+              onPressed: () => context.push('/app/pigs/add'),
+            )
+          : null,
       body: Column(
         children: [
           // Filter chips
           Padding(
-            padding:
-                const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             child: SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: Row(
@@ -73,24 +79,24 @@ class _PigsScreenState extends ConsumerState<PigsScreen> {
                     label: 'Can Eat',
                     selected: _filter == FeedingStatus.canEatNow,
                     color: Colors.green.shade600,
-                    onSelected: (_) => setState(
-                        () => _filter = FeedingStatus.canEatNow),
+                    onSelected: (_) =>
+                        setState(() => _filter = FeedingStatus.canEatNow),
                   ),
                   const SizedBox(width: 8),
                   _FilterChip(
                     label: 'Already Fed',
                     selected: _filter == FeedingStatus.alreadyFed,
                     color: Colors.grey.shade600,
-                    onSelected: (_) => setState(
-                        () => _filter = FeedingStatus.alreadyFed),
+                    onSelected: (_) =>
+                        setState(() => _filter = FeedingStatus.alreadyFed),
                   ),
                   const SizedBox(width: 8),
                   _FilterChip(
                     label: 'Next Feeding',
                     selected: _filter == FeedingStatus.nextFeeding,
                     color: Colors.orange.shade700,
-                    onSelected: (_) => setState(
-                        () => _filter = FeedingStatus.nextFeeding),
+                    onSelected: (_) =>
+                        setState(() => _filter = FeedingStatus.nextFeeding),
                   ),
                 ],
               ),
@@ -100,12 +106,10 @@ class _PigsScreenState extends ConsumerState<PigsScreen> {
           if (_search.isNotEmpty)
             Container(
               color: cs.primaryContainer.withValues(alpha: 0.5),
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
               child: Row(
                 children: [
-                  Icon(Icons.search, size: 16,
-                      color: cs.onPrimaryContainer),
+                  Icon(Icons.search, size: 16, color: cs.onPrimaryContainer),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -143,8 +147,7 @@ class _PigsScreenState extends ConsumerState<PigsScreen> {
                     itemCount: pigs.length,
                     itemBuilder: (context, i) => PigCard(
                       pig: pigs[i],
-                      onTap: () =>
-                          context.push('/app/pigs/${pigs[i].rfid}'),
+                      onTap: () => context.push('/app/pigs/${pigs[i].rfid}'),
                     ),
                   ),
           ),
@@ -191,12 +194,13 @@ class _PigSearchDelegate extends SearchDelegate<String?> {
 
   @override
   List<Widget> buildActions(BuildContext context) => [
-        IconButton(
-            icon: const Icon(Icons.clear),
-            onPressed: () {
-              query = '';
-            })
-      ];
+    IconButton(
+      icon: const Icon(Icons.clear),
+      onPressed: () {
+        query = '';
+      },
+    ),
+  ];
 
   @override
   Widget buildLeading(BuildContext context) =>
@@ -211,9 +215,11 @@ class _PigSearchDelegate extends SearchDelegate<String?> {
   Widget _buildList(BuildContext context) {
     final q = query.toLowerCase();
     final filtered = pigs
-        .where((p) =>
-            p.name.toLowerCase().contains(q) ||
-            p.rfid.toLowerCase().contains(q))
+        .where(
+          (p) =>
+              p.name.toLowerCase().contains(q) ||
+              p.rfid.toLowerCase().contains(q),
+        )
         .toList();
     return ListView.builder(
       itemCount: filtered.length,

@@ -5,6 +5,97 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/supabase_config.dart';
 
+const rolePermissionDefinitions = <RolePermissionDefinition>[
+  RolePermissionDefinition(
+    key: 'view_dashboard',
+    label: 'View dashboard',
+    category: 'Monitoring',
+  ),
+  RolePermissionDefinition(
+    key: 'manage_pigs',
+    label: 'Manage pigs',
+    category: 'Farm records',
+  ),
+  RolePermissionDefinition(
+    key: 'manage_cages',
+    label: 'Manage cages',
+    category: 'Farm records',
+  ),
+  RolePermissionDefinition(
+    key: 'manage_feeding',
+    label: 'Manage feeding',
+    category: 'Operations',
+  ),
+  RolePermissionDefinition(
+    key: 'acknowledge_alerts',
+    label: 'Acknowledge alerts',
+    category: 'Operations',
+  ),
+  RolePermissionDefinition(
+    key: 'view_reports',
+    label: 'View reports',
+    category: 'Reporting',
+  ),
+  RolePermissionDefinition(
+    key: 'view_admin_analytics',
+    label: 'View admin analytics',
+    category: 'Administration',
+  ),
+  RolePermissionDefinition(
+    key: 'manage_users',
+    label: 'Manage users and roles',
+    category: 'Administration',
+  ),
+];
+
+class RolePermissionDefinition {
+  final String key;
+  final String label;
+  final String category;
+
+  const RolePermissionDefinition({
+    required this.key,
+    required this.label,
+    required this.category,
+  });
+}
+
+class RolePermission {
+  final String role;
+  final String permissionKey;
+  final String label;
+  final String category;
+  final bool enabled;
+
+  const RolePermission({
+    required this.role,
+    required this.permissionKey,
+    required this.label,
+    required this.category,
+    required this.enabled,
+  });
+
+  factory RolePermission.fromJson(Map<String, dynamic> json) {
+    final key = (json['permission_key'] as String?) ?? '';
+    final definition = rolePermissionDefinitions.firstWhere(
+      (item) => item.key == key,
+      orElse: () => RolePermissionDefinition(
+        key: key,
+        label: key.replaceAll('_', ' '),
+        category: 'Custom',
+      ),
+    );
+
+    return RolePermission(
+      role: (json['role'] as String?) ?? 'caretaker',
+      permissionKey: key,
+      label: (json['label'] as String?) ?? definition.label,
+      category: (json['category'] as String?) ?? definition.category,
+      enabled: (json['enabled'] as bool?) ?? false,
+    );
+  }
+}
+
 class ManagedUser {
   final String id;
   final String username;
@@ -98,6 +189,43 @@ class UserManagementRepository {
       results.add('FAIL: admin_disable_account RPC check failed: $e');
     }
 
+    try {
+      await client.rpc(
+        'admin_update_account',
+        params: {
+          'p_user_id': '00000000-0000-0000-0000-000000000000',
+          'p_username': '',
+          'p_role': 'caretaker',
+          'p_is_active': true,
+          'p_password': null,
+        },
+      );
+      results.add('PASS: admin_update_account RPC exists.');
+    } on PostgrestException catch (e) {
+      if (_isMissingRpc(e, 'admin_update_account')) {
+        results.add(
+          'FAIL: Missing RPC admin_update_account(uuid,text,user_role,boolean,text).',
+        );
+      } else {
+        results.add(
+          'PASS: admin_update_account RPC exists (validation stopped the test call: ${e.message}).',
+        );
+      }
+    } on TimeoutException {
+      results.add('FAIL: admin_update_account RPC timed out.');
+    } catch (e) {
+      results.add('FAIL: admin_update_account RPC check failed: $e');
+    }
+
+    try {
+      await client.from('role_permissions').select('role').limit(1);
+      results.add('PASS: role_permissions table is accessible.');
+    } on PostgrestException catch (e) {
+      results.add('FAIL: role_permissions check failed: ${e.message}');
+    } catch (e) {
+      results.add('FAIL: role_permissions table check failed: $e');
+    }
+
     return results;
   }
 
@@ -173,6 +301,51 @@ class UserManagementRepository {
     }
   }
 
+  Future<void> updateAccount({
+    required String userId,
+    required String username,
+    required String role,
+    required bool isActive,
+    String? password,
+  }) async {
+    final client = _client;
+    if (client == null) return;
+
+    try {
+      await client
+          .rpc(
+            'admin_update_account',
+            params: {
+              'p_user_id': userId,
+              'p_username': username.toLowerCase().trim(),
+              'p_role': role,
+              'p_is_active': isActive,
+              'p_password': password?.isEmpty ?? true ? null : password,
+            },
+          )
+          .timeout(const Duration(seconds: 12));
+    } on TimeoutException {
+      throw Exception(
+        'Update account timed out. Check Supabase SQL function/logs and try again.',
+      );
+    } on PostgrestException catch (e) {
+      if (_isMissingRpc(e, 'admin_update_account')) {
+        throw Exception(
+          'Missing RPC: admin_update_account. Please add it in Supabase SQL.',
+        );
+      }
+      if (_isMissingPgcrypto(e)) {
+        throw Exception(
+          'Unable to update password: Supabase password hashing is not available. '
+          'Run the updated supabase/schema.sql so pgcrypto is installed in the extensions schema.',
+        );
+      }
+      throw Exception(
+        'Unable to update account: ${e.message}${e.details == null ? '' : ' (${e.details})'}',
+      );
+    }
+  }
+
   Future<void> disableAccount(String userId) async {
     final client = _client;
     if (client == null) return;
@@ -205,6 +378,53 @@ class UserManagementRepository {
     final email = key.contains('@') ? key : '$key@feedsmart.local';
     await client.auth.resetPasswordForEmail(email);
   }
+
+  Future<List<RolePermission>> listRolePermissions() async {
+    final client = _client;
+    if (client == null) {
+      return _defaultRolePermissions();
+    }
+
+    final rows = await client
+        .from('role_permissions')
+        .select('role, permission_key, label, category, enabled')
+        .order('role')
+        .order('category')
+        .order('label');
+
+    return (rows as List<dynamic>)
+        .map(
+          (row) =>
+              RolePermission.fromJson(Map<String, dynamic>.from(row as Map)),
+        )
+        .toList();
+  }
+
+  Future<void> updateRolePermission({
+    required String role,
+    required String permissionKey,
+    required bool enabled,
+  }) async {
+    final client = _client;
+    if (client == null) return;
+
+    final definition = rolePermissionDefinitions.firstWhere(
+      (item) => item.key == permissionKey,
+      orElse: () => RolePermissionDefinition(
+        key: permissionKey,
+        label: permissionKey.replaceAll('_', ' '),
+        category: 'Custom',
+      ),
+    );
+
+    await client.from('role_permissions').upsert({
+      'role': role,
+      'permission_key': permissionKey,
+      'label': definition.label,
+      'category': definition.category,
+      'enabled': enabled,
+    }, onConflict: 'role,permission_key');
+  }
 }
 
 final userManagementRepositoryProvider = Provider<UserManagementRepository>(
@@ -220,4 +440,26 @@ bool _isMissingPgcrypto(PostgrestException e) {
   final text = '${e.message} ${e.details ?? ''} ${e.hint ?? ''}';
   return e.code == '42883' &&
       (text.contains('gen_salt') || text.contains('crypt'));
+}
+
+List<RolePermission> _defaultRolePermissions() {
+  return [
+    for (final role in const ['admin', 'caretaker'])
+      for (final definition in rolePermissionDefinitions)
+        RolePermission(
+          role: role,
+          permissionKey: definition.key,
+          label: definition.label,
+          category: definition.category,
+          enabled:
+              role == 'admin' ||
+              const {
+                'view_dashboard',
+                'manage_pigs',
+                'manage_feeding',
+                'acknowledge_alerts',
+                'view_reports',
+              }.contains(definition.key),
+        ),
+  ];
 }

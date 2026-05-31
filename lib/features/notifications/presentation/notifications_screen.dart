@@ -22,7 +22,13 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
   @override
   Widget build(BuildContext context) {
     final service = ref.watch(mockIotServiceProvider);
-    final allAlerts = service.alerts;
+    final connection = ref.watch(deviceConnectionStatusProvider).value;
+    final supabaseAlerts = ref.watch(alertsProvider).value ?? const [];
+    final allAlerts = _activeAlerts(
+      mockAlerts: service.alerts,
+      supabaseAlerts: supabaseAlerts,
+      connection: connection,
+    );
     final filtered = _filter == null
         ? allAlerts
         : allAlerts.where((a) => a.severity == _filter).toList();
@@ -131,6 +137,32 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
 
   String _alertId(AlertItem alert) =>
       '${alert.type.key}_${alert.timestamp.toIso8601String()}';
+}
+
+List<AlertItem> _activeAlerts({
+  required List<AlertItem> mockAlerts,
+  required List<AlertItem> supabaseAlerts,
+  required DeviceConnectionStatus? connection,
+}) {
+  final alerts = <AlertItem>[...supabaseAlerts, ...mockAlerts];
+
+  if (connection != null &&
+      connection.hasLiveSource &&
+      !connection.isOnline &&
+      !alerts.any((alert) => alert.type == AlertType.offlineAutonomous)) {
+    alerts.insert(
+      0,
+      AlertItem(
+        type: AlertType.offlineAutonomous,
+        message: connection.offlineMessage,
+        severity: AlertSeverity.warning,
+        timestamp: DateTime.now(),
+      ),
+    );
+  }
+
+  alerts.sort((a, b) => b.timestamp.compareTo(a.timestamp));
+  return alerts;
 }
 
 class _SevChip extends StatelessWidget {

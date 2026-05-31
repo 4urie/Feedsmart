@@ -26,6 +26,8 @@ class DashboardScreen extends ConsumerWidget {
     final feedCurrentAsync = ref.watch(feedCurrentProvider);
     final airCurrentAsync = ref.watch(airQualityCurrentProvider);
     final powerAsync = ref.watch(powerStatusProvider);
+    final connectionAsync = ref.watch(deviceConnectionStatusProvider);
+    final supabaseAlertsAsync = ref.watch(alertsProvider);
     final pigs = ref.watch(pigsNotifierProvider);
     final activeCages = ref.watch(activeCagesCountProvider);
     final service = ref.watch(mockIotServiceProvider);
@@ -124,7 +126,10 @@ class DashboardScreen extends ConsumerWidget {
                 powerAsync.when(
                   loading: () => const SizedBox.shrink(),
                   error: (_, _) => const SizedBox.shrink(),
-                  data: (power) => _PowerBanner(power: power),
+                  data: (power) => _PowerBanner(
+                    power: power,
+                    connection: connectionAsync.value,
+                  ),
                 ),
                 const SizedBox(height: 14),
 
@@ -173,7 +178,11 @@ class DashboardScreen extends ConsumerWidget {
                     onPressed: () => context.go('/app/more/notifications'),
                   ),
                 ),
-                ...service.alerts.take(3).map((a) => _AlertTile(alert: a)),
+                ..._activeAlerts(
+                  mockAlerts: service.alerts,
+                  supabaseAlerts: supabaseAlertsAsync.value ?? const [],
+                  connection: connectionAsync.value,
+                ).take(3).map((a) => _AlertTile(alert: a)),
                 const SizedBox(height: 8),
               ],
             );
@@ -189,6 +198,32 @@ class DashboardScreen extends ConsumerWidget {
     if (h < 17) return 'Good afternoon';
     return 'Good evening';
   }
+}
+
+List<AlertItem> _activeAlerts({
+  required List<AlertItem> mockAlerts,
+  required List<AlertItem> supabaseAlerts,
+  required DeviceConnectionStatus? connection,
+}) {
+  final alerts = <AlertItem>[...supabaseAlerts, ...mockAlerts];
+
+  if (connection != null &&
+      connection.hasLiveSource &&
+      !connection.isOnline &&
+      !alerts.any((alert) => alert.type == AlertType.offlineAutonomous)) {
+    alerts.insert(
+      0,
+      AlertItem(
+        type: AlertType.offlineAutonomous,
+        message: connection.offlineMessage,
+        severity: AlertSeverity.warning,
+        timestamp: DateTime.now(),
+      ),
+    );
+  }
+
+  alerts.sort((a, b) => b.timestamp.compareTo(a.timestamp));
+  return alerts;
 }
 
 // ── KPI Row ─────────────────────────────────────────────────────────────────
@@ -263,7 +298,9 @@ class _KpiRow extends StatelessWidget {
 
 class _PowerBanner extends StatelessWidget {
   final PowerStatus power;
-  const _PowerBanner({required this.power});
+  final DeviceConnectionStatus? connection;
+
+  const _PowerBanner({required this.power, required this.connection});
 
   IconData _icon() {
     switch (power.source) {
@@ -292,6 +329,17 @@ class _PowerBanner extends StatelessWidget {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final color = _color();
+    final statusOnline = connection?.hasLiveSource == true
+        ? connection!.isOnline
+        : power.online;
+    final statusLabel = statusOnline ? 'Online' : 'Offline';
+    final statusLevel = statusOnline ? StatusLevel.ok : StatusLevel.warning;
+    final detail = statusOnline
+        ? (connection?.hasLiveSource == true
+                  ? connection!.lastSeenLabel
+                  : null) ??
+              'Solar ${power.solarWatts.toStringAsFixed(0)} W output'
+        : 'Offline / Autonomous Mode. ${connection?.lastSeenLabel ?? 'No device update yet'}';
     return Card(
       elevation: 0,
       color: cs.surfaceContainerHighest,
@@ -319,18 +367,30 @@ class _PowerBanner extends StatelessWidget {
                     ),
                   ),
                   Text(
-                    'Solar ${power.solarWatts.toStringAsFixed(0)} W output',
+                    detail,
                     style: theme.textTheme.bodySmall?.copyWith(
-                      color: cs.onSurfaceVariant,
+                      color: statusOnline
+                          ? cs.onSurfaceVariant
+                          : Colors.orange.shade800,
+                      fontWeight: statusOnline
+                          ? FontWeight.w400
+                          : FontWeight.w700,
                     ),
                   ),
+                  if (!statusOnline)
+                    Text(
+                      connection?.offlineMessage ??
+                          'Feeding will continue using saved local schedule.',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: cs.onSurfaceVariant,
+                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                 ],
               ),
             ),
-            StatusBadge(
-              label: power.online ? 'Online' : 'Autonomous',
-              level: power.online ? StatusLevel.ok : StatusLevel.warning,
-            ),
+            StatusBadge(label: statusLabel, level: statusLevel),
           ],
         ),
       ),

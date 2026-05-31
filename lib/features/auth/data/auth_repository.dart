@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/supabase_config.dart';
 import '../domain/app_user.dart';
+import '../domain/user_permission.dart';
 import '../domain/user_role.dart';
 
 /// Demo authentication repository.
@@ -30,7 +31,12 @@ class AuthRepository {
     if (entry == null || entry.password != password) {
       throw Exception('Invalid username or password');
     }
-    final user = AppUser(id: 'user_$key', username: key, role: entry.role);
+    final user = AppUser(
+      id: 'user_$key',
+      username: key,
+      role: entry.role,
+      permissions: _defaultPermissionsForRole(entry.role),
+    );
     await _persistSession(user);
     return user;
   }
@@ -60,6 +66,7 @@ class AuthRepository {
       id: 'user_${key}_${DateTime.now().millisecondsSinceEpoch}',
       username: key,
       role: role,
+      permissions: _defaultPermissionsForRole(role),
     );
     await _persistSession(user);
     return user;
@@ -140,7 +147,12 @@ class AuthRepository {
       throw Exception('Unable to create account');
     }
 
-    final appUser = AppUser(id: user.id, username: key, role: role);
+    final appUser = AppUser(
+      id: user.id,
+      username: key,
+      role: role,
+      permissions: _defaultPermissionsForRole(role),
+    );
     await _persistSession(appUser);
     return appUser;
   }
@@ -156,6 +168,7 @@ class AuthRepository {
         id: user.id,
         username: user.email?.split('@').first ?? 'user',
         role: UserRole.caretaker,
+        permissions: UserPermission.caretakerDefaults,
       );
     }
   }
@@ -179,6 +192,42 @@ class AuthRepository {
       throw Exception('This account has been disabled. Contact your admin.');
     }
 
-    return AppUser.fromJson(Map<String, dynamic>.from(row));
+    final profile = Map<String, dynamic>.from(row);
+    final role = UserRole.values.firstWhere(
+      (r) => r.storageKey == profile['role'],
+      orElse: () => UserRole.caretaker,
+    );
+    profile['permissions'] = await _permissionsForRole(role);
+
+    return AppUser.fromJson(profile);
+  }
+
+  Future<Set<String>> _permissionsForRole(UserRole role) async {
+    final client = SupabaseConfig.client;
+    if (client == null) return _defaultPermissionsForRole(role);
+
+    try {
+      final rows = await client
+          .from('role_permissions')
+          .select('permission_key')
+          .eq('role', role.storageKey)
+          .eq('enabled', true);
+
+      final permissions = (rows as List<dynamic>)
+          .map((row) => (row as Map)['permission_key'])
+          .whereType<String>()
+          .toSet();
+
+      if (permissions.isEmpty) return _defaultPermissionsForRole(role);
+      return permissions;
+    } catch (_) {
+      return _defaultPermissionsForRole(role);
+    }
+  }
+
+  Set<String> _defaultPermissionsForRole(UserRole role) {
+    return role == UserRole.admin
+        ? UserPermission.all
+        : UserPermission.caretakerDefaults;
   }
 }

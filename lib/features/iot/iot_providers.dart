@@ -6,6 +6,7 @@ import '../../services/mock_iot_service.dart';
 import '../../api_service.dart';
 import '../../models/farm_temperature.dart';
 import '../../models/feed_weight.dart';
+import '../../models/alert_item.dart';
 import '../../core/supabase_config.dart';
 
 class AirQualityReading {
@@ -18,6 +19,41 @@ class AirQualityReading {
     required this.voltage,
     this.timestamp,
   });
+}
+
+class DeviceConnectionStatus {
+  static const offlineAfter = Duration(seconds: 60);
+
+  final DateTime? lastSeenAt;
+  final bool hasLiveSource;
+
+  const DeviceConnectionStatus({
+    required this.lastSeenAt,
+    required this.hasLiveSource,
+  });
+
+  bool get isOnline {
+    final seen = lastSeenAt;
+    if (seen == null) return false;
+    return DateTime.now().difference(seen) <= offlineAfter;
+  }
+
+  String get label => isOnline ? 'Online' : 'Offline / Autonomous Mode';
+
+  String get lastSeenLabel {
+    final seen = lastSeenAt;
+    if (seen == null) return 'No device update yet';
+
+    final diff = DateTime.now().difference(seen);
+    if (diff.inSeconds < 30) return 'Last update just now';
+    if (diff.inMinutes < 1) return 'Last update ${diff.inSeconds}s ago';
+    if (diff.inMinutes < 60) return 'Last update ${diff.inMinutes}m ago';
+    if (diff.inHours < 24) return 'Last update ${diff.inHours}h ago';
+    return 'Last update ${diff.inDays}d ago';
+  }
+
+  String get offlineMessage =>
+      'ESP32 is offline. Feeding will continue using saved local schedule.';
 }
 
 /// Exposes MockIotService singleton as a provider so screens can
@@ -36,6 +72,140 @@ final sensorReadingProvider = StreamProvider<SensorReading>((ref) {
 final powerStatusProvider = StreamProvider<PowerStatus>((ref) {
   return ref.watch(mockIotServiceProvider).power;
 });
+
+DateTime? _lastOfflineAlertInsertedAt;
+
+/// ESP32 cloud connection freshness based on Supabase timestamps.
+///
+/// If sensor_current or power_statuses stops updating for 60 seconds, the app
+/// reports Offline / Autonomous Mode and records a reassuring alert.
+final deviceConnectionStatusProvider =
+    StreamProvider.autoDispose<DeviceConnectionStatus>((ref) {
+      return _pollDeviceConnectionStatus();
+    });
+
+Stream<DeviceConnectionStatus> _pollDeviceConnectionStatus() async* {
+  yield await _fetchDeviceConnectionStatus();
+  yield* Stream.periodic(
+    const Duration(seconds: 10),
+  ).asyncMap((_) => _fetchDeviceConnectionStatus());
+}
+
+Future<DeviceConnectionStatus> _fetchDeviceConnectionStatus() async {
+  final client = SupabaseConfig.client;
+  if (client == null) {
+    return const DeviceConnectionStatus(lastSeenAt: null, hasLiveSource: false);
+  }
+
+  DateTime? latest;
+
+  try {
+    final List<dynamic> sensorRows = await client
+        .from('sensor_current')
+        .select('updated_at')
+        .eq('device_id', 'esp32_1')
+        .limit(1);
+
+    if (sensorRows.isNotEmpty) {
+      final row = Map<String, dynamic>.from(sensorRows.first as Map);
+      latest = _parseDate(row['updated_at']);
+    }
+  } catch (_) {
+    // Fall back to power status below.
+  }
+
+  try {
+    final List<dynamic> powerRows = await client
+        .from('power_statuses')
+        .select('timestamp')
+        .order('timestamp', ascending: false)
+        .limit(1);
+
+    if (powerRows.isNotEmpty) {
+      final row = Map<String, dynamic>.from(powerRows.first as Map);
+      final powerTimestamp = _parseDate(row['timestamp']);
+      if (latest == null ||
+          (powerTimestamp != null && powerTimestamp.isAfter(latest))) {
+        latest = powerTimestamp;
+      }
+    }
+  } catch (_) {
+    // The sensor timestamp remains the source of truth if power polling fails.
+  }
+
+  final status = DeviceConnectionStatus(
+    lastSeenAt: latest,
+    hasLiveSource: latest != null,
+  );
+
+  if (!status.isOnline) {
+    await _insertOfflineAlertIfNeeded(status);
+  }
+
+  return status;
+}
+
+Future<void> _insertOfflineAlertIfNeeded(DeviceConnectionStatus status) async {
+  final now = DateTime.now();
+  final lastInserted = _lastOfflineAlertInsertedAt;
+  if (lastInserted != null && now.difference(lastInserted).inMinutes < 15) {
+    return;
+  }
+
+  final client = SupabaseConfig.client;
+  if (client == null) return;
+
+  try {
+    await client.from('alerts').insert({
+      'type': AlertType.offlineAutonomous.key,
+      'message': status.offlineMessage,
+      'severity': AlertSeverity.warning.key,
+      'timestamp': now.toIso8601String(),
+    });
+    _lastOfflineAlertInsertedAt = now;
+  } catch (_) {
+    // Offline status is still shown in-app even if alert persistence fails.
+  }
+}
+
+/// Latest persisted alerts from Supabase.
+final alertsProvider = StreamProvider.autoDispose<List<AlertItem>>((ref) {
+  return _pollAlerts();
+});
+
+Stream<List<AlertItem>> _pollAlerts() async* {
+  yield await _fetchAlerts();
+  yield* Stream.periodic(
+    const Duration(seconds: 20),
+  ).asyncMap((_) => _fetchAlerts());
+}
+
+Future<List<AlertItem>> _fetchAlerts() async {
+  final client = SupabaseConfig.client;
+  if (client == null) return const <AlertItem>[];
+
+  try {
+    final List<dynamic> rows = await client
+        .from('alerts')
+        .select('type, message, severity, timestamp')
+        .order('timestamp', ascending: false)
+        .limit(50);
+
+    return rows
+        .map((row) => Map<String, dynamic>.from(row as Map))
+        .map(
+          (row) => AlertItem(
+            type: _alertTypeFromKey(row['type']?.toString()),
+            message: row['message']?.toString() ?? '',
+            severity: _alertSeverityFromKey(row['severity']?.toString()),
+            timestamp: _parseDate(row['timestamp']) ?? DateTime.now(),
+          ),
+        )
+        .toList();
+  } catch (_) {
+    return const <AlertItem>[];
+  }
+}
 
 /// Stream of autonomous dispense events.
 final dispenseEventProvider = StreamProvider<DispenseEvent>((ref) {
@@ -232,4 +402,24 @@ double _toDouble(dynamic value) {
   if (value is num) return value.toDouble();
   if (value is String) return double.tryParse(value) ?? 0;
   return 0;
+}
+
+DateTime? _parseDate(dynamic value) {
+  final raw = value?.toString();
+  if (raw == null || raw.isEmpty) return null;
+  return DateTime.tryParse(raw)?.toLocal();
+}
+
+AlertType _alertTypeFromKey(String? key) {
+  return AlertType.values.firstWhere(
+    (type) => type.key == key,
+    orElse: () => AlertType.offlineAutonomous,
+  );
+}
+
+AlertSeverity _alertSeverityFromKey(String? key) {
+  return AlertSeverity.values.firstWhere(
+    (severity) => severity.key == key,
+    orElse: () => AlertSeverity.info,
+  );
 }

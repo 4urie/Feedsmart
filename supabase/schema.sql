@@ -74,6 +74,39 @@
   alter table public.profiles
     add column if not exists is_active boolean not null default true;
 
+  create table if not exists public.role_permissions (
+    role public.user_role not null,
+    permission_key text not null check (length(trim(permission_key)) > 0),
+    label text not null check (length(trim(label)) > 0),
+    category text not null default 'General',
+    enabled boolean not null default false,
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now(),
+    primary key (role, permission_key)
+  );
+
+  insert into public.role_permissions (role, permission_key, label, category, enabled)
+  values
+    ('admin', 'view_dashboard', 'View dashboard', 'Monitoring', true),
+    ('admin', 'manage_pigs', 'Manage pigs', 'Farm records', true),
+    ('admin', 'manage_cages', 'Manage cages', 'Farm records', true),
+    ('admin', 'manage_feeding', 'Manage feeding', 'Operations', true),
+    ('admin', 'acknowledge_alerts', 'Acknowledge alerts', 'Operations', true),
+    ('admin', 'view_reports', 'View reports', 'Reporting', true),
+    ('admin', 'view_admin_analytics', 'View admin analytics', 'Administration', true),
+    ('admin', 'manage_users', 'Manage users and roles', 'Administration', true),
+    ('caretaker', 'view_dashboard', 'View dashboard', 'Monitoring', true),
+    ('caretaker', 'manage_pigs', 'Manage pigs', 'Farm records', true),
+    ('caretaker', 'manage_cages', 'Manage cages', 'Farm records', false),
+    ('caretaker', 'manage_feeding', 'Manage feeding', 'Operations', true),
+    ('caretaker', 'acknowledge_alerts', 'Acknowledge alerts', 'Operations', true),
+    ('caretaker', 'view_reports', 'View reports', 'Reporting', true),
+    ('caretaker', 'view_admin_analytics', 'View admin analytics', 'Administration', false),
+    ('caretaker', 'manage_users', 'Manage users and roles', 'Administration', false)
+  on conflict (role, permission_key) do update
+    set label = excluded.label,
+        category = excluded.category;
+
   create table if not exists public.cages (
     id text primary key,
     name text not null,
@@ -454,6 +487,11 @@
   before update on public.profiles
   for each row execute function public.set_updated_at();
 
+  drop trigger if exists role_permissions_set_updated_at on public.role_permissions;
+  create trigger role_permissions_set_updated_at
+  before update on public.role_permissions
+  for each row execute function public.set_updated_at();
+
   drop trigger if exists cages_set_updated_at on public.cages;
   create trigger cages_set_updated_at
   before update on public.cages
@@ -733,11 +771,11 @@
       where id = p_user_id
         and role <> 'admin';
 
-    update auth.users
-      set banned_until = now() + interval '100 years'
-      where id = p_user_id;
-
     if v_target_username is not null then
+      update auth.users
+        set banned_until = now() + interval '100 years'
+        where id = p_user_id;
+
       perform public.write_audit_log(
         'disable_account',
         'user',
@@ -749,11 +787,143 @@
   end;
   $$;
 
+  create or replace function public.admin_update_account(
+    p_user_id uuid,
+    p_username text,
+    p_role public.user_role,
+    p_is_active boolean,
+    p_password text default null
+  )
+  returns void
+  language plpgsql
+  security definer
+  set search_path = public, auth, extensions
+  as $$
+  declare
+    v_caller_role public.user_role;
+    v_username text;
+    v_email text;
+    v_old_profile public.profiles%rowtype;
+    v_active_admin_count integer;
+    v_pgcrypto_schema text;
+    v_encrypted_password text;
+  begin
+    v_caller_role := public.current_user_role();
+    if v_caller_role is distinct from 'admin'::public.user_role then
+      raise exception 'Only admins can update accounts';
+    end if;
+
+    select *
+      into v_old_profile
+      from public.profiles
+      where id = p_user_id;
+
+    if v_old_profile.id is null then
+      raise exception 'Account was not found';
+    end if;
+
+    v_username := lower(trim(p_username));
+    if v_username = '' then
+      raise exception 'Username is required';
+    end if;
+
+    if p_password is not null and length(p_password) < 6 then
+      raise exception 'Password must be at least 6 characters';
+    end if;
+
+    if exists (
+      select 1
+      from public.profiles
+      where username = v_username
+        and id <> p_user_id
+    ) then
+      raise exception 'An account with this username already exists';
+    end if;
+
+    if v_old_profile.role = 'admin'::public.user_role
+      and (p_role <> 'admin'::public.user_role or p_is_active is not true) then
+      select count(*)
+        into v_active_admin_count
+        from public.profiles
+        where role = 'admin'::public.user_role
+          and is_active
+          and id <> p_user_id;
+
+      if v_active_admin_count = 0 then
+        raise exception 'At least one active admin account is required';
+      end if;
+    end if;
+
+    v_email := case
+      when position('@' in v_username) > 0 then v_username
+      else v_username || '@feedsmart.local'
+    end;
+
+    if p_password is not null then
+      select n.nspname
+        into v_pgcrypto_schema
+        from pg_proc p
+        join pg_namespace n on n.oid = p.pronamespace
+        where p.proname = 'crypt'
+          and pg_get_function_identity_arguments(p.oid) = 'text, text'
+        order by case n.nspname when 'extensions' then 0 when 'public' then 1 else 2 end
+        limit 1;
+
+      if v_pgcrypto_schema is null then
+        raise exception 'Password hashing functions are unavailable. Enable the pgcrypto extension.';
+      end if;
+
+      execute format(
+        'select %I.crypt($1, %I.gen_salt($2))',
+        v_pgcrypto_schema,
+        v_pgcrypto_schema
+      )
+      using p_password, 'bf'
+      into v_encrypted_password;
+    end if;
+
+    update public.profiles
+      set username = v_username,
+          role = p_role,
+          is_active = p_is_active
+      where id = p_user_id;
+
+    update auth.users
+      set email = v_email,
+          raw_user_meta_data = coalesce(raw_user_meta_data, '{}'::jsonb) ||
+            jsonb_build_object('username', v_username, 'role', p_role::text),
+          encrypted_password = coalesce(v_encrypted_password, encrypted_password),
+          banned_until = case
+            when p_is_active then null
+            else now() + interval '100 years'
+          end,
+          updated_at = now()
+      where id = p_user_id;
+
+    perform public.write_audit_log(
+      'update_account',
+      'user',
+      p_user_id::text,
+      v_username,
+      jsonb_build_object(
+        'old_username', v_old_profile.username,
+        'old_role', v_old_profile.role,
+        'old_is_active', v_old_profile.is_active,
+        'new_role', p_role,
+        'new_is_active', p_is_active,
+        'password_changed', p_password is not null
+      )
+    );
+  end;
+  $$;
+
   grant execute on function public.write_audit_log(text, text, text, text, jsonb) to authenticated;
   grant execute on function public.admin_create_caretaker(text, text) to authenticated;
   grant execute on function public.admin_disable_account(uuid) to authenticated;
+  grant execute on function public.admin_update_account(uuid, text, public.user_role, boolean, text) to authenticated;
 
   alter table public.profiles enable row level security;
+  alter table public.role_permissions enable row level security;
   alter table public.cages enable row level security;
   alter table public.pigs enable row level security;
   alter table public.feeding_schedules enable row level security;
@@ -780,6 +950,19 @@
   to authenticated
   using (id = auth.uid() or public.current_user_role() = 'admin')
   with check (id = auth.uid() or public.current_user_role() = 'admin');
+
+  drop policy if exists "Admins read role permissions" on public.role_permissions;
+  create policy "Admins read role permissions"
+  on public.role_permissions for select
+  to authenticated
+  using (public.current_user_role() = 'admin');
+
+  drop policy if exists "Admins manage role permissions" on public.role_permissions;
+  create policy "Admins manage role permissions"
+  on public.role_permissions for all
+  to authenticated
+  using (public.current_user_role() = 'admin')
+  with check (public.current_user_role() = 'admin');
 
   drop policy if exists "Authenticated users read cages" on public.cages;
   create policy "Authenticated users read cages"
