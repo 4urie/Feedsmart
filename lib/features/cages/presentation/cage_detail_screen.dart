@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+
 import '../../../features/cages/data/cages_repository.dart';
 import '../../../features/cages/domain/cage.dart';
+import '../../../features/iot/iot_providers.dart';
 import '../../../features/pigs/data/pigs_repository.dart';
 import '../../../models/pig.dart';
+import '../../../services/mock_iot_service.dart';
 import '../../../shared/widgets/empty_state.dart';
 import '../../../shared/widgets/section_header.dart';
 import '../../../widgets/stage_chip.dart';
@@ -19,7 +22,7 @@ class CageDetailScreen extends ConsumerWidget {
     if (cage == null) {
       return Scaffold(
         appBar: AppBar(title: const Text('Cage')),
-        body: EmptyState(
+        body: const EmptyState(
           icon: Icons.grid_view_rounded,
           title: 'Cage not found',
         ),
@@ -41,11 +44,17 @@ class _CageDetailView extends ConsumerWidget {
     final assignedPigs = allPigs
         .where((p) => cage.assignedPigIds.contains(p.rfid))
         .toList();
+    final service = ref.watch(mockIotServiceProvider);
 
     return Scaffold(
       appBar: AppBar(
         title: Text(cage.name),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.edit_outlined),
+            tooltip: 'Assign feeder',
+            onPressed: () => _showFeederDialog(context, ref),
+          ),
           IconButton(
             icon: const Icon(Icons.person_add_outlined),
             tooltip: 'Assign pig',
@@ -56,7 +65,6 @@ class _CageDetailView extends ConsumerWidget {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          // ── Header ────────────────────────────────────────────────
           Card(
             color: cs.primaryContainer,
             child: Padding(
@@ -69,35 +77,41 @@ class _CageDetailView extends ConsumerWidget {
                     color: cs.onPrimaryContainer,
                   ),
                   const SizedBox(width: 14),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        cage.name,
-                        style: theme.textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.w800,
-                          color: cs.onPrimaryContainer,
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          cage.name,
+                          style: theme.textTheme.titleLarge?.copyWith(
+                            fontWeight: FontWeight.w800,
+                            color: cs.onPrimaryContainer,
+                          ),
                         ),
-                      ),
-                      Text(
-                        '${cage.occupancy} of ${cage.capacity} pigs  •  ${cage.isFull
-                            ? "Full"
-                            : cage.isEmpty
-                            ? "Empty"
-                            : "Available"}',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: cs.onPrimaryContainer.withValues(alpha: 0.75),
+                        Text(
+                          '${cage.occupancy} of ${cage.capacity} pigs',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: cs.onPrimaryContainer.withValues(alpha: 0.75),
+                          ),
                         ),
-                      ),
-                    ],
+                        const SizedBox(height: 4),
+                        Text(
+                          cage.feederId == null
+                              ? 'Feeder not assigned'
+                              : 'Feeder: ${cage.feederId}',
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: cs.onPrimaryContainer.withValues(alpha: 0.85),
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),
             ),
           ),
           const SizedBox(height: 14),
-
-          // ── Consumption estimates ──────────────────────────────────
           SectionHeader(title: 'Cage Consumption Today'),
           Row(
             children: [
@@ -125,8 +139,17 @@ class _CageDetailView extends ConsumerWidget {
             ],
           ),
           const SizedBox(height: 14),
-
-          // ── Assigned pigs ─────────────────────────────────────────
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              icon: const Icon(Icons.play_arrow),
+              label: const Text('Dispense This Cage'),
+              onPressed: cage.feederId == null
+                  ? null
+                  : () => _dispenseCage(context, ref, service),
+            ),
+          ),
+          const SizedBox(height: 14),
           SectionHeader(title: 'Assigned Pigs (${assignedPigs.length})'),
           if (assignedPigs.isEmpty)
             const EmptyState(
@@ -144,6 +167,70 @@ class _CageDetailView extends ConsumerWidget {
             ),
         ],
       ),
+    );
+  }
+
+  Future<void> _showFeederDialog(BuildContext context, WidgetRef ref) async {
+    final controller = TextEditingController(text: cage.feederId ?? '');
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Assign Feeder'),
+        content: TextField(
+          controller: controller,
+          decoration: const InputDecoration(
+            labelText: 'Feeder ID',
+            hintText: 'e.g. feeder1',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              ref.read(cagesNotifierProvider.notifier).updateCage(
+                    cage.copyWith(
+                      feederId: controller.text.trim().isEmpty
+                          ? null
+                          : controller.text.trim(),
+                    ),
+                  );
+              Navigator.pop(dialogContext);
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+  }
+
+  Future<void> _dispenseCage(
+    BuildContext context,
+    WidgetRef ref,
+    MockIotService service,
+  ) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final error = await service.publishFeedCommand(
+      cageId: cage.id,
+      feederId: cage.feederId,
+    );
+    if (error != null) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('Feed command failed: $error')),
+      );
+      return;
+    }
+    service.feedNow(
+      cageId: cage.id,
+      cageName: cage.name,
+      scheduleName: 'Manual Cage Feed',
+      feederId: cage.feederId,
+    );
+    messenger.showSnackBar(
+      SnackBar(content: Text('Feed command sent to ${cage.name}.')),
     );
   }
 
@@ -167,7 +254,7 @@ class _CageDetailView extends ConsumerWidget {
 
     await showDialog<void>(
       context: context,
-      builder: (_) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         title: const Text('Assign Pig'),
         content: SizedBox(
           width: 320,
@@ -188,7 +275,7 @@ class _CageDetailView extends ConsumerWidget {
                   ref
                       .read(pigsNotifierProvider.notifier)
                       .assignToCage(p.rfid, cage.id);
-                  Navigator.pop(ctx);
+                  Navigator.pop(dialogContext);
                 },
               );
             },
@@ -196,7 +283,7 @@ class _CageDetailView extends ConsumerWidget {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => Navigator.pop(dialogContext),
             child: const Text('Cancel'),
           ),
         ],

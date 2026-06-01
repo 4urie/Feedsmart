@@ -11,6 +11,7 @@ class SensorsHubScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final sensorAsync = ref.watch(sensorReadingProvider);
+    final feedCurrentAsync = ref.watch(feedCurrentProvider);
     final farmTempAsync = ref.watch(farmTemperatureProvider);
     final airCurrentAsync = ref.watch(airQualityCurrentProvider);
     final powerAsync = ref.watch(powerStatusProvider);
@@ -21,6 +22,11 @@ class SensorsHubScreen extends ConsumerWidget {
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => Center(child: Text('Error: $e')),
         data: (reading) {
+          const capacityKg = 50.0;
+          final feedWeightKg = feedCurrentAsync.value?.weightKg;
+          final feedLevel = feedWeightKg == null
+              ? reading.feedLevel
+              : ((feedWeightKg / capacityKg) * 100).clamp(0, 100).toDouble();
           final ambientTemp =
               farmTempAsync.value?.ambientC ?? reading.temperature;
           final critical = ambientTemp >= 38;
@@ -50,17 +56,17 @@ class SensorsHubScreen extends ConsumerWidget {
                 children: [
                   _SensorTile(
                     icon: Icons.grass_rounded,
-                    color: reading.feedLevel < 25
+                    color: feedLevel < 25
                         ? Colors.red.shade600
                         : Colors.green.shade600,
-                    label: 'Feed Level',
-                    value: '${reading.feedLevel.toStringAsFixed(0)}%',
-                    sub: reading.feedLevel < 10
+                    label: 'Feeder 1',
+                    value: '${feedLevel.toStringAsFixed(0)}%',
+                    sub: feedLevel < 10
                         ? 'Critically Low'
-                        : reading.feedLevel < 25
+                        : feedLevel < 25
                         ? 'Running Low'
                         : 'Normal',
-                    statusLevel: reading.feedLevel < 25
+                    statusLevel: feedLevel < 25
                         ? StatusLevel.warning
                         : StatusLevel.safe,
                     onTap: () => context.push('/app/sensors/feed'),

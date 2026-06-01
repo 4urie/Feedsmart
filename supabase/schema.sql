@@ -80,6 +80,7 @@
   create table if not exists public.cages (
     id text primary key,
     name text not null,
+    feeder_id text unique,
     capacity integer not null default 0 check (capacity >= 0),
     feed_consumed_grams integer not null default 0 check (feed_consumed_grams >= 0),
     water_consumed_ml integer not null default 0 check (water_consumed_ml >= 0),
@@ -144,6 +145,8 @@
   create table if not exists public.feed_commands (
     id bigserial primary key,
     device_id text not null,
+    cage_id text references public.cages(id) on delete set null,
+    feeder_id text,
     action text not null default 'feed',
     status text not null default 'pending',
     grams integer not null default 0 check (grams >= 0),
@@ -154,6 +157,58 @@
     constraint feed_commands_action_check check (action in ('feed')),
     constraint feed_commands_status_check check (status in ('pending', 'processing', 'done', 'failed'))
   );
+
+  alter table public.feed_commands
+    add column if not exists cage_id text references public.cages(id) on delete set null,
+    add column if not exists feeder_id text,
+    add column if not exists action text not null default 'feed' check (action in ('feed')),
+    add column if not exists status text not null default 'pending' check (status in ('pending', 'processing', 'done', 'failed')),
+    add column if not exists grams integer not null default 0 check (grams >= 0),
+    add column if not exists duration_seconds numeric(8, 2) not null default 5 check (duration_seconds >= 0),
+    add column if not exists created_at timestamptz not null default now(),
+    add column if not exists handled_at timestamptz,
+    add column if not exists updated_at timestamptz not null default now();
+
+  create or replace function public.set_feed_command_context()
+  returns trigger
+  language plpgsql
+  security definer
+  set search_path = public
+  as $$
+  begin
+    if new.cage_id is null and new.feeder_id is not null then
+      select id
+        into new.cage_id
+        from public.cages
+        where feeder_id = new.feeder_id
+        limit 1;
+    end if;
+
+    if new.feeder_id is null and new.cage_id is not null then
+      select feeder_id
+        into new.feeder_id
+        from public.cages
+        where id = new.cage_id
+        limit 1;
+    end if;
+
+    if new.cage_id is null and new.feeder_id is null then
+      select id, feeder_id
+        into new.cage_id, new.feeder_id
+        from public.cages
+        where feeder_id is not null
+        order by id
+        limit 1;
+    end if;
+
+    return new;
+  end;
+  $$;
+
+  drop trigger if exists feed_commands_set_context on public.feed_commands;
+  create trigger feed_commands_set_context
+  before insert on public.feed_commands
+  for each row execute function public.set_feed_command_context();
 
   create table if not exists public.rfid_scans (
     id uuid primary key default gen_random_uuid(),
@@ -208,6 +263,9 @@
     alter column temperature set default 0,
     alter column humidity set default 0,
     alter column air_quality_ppm set default 0;
+
+  alter table public.cages
+    add column if not exists feeder_id text unique;
 
   create table if not exists public.alerts (
     id uuid primary key default gen_random_uuid(),
@@ -295,6 +353,16 @@
   create index if not exists devices_last_seen_at_idx
     on public.devices (last_seen_at desc);
 
+  create index if not exists cages_feeder_id_idx
+    on public.cages (feeder_id);
+
+  update public.feed_commands fc
+    set cage_id = c.id
+    from public.cages c
+    where fc.cage_id is null
+      and fc.feeder_id is not null
+      and c.feeder_id = fc.feeder_id;
+
   create or replace function public.set_task_handover_author()
   returns trigger
   language plpgsql
@@ -368,6 +436,7 @@
         'hour', coalesce(new.hour, old.hour),
         'minute', coalesce(new.minute, old.minute),
         'grams', coalesce(new.grams, old.grams),
+        'cage_id', coalesce(new.cage_id, old.cage_id),
         'enabled', coalesce(new.enabled, old.enabled)
       );
     elsif v_entity_type = 'feeding_log' then
@@ -386,6 +455,8 @@
       v_action := 'trigger_feeding';
       v_details := jsonb_build_object(
         'device_id', new.device_id,
+        'cage_id', new.cage_id,
+        'feeder_id', new.feeder_id,
         'grams', new.grams,
         'duration_seconds', new.duration_seconds,
         'status', new.status

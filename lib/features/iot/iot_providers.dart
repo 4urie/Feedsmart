@@ -2,12 +2,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../models/sensor_reading.dart';
 import '../../models/power_status.dart';
 import '../../models/dispense_event.dart';
+import '../../models/pig.dart';
+import '../../models/feeding_schedule.dart';
 import '../../services/mock_iot_service.dart';
 import '../../api_service.dart';
 import '../../models/farm_temperature.dart';
 import '../../models/feed_weight.dart';
 import '../../models/alert_item.dart';
 import '../../core/supabase_config.dart';
+import '../pigs/domain/feeding_log_entry.dart';
 
 class AirQualityReading {
   final double value;
@@ -410,6 +413,88 @@ final feedHistoryProvider = StreamProvider.autoDispose<List<FeedWeight>>((ref) {
     }
   });
 });
+
+/// Latest feeding schedules from Supabase.
+final feedingSchedulesProvider =
+    StreamProvider.autoDispose<List<FeedingSchedule>>((ref) {
+      return Stream.periodic(const Duration(seconds: 30)).asyncMap((_) async {
+        final client = SupabaseConfig.client;
+        if (client == null) return const [];
+
+        try {
+          final List<dynamic> rows = await client
+              .from('feeding_schedules')
+              .select(
+                'id, name, cage_id, hour, minute, grams, duration_seconds, enabled, last_triggered_at',
+              )
+              .order('created_at', ascending: false)
+              .limit(100);
+
+          return rows.map((row) => Map<String, dynamic>.from(row as Map)).map((
+            row,
+          ) {
+            return FeedingSchedule(
+              id: row['id'].toString(),
+              name: row['name']?.toString() ?? 'Scheduled Feed',
+              cageId: row['cage_id']?.toString() ?? 'cage1',
+              hour: _toDouble(row['hour']).toInt(),
+              minute: _toDouble(row['minute']).toInt(),
+              grams: _toDouble(row['grams']).toInt(),
+              durationSeconds: _toDouble(row['duration_seconds']),
+              enabled: row['enabled'] as bool? ?? true,
+              lastTriggeredAt: _parseDate(row['last_triggered_at']),
+            );
+          }).toList();
+        } catch (_) {
+          return const [];
+        }
+      });
+    });
+
+/// Latest feeding logs from Supabase.
+final feedingLogsProvider =
+    StreamProvider.autoDispose<List<FeedingLogEntry>>((ref) {
+      return Stream.periodic(const Duration(seconds: 30)).asyncMap((_) async {
+        final client = SupabaseConfig.client;
+        if (client == null) return const [];
+
+        try {
+          final List<dynamic> rows = await client
+              .from('feeding_logs')
+              .select(
+                'id, timestamp, cage_id, cage_name, schedule_name, trigger, status, grams, duration_seconds, feed_type, motor_on',
+              )
+              .order('timestamp', ascending: false)
+              .limit(100);
+
+          return rows.map((row) => Map<String, dynamic>.from(row as Map)).map((
+            row,
+          ) {
+            return FeedingLogEntry(
+              id: row['id'].toString(),
+              timestamp: _parseDate(row['timestamp']) ?? DateTime.now(),
+              cageId: row['cage_id']?.toString() ?? 'cage1',
+              cageName: row['cage_name']?.toString() ?? 'Cage 1',
+              scheduleName: row['schedule_name']?.toString() ?? 'Feeding',
+              trigger: FeedingTrigger.values.byName(
+                row['trigger']?.toString() ?? FeedingTrigger.manual.name,
+              ),
+              status: FeedingLogStatus.values.byName(
+                row['status']?.toString() ?? FeedingLogStatus.completed.name,
+              ),
+              grams: _toDouble(row['grams']).toInt(),
+              durationSeconds: _toDouble(row['duration_seconds']),
+              feedType: PigStage.values.byName(
+                row['feed_type']?.toString() ?? PigStage.grower.name,
+              ),
+              motorOn: row['motor_on'] as bool? ?? false,
+            );
+          }).toList();
+        } catch (_) {
+          return const [];
+        }
+      });
+    });
 
 double _toDouble(dynamic value) {
   if (value is num) return value.toDouble();

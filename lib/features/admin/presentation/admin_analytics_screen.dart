@@ -6,6 +6,8 @@ import '../../../features/auth/presentation/auth_providers.dart';
 import '../../../features/cages/data/cages_repository.dart';
 import '../../../features/iot/iot_providers.dart';
 import '../../../features/pigs/data/pigs_repository.dart';
+import '../../../models/daily_consumption.dart';
+import '../../../models/feed_weight.dart';
 import '../../../models/pig.dart';
 
 class AdminAnalyticsScreen extends ConsumerWidget {
@@ -64,9 +66,15 @@ class _AdminContent extends ConsumerWidget {
     final service = ref.watch(mockIotServiceProvider);
     final pigs = ref.watch(pigsNotifierProvider);
     final cages = ref.watch(cagesNotifierProvider);
-    final history = service.penConsumptionHistory;
-    final sensorHistory = service.sensorHistory;
+    final feedHistoryAsync = ref.watch(feedHistoryProvider);
+    final sensorAsync = ref.watch(sensorReadingProvider);
     final theme = Theme.of(context);
+    final history = feedHistoryAsync.value?.isNotEmpty == true
+        ? _dailyFromFeedHistory(feedHistoryAsync.value!)
+        : service.penConsumptionHistory;
+    final sensorHistory = sensorAsync.value == null
+        ? service.sensorHistory
+        : [sensorAsync.value!];
 
     return Scaffold(
       appBar: AppBar(
@@ -239,6 +247,41 @@ class _AdminContent extends ConsumerWidget {
         ],
       ),
     );
+  }
+
+  List<DailyConsumption> _dailyFromFeedHistory(List<FeedWeight> history) {
+    final now = DateTime.now();
+    final days = List.generate(7, (i) {
+      final date = DateTime(now.year, now.month, now.day)
+          .subtract(Duration(days: 6 - i));
+      return DailyConsumption(date: date, feedGrams: 0, waterMl: 0);
+    });
+
+    for (final day in days) {
+      final start = day.date;
+      final end = start.add(const Duration(days: 1));
+      final weights = history
+          .where((e) => e.timestamp != null)
+          .where(
+            (e) => e.timestamp!.isAfter(start) && e.timestamp!.isBefore(end),
+          )
+          .map((e) => e.weightKg)
+          .toList();
+
+      if (weights.length >= 2) {
+        final maxW = weights.reduce((a, b) => a > b ? a : b);
+        final minW = weights.reduce((a, b) => a < b ? a : b);
+        final grams = ((maxW - minW) * 1000).round();
+        final idx = days.indexOf(day);
+        days[idx] = DailyConsumption(
+          date: day.date,
+          feedGrams: grams < 0 ? 0 : grams,
+          waterMl: 0,
+        );
+      }
+    }
+
+    return days;
   }
 
   LineChartData _feedTrendChart(List<dynamic> history, ThemeData theme) {

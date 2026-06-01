@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../../core/supabase_config.dart';
 import '../domain/cage.dart';
 import 'supabase_cages_repository.dart';
@@ -8,7 +9,8 @@ import 'supabase_cages_repository.dart';
 List<Cage> _seedCages() => [
       const Cage(
         id: 'cage1',
-        name: 'Cage 1 – Growers',
+        name: 'Cage 1 - Growers',
+        feederId: 'feeder1',
         capacity: 10,
         assignedPigIds: ['RFID001', 'RFID003'],
         feedConsumedGrams: 1000,
@@ -18,7 +20,7 @@ List<Cage> _seedCages() => [
       ),
       const Cage(
         id: 'cage2',
-        name: 'Cage 2 – Starters',
+        name: 'Cage 2 - Starters',
         capacity: 8,
         assignedPigIds: ['RFID002', 'RFID004'],
         feedConsumedGrams: 600,
@@ -28,7 +30,7 @@ List<Cage> _seedCages() => [
       ),
       const Cage(
         id: 'cage3',
-        name: 'Cage 3 – Sows',
+        name: 'Cage 3 - Sows',
         capacity: 6,
         assignedPigIds: ['RFID005'],
         feedConsumedGrams: 2100,
@@ -38,7 +40,7 @@ List<Cage> _seedCages() => [
       ),
       const Cage(
         id: 'cage4',
-        name: 'Cage 4 – Quarantine',
+        name: 'Cage 4 - Quarantine',
         capacity: 4,
         assignedPigIds: [],
       ),
@@ -85,7 +87,6 @@ class CagesNotifier extends StateNotifier<List<Cage>> {
     unawaited(_deleteRemoteCage(id));
   }
 
-  /// Assigns a pig RFID to this cage.
   void assignPig(String cageId, String pigRfid) {
     state = [
       for (final c in state)
@@ -97,7 +98,6 @@ class CagesNotifier extends StateNotifier<List<Cage>> {
     unawaited(_repository?.assignPig(cageId, pigRfid));
   }
 
-  /// Removes a pig from whichever cage it is currently in.
   void unassignPig(String pigRfid) {
     state = [
       for (final c in state)
@@ -153,10 +153,6 @@ final cagesNotifierProvider =
   (ref) => CagesNotifier(ref.watch(supabaseCagesRepositoryProvider)),
 );
 
-/// Convenience: count of cages that have at least one pig assigned.
 final activeCagesCountProvider = Provider<int>((ref) {
-  return ref
-      .watch(cagesNotifierProvider)
-      .where((c) => c.occupancy > 0)
-      .length;
+  return ref.watch(cagesNotifierProvider).where((c) => c.occupancy > 0).length;
 });

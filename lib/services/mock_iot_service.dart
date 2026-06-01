@@ -202,6 +202,7 @@ class MockIotService extends ChangeNotifier {
     for (final schedule in _feedingSchedules) {
       if (_shouldFireSchedule(schedule, now)) {
         final error = await publishFeedCommand(
+          cageId: schedule.cageId,
           grams: schedule.grams,
           durationSeconds: schedule.durationSeconds,
         );
@@ -232,6 +233,8 @@ class MockIotService extends ChangeNotifier {
 
   Future<String?> publishFeedCommand({
     String deviceId = 'esp32_1',
+    String? cageId,
+    String? feederId,
     int grams = 400,
     double durationSeconds = 5,
   }) async {
@@ -246,6 +249,8 @@ class MockIotService extends ChangeNotifier {
 
     final payload = {
       'device_id': deviceId,
+      'cage_id': cageId,
+      'feeder_id': feederId,
       'action': 'feed',
       'status': 'pending',
       'grams': grams,
@@ -266,6 +271,7 @@ class MockIotService extends ChangeNotifier {
     String cageName = 'Cage 1',
     String scheduleName = 'Manual Feed',
     PigStage feedType = PigStage.grower,
+    String? feederId,
     int grams = 400,
     double durationSeconds = 5,
   }) {
@@ -274,6 +280,7 @@ class MockIotService extends ChangeNotifier {
       cageName: cageName,
       scheduleName: scheduleName,
       feedType: feedType,
+      feederId: feederId,
       grams: grams,
       durationSeconds: durationSeconds,
       trigger: FeedingTrigger.manual,
@@ -286,6 +293,7 @@ class MockIotService extends ChangeNotifier {
     String cageName = 'Cage 1',
     String? scheduleName,
     PigStage? feedType,
+    String? feederId,
     int? grams,
     double? durationSeconds,
     required FeedingTrigger trigger,
@@ -295,13 +303,14 @@ class MockIotService extends ChangeNotifier {
     final now = DateTime.now();
     final resolvedScheduleName =
         scheduleName ?? schedule?.name ?? 'Scheduled Feed';
-    final resolvedFeedType = feedType ?? schedule?.feedType ?? PigStage.grower;
+    final resolvedCageId = schedule?.cageId ?? cageId;
+    final resolvedFeedType = feedType ?? PigStage.grower;
     final resolvedGrams = grams ?? schedule?.grams ?? 400;
     final resolvedDuration = durationSeconds ?? schedule?.durationSeconds ?? 5;
     final scheduleId = schedule?.id;
 
     final event = DispenseEvent(
-      cageId: cageId,
+      cageId: resolvedCageId,
       cageName: cageName,
       feedType: resolvedFeedType,
       grams: resolvedGrams,
@@ -338,7 +347,7 @@ class MockIotService extends ChangeNotifier {
           FeedingLogEntry(
             id: 'feed_${now.millisecondsSinceEpoch}',
             timestamp: now,
-            cageId: cageId,
+            cageId: resolvedCageId,
             cageName: cageName,
             scheduleName: resolvedScheduleName,
             trigger: trigger,

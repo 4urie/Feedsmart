@@ -35,7 +35,6 @@ class _AddEditPigScreenState extends ConsumerState<AddEditPigScreen> {
   String? _lastRfidScanId;
 
   PigStage _stage = PigStage.grower;
-  FeedingStatus _status = FeedingStatus.canEatNow;
   String? _selectedCageId;
   bool _isEditing = false;
 
@@ -60,7 +59,6 @@ class _AddEditPigScreenState extends ConsumerState<AddEditPigScreen> {
 
     if (existing != null) {
       _stage = existing.stage;
-      _status = existing.status;
       _selectedCageId = existing.cageId;
     }
 
@@ -129,9 +127,9 @@ class _AddEditPigScreenState extends ConsumerState<AddEditPigScreen> {
       name: _nameCtrl.text.trim(),
       breed: _breedCtrl.text.trim(),
       ageDays: int.tryParse(_ageCtrl.text) ?? 0,
+      status: FeedingStatus.canEatNow,
       weightKg: double.tryParse(_weightCtrl.text) ?? 0,
       stage: _stage,
-      status: _status,
       cageId: _selectedCageId,
       notes: _notesCtrl.text.trim(),
     );
@@ -150,7 +148,6 @@ class _AddEditPigScreenState extends ConsumerState<AddEditPigScreen> {
               details: {
                 'cage_id': pig.cageId,
                 'stage': pig.stage.name,
-                'feeding_status': pig.status.name,
               },
             ),
       );
@@ -167,7 +164,6 @@ class _AddEditPigScreenState extends ConsumerState<AddEditPigScreen> {
               details: {
                 'cage_id': pig.cageId,
                 'stage': pig.stage.name,
-                'feeding_status': pig.status.name,
               },
             ),
       );
@@ -287,23 +283,6 @@ class _AddEditPigScreenState extends ConsumerState<AddEditPigScreen> {
                   .toList(),
               onChanged: (s) => setState(() => _stage = s!),
             ),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<FeedingStatus>(
-              value: _status, // ignore: deprecated_member_use
-              decoration: const InputDecoration(
-                labelText: 'Feeding Status',
-                prefixIcon: Icon(Icons.restaurant_outlined),
-              ),
-              items: FeedingStatus.values
-                  .map(
-                    (s) => DropdownMenuItem(
-                      value: s,
-                      child: Text(_feedingStatusLabel(s)),
-                    ),
-                  )
-                  .toList(),
-              onChanged: (s) => setState(() => _status = s!),
-            ),
             const SizedBox(height: 20),
             _sectionLabel(context, 'Cage Assignment'),
             DropdownButtonFormField<String?>(
@@ -360,14 +339,4 @@ class _AddEditPigScreenState extends ConsumerState<AddEditPigScreen> {
     );
   }
 
-  String _feedingStatusLabel(FeedingStatus s) {
-    switch (s) {
-      case FeedingStatus.canEatNow:
-        return 'Can Eat Now';
-      case FeedingStatus.alreadyFed:
-        return 'Already Fed';
-      case FeedingStatus.nextFeeding:
-        return 'Next Feeding Pending';
-    }
-  }
 }

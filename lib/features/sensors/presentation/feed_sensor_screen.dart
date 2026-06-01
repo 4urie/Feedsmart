@@ -17,18 +17,14 @@ class FeedSensorScreen extends ConsumerWidget {
     final service = ref.watch(mockIotServiceProvider);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Load Cell – Feed Monitor')),
+      appBar: AppBar(title: const Text('Load Cell – Feeder 1')),
       body: sensorAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => Center(child: Text('$e')),
         data: (reading) {
           const capacityKg = 50.0;
           final feedWeightKg = feedCurrentAsync.value?.weightKg;
-          final feedPct = feedWeightKg == null
-              ? reading.feedLevel
-              : ((feedWeightKg / capacityKg) * 100)
-                  .clamp(0, 100)
-                  .toDouble();
+          final feedPct = _feedPct(feedWeightKg, reading.feedLevel, capacityKg);
           final siloGrams = ((feedWeightKg ?? (capacityKg * feedPct / 100)) * 1000)
               .round();
           final history = feedHistoryAsync.value?.isNotEmpty == true
@@ -121,7 +117,7 @@ class FeedSensorScreen extends ConsumerWidget {
               const SizedBox(height: 14),
 
               // ── 7-day feed level chart ────────────────────────────
-              Text('Feed Level (7 Days)',
+              Text('Feeder 1 Feed Level (7 Days)',
                   style: Theme.of(context)
                       .textTheme
                       .titleMedium
@@ -152,6 +148,11 @@ class FeedSensorScreen extends ConsumerWidget {
         },
       ),
     );
+  }
+
+  double _feedPct(double? feedWeightKg, double fallbackPct, double capacityKg) {
+    if (feedWeightKg == null) return fallbackPct;
+    return ((feedWeightKg / capacityKg) * 100).clamp(0, 100).toDouble();
   }
 
   String _daysLeft(MockIotService service) {

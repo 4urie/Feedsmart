@@ -100,12 +100,17 @@ class _CageCard extends StatelessWidget {
                           ),
                         ),
                         Text(
-                          '${cage.occupancy} / ${cage.capacity} pigs  •  ${cage.isEmpty
-                              ? "Empty"
-                              : cage.isFull
-                              ? "Full"
-                              : "Available"}',
+                          '${cage.occupancy} / ${cage.capacity} pigs',
                           style: theme.textTheme.bodySmall?.copyWith(
+                            color: cs.onSurfaceVariant,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          cage.feederId == null
+                              ? 'Feeder: not assigned'
+                              : 'Feeder: ${cage.feederId}',
+                          style: theme.textTheme.labelSmall?.copyWith(
                             color: cs.onSurfaceVariant,
                           ),
                         ),
@@ -117,7 +122,6 @@ class _CageCard extends StatelessWidget {
               ),
               const SizedBox(height: 14),
 
-              // Occupancy bar
               Row(
                 children: [
                   Icon(Icons.pets, size: 14, color: occColor),
@@ -147,7 +151,6 @@ class _CageCard extends StatelessWidget {
               ),
               const SizedBox(height: 8),
 
-              // Feed & water mini stats
               Row(
                 children: [
                   _MiniStat(

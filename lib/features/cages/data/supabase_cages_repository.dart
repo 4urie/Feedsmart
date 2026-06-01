@@ -22,6 +22,7 @@ class SupabaseCagesRepository {
       return Cage(
         id: data['id'] as String,
         name: data['name'] as String? ?? '',
+        feederId: data['feeder_id'] as String?,
         capacity: data['capacity'] as int? ?? 0,
         assignedPigIds: pigs
             .whereType<Map>()
@@ -40,6 +41,7 @@ class SupabaseCagesRepository {
     await _client.from(tableName).upsert({
       'id': cage.id,
       'name': cage.name,
+      'feeder_id': cage.feederId,
       'capacity': cage.capacity,
       'feed_consumed_grams': cage.feedConsumedGrams,
       'water_consumed_ml': cage.waterConsumedMl,

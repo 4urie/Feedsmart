@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 
 import 'alerts_screen.dart';
-import 'dashboard_screen.dart';
 import 'insights_screen.dart';
 import 'pigs_screen.dart';
+import '../features/dashboard/presentation/dashboard_screen.dart';
 
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key});

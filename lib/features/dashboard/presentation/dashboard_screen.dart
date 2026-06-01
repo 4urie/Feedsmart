@@ -595,7 +595,7 @@ class _SensorGrid extends StatelessWidget {
           onTap: () => GoRouter.of(context).go('/app/sensors/temperature'),
         ),
         tile(
-          'Feed Level',
+          'Feeder 1',
           '${feedLevel.toStringAsFixed(0)}% ',
           Icons.grass_rounded,
           feedLevel < 10

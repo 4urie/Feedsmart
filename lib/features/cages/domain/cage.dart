@@ -2,6 +2,7 @@
 class Cage {
   final String id;
   final String name;
+  final String? feederId;
 
   /// Maximum number of pigs this cage can hold.
   final int capacity;
@@ -24,6 +25,7 @@ class Cage {
   const Cage({
     required this.id,
     required this.name,
+    this.feederId,
     required this.capacity,
     this.assignedPigIds = const [],
     this.feedConsumedGrams = 0,
@@ -42,6 +44,7 @@ class Cage {
   Cage copyWith({
     String? id,
     String? name,
+    String? feederId,
     int? capacity,
     List<String>? assignedPigIds,
     int? feedConsumedGrams,
@@ -50,9 +53,10 @@ class Cage {
     int? dailyWaterTargetMl,
   }) =>
       Cage(
-        id: id ?? this.id,
-        name: name ?? this.name,
-        capacity: capacity ?? this.capacity,
+      id: id ?? this.id,
+      name: name ?? this.name,
+      feederId: feederId ?? this.feederId,
+      capacity: capacity ?? this.capacity,
         assignedPigIds: assignedPigIds ?? this.assignedPigIds,
         feedConsumedGrams: feedConsumedGrams ?? this.feedConsumedGrams,
         waterConsumedMl: waterConsumedMl ?? this.waterConsumedMl,

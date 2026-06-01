@@ -10,7 +10,6 @@ import '../../../features/pigs/domain/feeding_log_entry.dart';
 import '../../../features/cages/data/cages_repository.dart';
 import '../../../features/cages/domain/cage.dart';
 import '../../../models/feeding_schedule.dart';
-import '../../../models/pig.dart';
 import '../../../models/feed_weight.dart';
 import '../../../models/daily_consumption.dart';
 import '../../../services/mock_iot_service.dart';
@@ -63,11 +62,23 @@ class FeedingAnalyticsScreen extends ConsumerWidget {
     final sensorAsync = ref.watch(sensorReadingProvider);
     final feedHistoryAsync = ref.watch(feedHistoryProvider);
     final feedCurrentAsync = ref.watch(feedCurrentProvider);
+    final feedingSchedulesAsync = ref.watch(feedingSchedulesProvider);
+    final feedingLogsAsync = ref.watch(feedingLogsProvider);
+    final activeCage = cages.isNotEmpty
+        ? cages.firstWhere(
+            (cage) => cage.feederId != null,
+            orElse: () => cages.first,
+          )
+        : null;
     final history = feedHistoryAsync.value?.isNotEmpty == true
         ? _dailyFromHistory(feedHistoryAsync.value!)
         : service.penConsumptionHistory;
-    final feedingSchedules = service.feedingSchedules;
-    final feedingLogs = service.feedingLogs;
+    final feedingSchedules = feedingSchedulesAsync.value?.isNotEmpty == true
+        ? feedingSchedulesAsync.value!
+        : service.feedingSchedules;
+    final feedingLogs = feedingLogsAsync.value?.isNotEmpty == true
+        ? feedingLogsAsync.value!
+        : service.feedingLogs;
     final theme = Theme.of(context);
 
     final avgDailyGrams = history.isEmpty
@@ -176,21 +187,31 @@ class FeedingAnalyticsScreen extends ConsumerWidget {
           // ── Feeding control + schedule management ────────────────
           _FeedingActionCard(
             motorOn: service.feederMotorOn,
+            cage: activeCage,
             onFeedNow: (durationSeconds) =>
-                _handleFeedNow(context, ref, service, durationSeconds),
+                _handleFeedNow(
+                  context,
+                  ref,
+                  service,
+                  durationSeconds,
+                  activeCage,
+                ),
           ),
           const SizedBox(height: 14),
           _FeedingSchedulesCard(
             schedules: feedingSchedules,
+            cages: cages,
             onAdd: () => _showScheduleEditor(
               context,
               service,
               activityRepository: ref.read(activityRepositoryProvider),
+              cages: cages,
             ),
             onEdit: (schedule) => _showScheduleEditor(
               context,
               service,
               activityRepository: ref.read(activityRepositoryProvider),
+              cages: cages,
               existing: schedule,
             ),
             onDelete: (schedule) => _confirmDeleteSchedule(
@@ -212,6 +233,7 @@ class FeedingAnalyticsScreen extends ConsumerWidget {
                       entityId: schedule.id,
                       entityName: schedule.name,
                       details: {
+                        'cage_id': schedule.cageId,
                         'grams': schedule.grams,
                         'duration_seconds': schedule.durationSeconds,
                       },
@@ -231,22 +253,32 @@ class FeedingAnalyticsScreen extends ConsumerWidget {
     WidgetRef ref,
     MockIotService service,
     double durationSeconds,
+    Cage? cage,
   ) async {
     final messenger = ScaffoldMessenger.of(context);
     final error = await service.publishFeedCommand(
+      cageId: cage?.id ?? "cage1",
+      feederId: cage?.feederId,
       durationSeconds: durationSeconds,
     );
     if (error == null) {
-      service.feedNow(durationSeconds: durationSeconds);
+      service.feedNow(
+        cageId: cage?.id ?? "cage1",
+        cageName: cage?.name ?? "Cage 1",
+        feederId: cage?.feederId,
+        durationSeconds: durationSeconds,
+      );
       unawaited(
         ref
             .read(activityRepositoryProvider)
             .recordAudit(
               action: 'trigger_feeding',
               entityType: 'feed_command',
-              entityName: 'Manual Feed',
+              entityName: cage == null ? 'Manual Feed' : '${cage.name} Feed',
               details: {
                 'device_id': 'esp32_1',
+                'cage_id': cage?.id ?? "cage1",
+                'feeder_id': cage?.feederId,
                 'duration_seconds': durationSeconds,
                 'trigger': 'manual',
               },
@@ -622,9 +654,14 @@ class _AnomalyCard extends StatelessWidget {
 
 class _FeedingActionCard extends StatefulWidget {
   final bool motorOn;
+  final Cage? cage;
   final ValueChanged<double> onFeedNow;
 
-  const _FeedingActionCard({required this.motorOn, required this.onFeedNow});
+  const _FeedingActionCard({
+    required this.motorOn,
+    required this.cage,
+    required this.onFeedNow,
+  });
 
   @override
   State<_FeedingActionCard> createState() => _FeedingActionCardState();
@@ -686,9 +723,18 @@ class _FeedingActionCardState extends State<_FeedingActionCard> {
             ),
             const SizedBox(height: 10),
             Text(
+              widget.cage == null
+                  ? 'No cage is assigned to a feeder yet.'
+                  : 'Target: ${widget.cage!.name}${widget.cage!.feederId == null ? '' : ' • ${widget.cage!.feederId}'}',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
               widget.motorOn
                   ? 'The feeder motor is currently dispensing feed.'
-                  : 'Trigger a manual feed cycle or let a schedule start it automatically.',
+                  : 'Trigger a manual feed cycle for the selected cage or let a schedule start it automatically.',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
@@ -755,6 +801,7 @@ class _FeedingActionCardState extends State<_FeedingActionCard> {
 
 class _FeedingSchedulesCard extends StatelessWidget {
   final List<FeedingSchedule> schedules;
+  final List<Cage> cages;
   final VoidCallback onAdd;
   final ValueChanged<FeedingSchedule> onEdit;
   final ValueChanged<FeedingSchedule> onDelete;
@@ -762,6 +809,7 @@ class _FeedingSchedulesCard extends StatelessWidget {
 
   const _FeedingSchedulesCard({
     required this.schedules,
+    required this.cages,
     required this.onAdd,
     required this.onEdit,
     required this.onDelete,
@@ -843,6 +891,20 @@ class _FeedingSchedulesCard extends StatelessWidget {
                               color: Colors.blue.shade700,
                             ),
                             _MiniChip(
+                              icon: Icons.view_module_outlined,
+                              label: cages
+                                  .firstWhere(
+                                    (cage) => cage.id == schedule.cageId,
+                                    orElse: () => Cage(
+                                      id: schedule.cageId,
+                                      name: schedule.cageId,
+                                      capacity: 0,
+                                    ),
+                                  )
+                                  .name,
+                              color: Colors.indigo.shade700,
+                            ),
+                            _MiniChip(
                               icon: Icons.grass_rounded,
                               label: '${schedule.grams} g',
                               color: Colors.green.shade700,
@@ -852,11 +914,6 @@ class _FeedingSchedulesCard extends StatelessWidget {
                               label:
                                   '${schedule.durationSeconds.toStringAsFixed(0)} s',
                               color: Colors.orange.shade700,
-                            ),
-                            _MiniChip(
-                              icon: Icons.category_outlined,
-                              label: schedule.feedType.label,
-                              color: Colors.teal.shade700,
                             ),
                             _MiniChip(
                               icon: schedule.enabled
@@ -978,16 +1035,21 @@ class _FeedingLogsCard extends StatelessWidget {
                             spacing: 8,
                             runSpacing: 8,
                             children: [
-                              _MiniChip(
-                                icon: Icons.label_outline,
-                                label: log.trigger.label,
-                                color: log.trigger == FeedingTrigger.manual
-                                    ? Colors.blue.shade700
-                                    : Colors.orange.shade700,
-                              ),
-                              _MiniChip(
-                                icon: Icons.verified_outlined,
-                                label: log.status.label,
+                            _MiniChip(
+                              icon: Icons.label_outline,
+                              label: log.trigger.label,
+                              color: log.trigger == FeedingTrigger.manual
+                                  ? Colors.blue.shade700
+                                  : Colors.orange.shade700,
+                            ),
+                            _MiniChip(
+                              icon: Icons.view_module_outlined,
+                              label: log.cageName,
+                              color: Colors.indigo.shade700,
+                            ),
+                            _MiniChip(
+                              icon: Icons.verified_outlined,
+                              label: log.status.label,
                                 color: Colors.green.shade700,
                               ),
                               _MiniChip(
@@ -1099,6 +1161,7 @@ Future<void> _showScheduleEditor(
   BuildContext context,
   MockIotService service, {
   required ActivityRepository activityRepository,
+  required List<Cage> cages,
   FeedingSchedule? existing,
 }) async {
   final formKey = GlobalKey<FormState>();
@@ -1109,11 +1172,12 @@ Future<void> _showScheduleEditor(
   final durationController = TextEditingController(
     text: (existing?.durationSeconds ?? 5).toStringAsFixed(0),
   );
+  var selectedCageId =
+      existing?.cageId ?? (cages.isNotEmpty ? cages.first.id : 'cage1');
   var selectedTime = TimeOfDay(
     hour: existing?.hour ?? TimeOfDay.now().hour,
     minute: existing?.minute ?? TimeOfDay.now().minute,
   );
-  var selectedFeedType = existing?.feedType ?? PigStage.grower;
   var enabled = existing?.enabled ?? true;
 
   await showDialog<void>(
@@ -1140,6 +1204,35 @@ Future<void> _showScheduleEditor(
                           : null,
                     ),
                     const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      initialValue: selectedCageId,
+                      decoration: const InputDecoration(labelText: 'Cage'),
+                      items: cages.isEmpty
+                          ? [
+                              DropdownMenuItem(
+                                value: selectedCageId,
+                                child: Text(selectedCageId),
+                              ),
+                            ]
+                          : cages
+                              .map(
+                                (cage) => DropdownMenuItem(
+                                  value: cage.id,
+                                  child: Text(
+                                    cage.feederId == null
+                                        ? cage.name
+                                        : '${cage.name} (${cage.feederId})',
+                                  ),
+                                ),
+                              )
+                              .toList(),
+                      onChanged: (value) {
+                        if (value != null) {
+                          setState(() => selectedCageId = value);
+                        }
+                      },
+                    ),
+                    const SizedBox(height: 12),
                     Row(
                       children: [
                         Expanded(
@@ -1160,24 +1253,6 @@ Future<void> _showScheduleEditor(
                           ),
                         ),
                       ],
-                    ),
-                    const SizedBox(height: 12),
-                    DropdownButtonFormField<PigStage>(
-                      initialValue: selectedFeedType,
-                      decoration: const InputDecoration(labelText: 'Feed type'),
-                      items: PigStage.values
-                          .map(
-                            (stage) => DropdownMenuItem(
-                              value: stage,
-                              child: Text(stage.label),
-                            ),
-                          )
-                          .toList(),
-                      onChanged: (value) {
-                        if (value != null) {
-                          setState(() => selectedFeedType = value);
-                        }
-                      },
                     ),
                     const SizedBox(height: 12),
                     TextFormField(
@@ -1234,9 +1309,9 @@ Future<void> _showScheduleEditor(
                           existing?.id ??
                           DateTime.now().millisecondsSinceEpoch.toString(),
                       name: nameController.text.trim(),
+                      cageId: selectedCageId,
                       hour: selectedTime.hour,
                       minute: selectedTime.minute,
-                      feedType: selectedFeedType,
                       grams: int.parse(gramsController.text.trim()),
                       durationSeconds: double.parse(
                         durationController.text.trim(),
@@ -1252,13 +1327,13 @@ Future<void> _showScheduleEditor(
                         entityType: 'feeding_schedule',
                         entityId: schedule.id,
                         entityName: schedule.name,
-                        details: {
-                          'hour': schedule.hour,
-                          'minute': schedule.minute,
-                          'grams': schedule.grams,
-                          'duration_seconds': schedule.durationSeconds,
-                          'feed_type': schedule.feedType.name,
-                          'enabled': schedule.enabled,
+        details: {
+          'hour': schedule.hour,
+          'minute': schedule.minute,
+          'cage_id': schedule.cageId,
+          'grams': schedule.grams,
+          'duration_seconds': schedule.durationSeconds,
+          'enabled': schedule.enabled,
                         },
                       ),
                     );
@@ -1273,3 +1348,5 @@ Future<void> _showScheduleEditor(
     },
   );
 }
+
+

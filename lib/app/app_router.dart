@@ -23,7 +23,6 @@ import '../features/sensors/presentation/sensors_hub_screen.dart';
 import '../features/sensors/presentation/temperature_screen.dart';
 import '../features/sensors/presentation/water_sensor_screen.dart';
 import '../features/settings/presentation/settings_screen.dart';
-import '../features/settings/presentation/wifi_setup_page.dart';
 import '../features/shell/main_shell.dart';
 import '../features/shell/more_screen.dart';
 import '../features/solar/presentation/solar_screen.dart';
@@ -227,12 +226,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                   GoRoute(
                     path: 'settings',
                     builder: (_, _) => const SettingsScreen(),
-                    routes: [
-                      GoRoute(
-                        path: 'wifi',
-                        builder: (_, _) => const WifiSetupPage(),
-                      ),
-                    ],
                   ),
                 ],
               ),
