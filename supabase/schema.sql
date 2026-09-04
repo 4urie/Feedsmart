@@ -48,6 +48,11 @@
   end $$;
 
   do $$ begin
+    create type public.health_reminder_status as enum ('upcoming', 'completed', 'skipped');
+  exception when duplicate_object then null;
+  end $$;
+
+  do $$ begin
     create type public.power_source as enum ('solar', 'battery', 'grid');
   exception when duplicate_object then null;
   end $$;
@@ -332,6 +337,48 @@
     created_at timestamptz not null default now()
   );
 
+  -- Reference catalog of the panel-provided guide "Para sa Palakihing Baboy".
+  -- title/dosage/instructions are the EXACT panel text (Tagalog). Rows with
+  -- NULL age_min/age_max (hg_04, hg_11) had no clear age in the panel image;
+  -- they are conditional instructions flagged for verification.
+  create table if not exists public.health_guides (
+    id text primary key,
+    title text not null check (length(trim(title)) > 0),
+    action text,  -- reserved for a future short action key; always NULL in v1
+    age_min integer,
+    age_max integer,
+    weight_min numeric(8, 2),
+    weight_max numeric(8, 2),
+    dosage text not null default '',
+    instructions text not null default '',
+    notes text not null default '',
+    source text not null default 'Panel-provided pig health guide',
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now(),
+    constraint health_guides_age_range_check
+      check (age_min is null or age_max is null or age_min <= age_max),
+    constraint health_guides_weight_range_check
+      check (weight_min is null or weight_max is null or weight_min <= weight_max)
+  );
+
+  -- A reminder targets EITHER one pig (pigs.rfid) OR one group (cages.id),
+  -- never both, and references one guide item.
+  create table if not exists public.health_reminders (
+    id text primary key,
+    pig_rfid text references public.pigs(rfid) on delete cascade,
+    cage_id text references public.cages(id) on delete cascade,
+    health_guide_id text references public.health_guides(id) on delete set null,
+    reminder_date date not null,
+    status public.health_reminder_status not null default 'upcoming',
+    notes text not null default '',
+    completed_at timestamptz,
+    created_by uuid references public.profiles(id) on delete set null default auth.uid(),
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now(),
+    constraint health_reminders_target_check
+      check ((pig_rfid is null) <> (cage_id is null))
+  );
+
   create index if not exists audit_logs_created_at_idx
     on public.audit_logs (created_at desc);
 
@@ -346,6 +393,21 @@
 
   create index if not exists task_handover_logs_cage_id_idx
     on public.task_handover_logs (cage_id);
+
+  create index if not exists health_reminders_status_date_idx
+    on public.health_reminders (status, reminder_date);
+
+  create index if not exists health_reminders_pig_rfid_idx
+    on public.health_reminders (pig_rfid);
+
+  create index if not exists health_reminders_cage_id_idx
+    on public.health_reminders (cage_id);
+
+  create index if not exists health_reminders_guide_id_idx
+    on public.health_reminders (health_guide_id);
+
+  create index if not exists health_reminders_created_by_idx
+    on public.health_reminders (created_by);
 
   create index if not exists rfid_scans_device_scanned_at_idx
     on public.rfid_scans (device_id, scanned_at desc);
@@ -572,6 +634,16 @@
   drop trigger if exists daily_consumption_set_updated_at on public.daily_consumption;
   create trigger daily_consumption_set_updated_at
   before update on public.daily_consumption
+  for each row execute function public.set_updated_at();
+
+  drop trigger if exists health_guides_set_updated_at on public.health_guides;
+  create trigger health_guides_set_updated_at
+  before update on public.health_guides
+  for each row execute function public.set_updated_at();
+
+  drop trigger if exists health_reminders_set_updated_at on public.health_reminders;
+  create trigger health_reminders_set_updated_at
+  before update on public.health_reminders
   for each row execute function public.set_updated_at();
 
   create or replace function public.handle_new_user()
@@ -994,6 +1066,8 @@
   alter table public.daily_consumption enable row level security;
   alter table public.audit_logs enable row level security;
   alter table public.task_handover_logs enable row level security;
+  alter table public.health_guides enable row level security;
+  alter table public.health_reminders enable row level security;
 
   drop policy if exists "Users can read their own profile" on public.profiles;
   create policy "Users can read their own profile"
@@ -1202,5 +1276,70 @@
   on public.task_handover_logs for insert
   to authenticated
   with check (public.current_user_role() in ('admin', 'caretaker'));
+
+  drop policy if exists "Authenticated users read health guides" on public.health_guides;
+  create policy "Authenticated users read health guides"
+  on public.health_guides for select
+  to authenticated
+  using (true);
+
+  drop policy if exists "Admins manage health guides" on public.health_guides;
+  create policy "Admins manage health guides"
+  on public.health_guides for all
+  to authenticated
+  using (public.current_user_role() = 'admin')
+  with check (public.current_user_role() = 'admin');
+
+  drop policy if exists "Authenticated users read health reminders" on public.health_reminders;
+  create policy "Authenticated users read health reminders"
+  on public.health_reminders for select
+  to authenticated
+  using (true);
+
+  drop policy if exists "Authenticated users manage health reminders" on public.health_reminders;
+  create policy "Authenticated users manage health reminders"
+  on public.health_reminders for all
+  to authenticated
+  using (public.current_user_role() in ('admin', 'caretaker'))
+  with check (public.current_user_role() in ('admin', 'caretaker'));
+
+  -- Required reference data: panel-provided guide catalog (EXACT panel text).
+  -- Kept in schema.sql (not seed.sql) because the guide is required for the
+  -- Health Guide feature to work, not optional demo data.
+  insert into public.health_guides (
+    id, title, age_min, age_max, dosage, instructions, notes
+  ) values
+    ('hg_01', 'Purgahin ng LATIGO-1000 upang maalis ang mga bulate na nagpapabagal sa paglaki',
+     35, 35, '1 sachet bawat 10 biik', 'Ihalo sa tamang dami ng tubig o pakain', ''),
+    ('hg_02', 'VETRACIN GOLD pulse medication upang maiwasan ang pagkakaroon ng pneumonia',
+     36, 42, '2 kutsarita kada galon ng tubig at ipainom', '', ''),
+    ('hg_03', 'Bakunahan laban sa Hog Cholera (Booster Shot) — Gumamit ng COGLAPEST',
+     42, 42, '2 mL kada ulo', '', ''),
+    ('hg_04', 'Turukan ng BACTERID kapag may sintomas ng matinding pagtatae',
+     null, null, '1 mL kada 20 kg na timbang', '',
+     'Age/weight window not clear in the panel image — for verification; follow veterinarian advice'),
+    ('hg_05', 'Turukan ng BEXAN SP upang makatulong sa mabilis na paglaki',
+     60, 60, '3 mL kada ulo', '', ''),
+    ('hg_06', 'Turukan ng SUSTALIN LA kapag may sintomas ng matinding pneumonia',
+     60, 60, '1 mL kada 10 kg na timbang', '', ''),
+    ('hg_07', 'VETRACIN GOLD pulse medication upang maiwasan ang pneumonia',
+     66, 72, '2 kutsarita kada galon ng tubig at ipainom', '', ''),
+    ('hg_08', 'Purgahin ng LATIGO-1000 upang maalis ang mga bulate na nagpapabagal sa paglaki',
+     66, 72, '1 sachet kada 3 grower', 'Ihalo sa tamang dami ng tubig o pakain', ''),
+    ('hg_09', 'VETRACIN GOLD pulse medication upang maiwasan ang pneumonia',
+     96, 102, '2 kutsarita kada galon ng tubig at ipainom', '', ''),
+    ('hg_10', 'VETRACIN GOLD pulse medication upang maiwasan ang pneumonia',
+     115, 120, '2 kutsarita kada galon ng tubig at ipainom', '', ''),
+    ('hg_11', 'Bigyan ng VETRACIN ULTIMA kung may malalang impeksyon at komplikasyon dulot ng pneumonia',
+     null, null, 'Maghalo ng isang sachet sa 1 galon ng inuming tubig at ipainom sa loob ng 5–7 araw', '',
+     'No age given — conditional/additional instruction; follow veterinarian advice')
+  on conflict (id) do update set
+    title = excluded.title,
+    age_min = excluded.age_min,
+    age_max = excluded.age_max,
+    dosage = excluded.dosage,
+    instructions = excluded.instructions,
+    notes = excluded.notes,
+    updated_at = now();
 
   -- Optional seed data moved to supabase/seed.sql.

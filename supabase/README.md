@@ -1,7 +1,7 @@
 # FeedSmart Supabase Setup
 
 1. Open your Supabase project, then go to SQL Editor.
-2. Run `schema.sql` to create/update the FeedSmart tables, auth profiles, and user-management RPCs.
+2. Run `schema.sql` to create/update the FeedSmart tables, auth profiles, and user-management RPCs. (If you already have a FeedSmart database, run `health_guide_migration.sql` instead of re-running everything.)
 3. Optional: run `seed.sql` only if you want demo farm records (cages/pigs).
 4. Get your Project URL and anon public key from Project Settings > API.
 5. Create a `.env` file in the project root:
@@ -57,6 +57,8 @@ Tables created:
 - `power_statuses`
 - `devices`
 - `daily_consumption`
+- `health_guides` (panel-provided pig health guide catalog, seeded by `schema.sql` / `health_guide_migration.sql`)
+- `health_reminders` (per-pig or per-group reminders tied to a guide item)
 
 ESP32 heartbeat:
 

@@ -12,6 +12,7 @@ import '../features/cages/presentation/cage_detail_screen.dart';
 import '../features/cages/presentation/cages_screen.dart';
 import '../features/dashboard/presentation/dashboard_screen.dart';
 import '../features/feeding/presentation/feeding_analytics_screen.dart';
+import '../features/health/presentation/health_guide_screen.dart';
 import '../features/notifications/presentation/notifications_screen.dart';
 import '../features/pigs/presentation/add_edit_pig_screen.dart';
 import '../features/pigs/presentation/pig_detail_screen.dart';
@@ -83,6 +84,10 @@ class _RouterNotifier extends ChangeNotifier {
     }
     if (path.startsWith('/app/more/reports') &&
         !user.can(UserPermission.viewReports)) {
+      return '/app/more';
+    }
+    if (path.startsWith('/app/more/health') &&
+        !user.can(UserPermission.viewHealthGuide)) {
       return '/app/more';
     }
 
@@ -204,6 +209,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                   GoRoute(
                     path: 'feeding',
                     builder: (_, _) => const FeedingAnalyticsScreen(),
+                  ),
+                  GoRoute(
+                    path: 'health',
+                    builder: (_, _) => const HealthGuideScreen(),
                   ),
                   GoRoute(
                     path: 'notifications',

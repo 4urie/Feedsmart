@@ -1,0 +1,569 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
+
+import '../../../models/pig.dart';
+import '../../../shared/widgets/empty_state.dart';
+import '../../cages/data/cages_repository.dart';
+import '../../pigs/data/pigs_repository.dart';
+import '../data/health_guide_seed.dart';
+import '../data/health_repository.dart';
+import '../domain/health_guide_entry.dart';
+import '../domain/health_reminder.dart';
+import 'health_guide_entry_card.dart';
+import 'health_reminder_editor_dialog.dart';
+
+/// Health Guide & Reminders — the panel-provided pig health guide
+/// (reference only) plus user-managed reminders. Nothing here
+/// administers treatment; it only shows information and reminders.
+class HealthGuideScreen extends ConsumerStatefulWidget {
+  const HealthGuideScreen({super.key});
+
+  @override
+  ConsumerState<HealthGuideScreen> createState() => _HealthGuideScreenState();
+}
+
+class _HealthGuideScreenState extends ConsumerState<HealthGuideScreen>
+    with SingleTickerProviderStateMixin {
+  late final TabController _tabController;
+
+  @override
+  void initState() {
+    super.initState();
+    _tabController = TabController(length: 2, vsync: this);
+  }
+
+  @override
+  void dispose() {
+    _tabController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Health Guide'),
+        bottom: TabBar(
+          controller: _tabController,
+          tabs: const [
+            Tab(icon: Icon(Icons.menu_book_outlined), text: 'Guide'),
+            Tab(
+              icon: Icon(Icons.notifications_active_outlined),
+              text: 'Reminders',
+            ),
+          ],
+        ),
+      ),
+      floatingActionButton: ListenableBuilder(
+        listenable: _tabController,
+        builder: (context, _) => _tabController.index == 1
+            ? FloatingActionButton.extended(
+                icon: const Icon(Icons.add),
+                label: const Text('Add Reminder'),
+                onPressed: () => showHealthReminderEditor(context, ref),
+              )
+            : const SizedBox.shrink(),
+      ),
+      body: Column(
+        children: [
+          const _DisclaimerBanner(),
+          Expanded(
+            child: TabBarView(
+              controller: _tabController,
+              children: const [_GuideTab(), _RemindersTab()],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ── Disclaimer banner ────────────────────────────────────────────────────────
+
+class _DisclaimerBanner extends StatelessWidget {
+  const _DisclaimerBanner();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final color = Colors.amber.shade800;
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: Colors.amber.shade700.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.amber.shade700.withValues(alpha: 0.30)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.health_and_safety_outlined, color: color, size: 20),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              kHealthGuideDisclaimer,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: color,
+                fontWeight: FontWeight.w600,
+                height: 1.4,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ── Guide tab ────────────────────────────────────────────────────────────────
+
+class _GuideTab extends ConsumerWidget {
+  const _GuideTab();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final catalogAsync = ref.watch(healthGuideCatalogProvider);
+    final entries = catalogAsync.value ?? seedHealthGuideCatalog;
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+      children: [
+        ...entries.map(
+          (entry) => Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: HealthGuideEntryCard(
+              entry: entry,
+              onAddReminder: () =>
+                  showHealthReminderEditor(context, ref, presetGuide: entry),
+            ),
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          kHealthGuideSource,
+          textAlign: TextAlign.center,
+          style: theme.textTheme.labelSmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+            fontStyle: FontStyle.italic,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// ── Reminders tab ────────────────────────────────────────────────────────────
+
+enum _ReminderFilter { all, upcoming, due, completed, skipped }
+
+class _RemindersTab extends ConsumerStatefulWidget {
+  const _RemindersTab();
+
+  @override
+  ConsumerState<_RemindersTab> createState() => _RemindersTabState();
+}
+
+class _RemindersTabState extends ConsumerState<_RemindersTab> {
+  _ReminderFilter _filter = _ReminderFilter.all;
+
+  @override
+  Widget build(BuildContext context) {
+    final reminders = ref.watch(healthRemindersNotifierProvider);
+
+    final filtered = reminders.where((r) {
+      final display = r.displayStatus;
+      switch (_filter) {
+        case _ReminderFilter.all:
+          return true;
+        case _ReminderFilter.upcoming:
+          return display == HealthReminderDisplayStatus.upcoming;
+        case _ReminderFilter.due:
+          return display == HealthReminderDisplayStatus.due;
+        case _ReminderFilter.completed:
+          return display == HealthReminderDisplayStatus.completed;
+        case _ReminderFilter.skipped:
+          return display == HealthReminderDisplayStatus.skipped;
+      }
+    }).toList()
+      ..sort(_compareReminders);
+
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                _ReminderFilterChip(
+                  label: 'All (${reminders.length})',
+                  selected: _filter == _ReminderFilter.all,
+                  color: Colors.teal.shade600,
+                  onSelected: () =>
+                      setState(() => _filter = _ReminderFilter.all),
+                ),
+                const SizedBox(width: 8),
+                _ReminderFilterChip(
+                  label: 'Upcoming (${_count(reminders, HealthReminderDisplayStatus.upcoming)})',
+                  selected: _filter == _ReminderFilter.upcoming,
+                  color: Colors.blue.shade600,
+                  onSelected: () =>
+                      setState(() => _filter = _ReminderFilter.upcoming),
+                ),
+                const SizedBox(width: 8),
+                _ReminderFilterChip(
+                  label: 'Due (${_count(reminders, HealthReminderDisplayStatus.due)})',
+                  selected: _filter == _ReminderFilter.due,
+                  color: Colors.orange.shade700,
+                  onSelected: () => setState(() => _filter = _ReminderFilter.due),
+                ),
+                const SizedBox(width: 8),
+                _ReminderFilterChip(
+                  label: 'Completed (${_count(reminders, HealthReminderDisplayStatus.completed)})',
+                  selected: _filter == _ReminderFilter.completed,
+                  color: Colors.green.shade600,
+                  onSelected: () =>
+                      setState(() => _filter = _ReminderFilter.completed),
+                ),
+                const SizedBox(width: 8),
+                _ReminderFilterChip(
+                  label: 'Skipped (${_count(reminders, HealthReminderDisplayStatus.skipped)})',
+                  selected: _filter == _ReminderFilter.skipped,
+                  color: Colors.grey.shade600,
+                  onSelected: () =>
+                      setState(() => _filter = _ReminderFilter.skipped),
+                ),
+              ],
+            ),
+          ),
+        ),
+        Expanded(
+          child: filtered.isEmpty
+              ? EmptyState(
+                  icon: Icons.notifications_none,
+                  title: 'No health reminders',
+                  subtitle: reminders.isEmpty
+                      ? 'Add reminders from the Guide tab. FeedSmart only '
+                          'reminds — it never administers treatment.'
+                      : 'No reminders match this filter.',
+                )
+              : ListView.builder(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 90),
+                  itemCount: filtered.length,
+                  itemBuilder: (context, index) =>
+                      _ReminderTile(reminder: filtered[index]),
+                ),
+        ),
+      ],
+    );
+  }
+
+  int _count(List<HealthReminder> reminders, HealthReminderDisplayStatus display) {
+    return reminders.where((r) => r.displayStatus == display).length;
+  }
+
+  static int _compareReminders(HealthReminder a, HealthReminder b) {
+    int rank(HealthReminder r) {
+      switch (r.displayStatus) {
+        case HealthReminderDisplayStatus.due:
+          return 0;
+        case HealthReminderDisplayStatus.upcoming:
+          return 1;
+        case HealthReminderDisplayStatus.completed:
+          return 2;
+        case HealthReminderDisplayStatus.skipped:
+          return 3;
+      }
+    }
+
+    final rankDiff = rank(a).compareTo(rank(b));
+    if (rankDiff != 0) return rankDiff;
+
+    final display = a.displayStatus;
+    if (display == HealthReminderDisplayStatus.due ||
+        display == HealthReminderDisplayStatus.upcoming) {
+      return a.reminderDate.compareTo(b.reminderDate);
+    }
+    final aDone = a.completedAt ?? a.createdAt;
+    final bDone = b.completedAt ?? b.createdAt;
+    return bDone.compareTo(aDone);
+  }
+}
+
+enum _ReminderAction { complete, skip, reschedule, dismiss }
+
+class _ReminderTile extends ConsumerWidget {
+  final HealthReminder reminder;
+  const _ReminderTile({required this.reminder});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final pigs = ref.watch(pigsNotifierProvider);
+    final cages = ref.watch(cagesNotifierProvider);
+    final catalogAsync = ref.watch(healthGuideCatalogProvider);
+    final catalog = catalogAsync.value ?? seedHealthGuideCatalog;
+    final display = reminder.displayStatus;
+
+    HealthGuideEntry? guide;
+    for (final entry in catalog) {
+      if (entry.id == reminder.guideId) {
+        guide = entry;
+        break;
+      }
+    }
+
+    String targetLabel;
+    IconData targetIcon;
+    if (reminder.pigRfid != null) {
+      Pig? pig;
+      for (final p in pigs) {
+        if (p.rfid == reminder.pigRfid) {
+          pig = p;
+          break;
+        }
+      }
+      targetLabel =
+          pig != null ? '${pig.name} (${pig.rfid})' : 'Pig ${reminder.pigRfid}';
+      targetIcon = Icons.pets;
+    } else {
+      var cageName = reminder.cageId;
+      for (final cage in cages) {
+        if (cage.id == reminder.cageId) {
+          cageName = cage.name;
+          break;
+        }
+      }
+      targetLabel = cageName ?? 'Group';
+      targetIcon = Icons.grid_view_rounded;
+    }
+
+    return Card(
+      elevation: 0,
+      margin: const EdgeInsets.only(bottom: 10),
+      color: cs.surfaceContainerHighest,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    guide?.title ?? 'Guide item removed',
+                    style: theme.textTheme.titleSmall
+                        ?.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      _MiniChip(
+                        icon: targetIcon,
+                        label: targetLabel,
+                        color: Colors.indigo.shade600,
+                      ),
+                      _MiniChip(
+                        icon: Icons.event_outlined,
+                        label: DateFormat('MMM d, yyyy')
+                            .format(reminder.reminderDate),
+                        color: Colors.blue.shade700,
+                      ),
+                      _StatusChip(display: display),
+                    ],
+                  ),
+                  if (reminder.notes.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      reminder.notes,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            PopupMenuButton<_ReminderAction>(
+              tooltip: 'Reminder actions',
+              onSelected: (action) => _handleAction(context, ref, action),
+              itemBuilder: (_) => [
+                if (display == HealthReminderDisplayStatus.upcoming ||
+                    display == HealthReminderDisplayStatus.due)
+                  const PopupMenuItem(
+                    value: _ReminderAction.complete,
+                    child: Text('Complete'),
+                  ),
+                if (display == HealthReminderDisplayStatus.upcoming ||
+                    display == HealthReminderDisplayStatus.due)
+                  const PopupMenuItem(
+                    value: _ReminderAction.skip,
+                    child: Text('Skip'),
+                  ),
+                const PopupMenuItem(
+                  value: _ReminderAction.reschedule,
+                  child: Text('Reschedule'),
+                ),
+                const PopupMenuItem(
+                  value: _ReminderAction.dismiss,
+                  child: Text('Dismiss'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _handleAction(
+    BuildContext context,
+    WidgetRef ref,
+    _ReminderAction action,
+  ) {
+    switch (action) {
+      case _ReminderAction.complete:
+        showReminderStatusDialog(context, ref, reminder, complete: true);
+      case _ReminderAction.skip:
+        showReminderStatusDialog(context, ref, reminder, complete: false);
+      case _ReminderAction.reschedule:
+        showHealthReminderEditor(context, ref, existing: reminder);
+      case _ReminderAction.dismiss:
+        _confirmDismiss(context, ref);
+    }
+  }
+
+  Future<void> _confirmDismiss(BuildContext context, WidgetRef ref) async {
+    final shouldDelete = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Dismiss reminder?'),
+        content: const Text(
+          'Remove this reminder from the list? This cannot be undone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red.shade600),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Dismiss'),
+          ),
+        ],
+      ),
+    );
+
+    if (shouldDelete == true) {
+      ref
+          .read(healthRemindersNotifierProvider.notifier)
+          .deleteReminder(reminder.id);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Reminder dismissed')),
+        );
+      }
+    }
+  }
+}
+
+// ── Chips ────────────────────────────────────────────────────────────────────
+
+class _ReminderFilterChip extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final Color color;
+  final VoidCallback onSelected;
+
+  const _ReminderFilterChip({
+    required this.label,
+    required this.selected,
+    required this.color,
+    required this.onSelected,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return FilterChip(
+      label: Text(label),
+      selected: selected,
+      onSelected: (_) => onSelected(),
+      selectedColor: color.withValues(alpha: 0.20),
+      checkmarkColor: color,
+      labelStyle: TextStyle(
+        color: selected ? color : Theme.of(context).colorScheme.onSurfaceVariant,
+        fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+        fontSize: 12,
+      ),
+    );
+  }
+}
+
+class _MiniChip extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final Color color;
+
+  const _MiniChip({required this.icon, required this.label, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 13, color: color),
+          const SizedBox(width: 4),
+          Text(
+            label,
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  color: color,
+                  fontWeight: FontWeight.w600,
+                ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StatusChip extends StatelessWidget {
+  final HealthReminderDisplayStatus display;
+  const _StatusChip({required this.display});
+
+  @override
+  Widget build(BuildContext context) {
+    Color color;
+    IconData icon;
+    switch (display) {
+      case HealthReminderDisplayStatus.upcoming:
+        color = Colors.blue.shade600;
+        icon = Icons.event_available;
+      case HealthReminderDisplayStatus.due:
+        color = Colors.orange.shade700;
+        icon = Icons.warning_amber_rounded;
+      case HealthReminderDisplayStatus.completed:
+        color = Colors.green.shade600;
+        icon = Icons.check_circle_outline;
+      case HealthReminderDisplayStatus.skipped:
+        color = Colors.grey.shade600;
+        icon = Icons.block;
+    }
+    return _MiniChip(icon: icon, label: display.label, color: color);
+  }
+}

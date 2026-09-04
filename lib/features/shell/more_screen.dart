@@ -15,6 +15,8 @@ class MoreScreen extends ConsumerWidget {
     final canManageUsers = user?.can(UserPermission.manageUsers) ?? false;
     final canManageFeeding = user?.can(UserPermission.manageFeeding) ?? false;
     final canViewReports = user?.can(UserPermission.viewReports) ?? false;
+    final canViewHealthGuide =
+        user?.can(UserPermission.viewHealthGuide) ?? false;
 
     final items = [
       if (canManageFeeding)
@@ -32,6 +34,14 @@ class MoreScreen extends ConsumerWidget {
         subtitle: 'Alerts & warnings',
         path: '/app/more/notifications',
       ),
+      if (canViewHealthGuide)
+        _MoreItem(
+          icon: Icons.health_and_safety_outlined,
+          color: Colors.cyan.shade700,
+          label: 'Health Guide',
+          subtitle: 'Pig health guide & reminders',
+          path: '/app/more/health',
+        ),
       if (canViewReports)
         _MoreItem(
           icon: Icons.history,

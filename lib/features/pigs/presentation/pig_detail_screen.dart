@@ -6,6 +6,7 @@ import '../../../models/pig.dart';
 import '../../../widgets/stage_chip.dart';
 import '../data/pigs_repository.dart';
 import '../../../features/cages/data/cages_repository.dart';
+import '../../../features/health/presentation/pig_health_section.dart';
 import '../../../shared/widgets/empty_state.dart';
 
 class PigDetailScreen extends ConsumerWidget {
@@ -233,6 +234,10 @@ class _PigDetailView extends ConsumerWidget {
                 )),
             const SizedBox(height: 14),
           ],
+
+          // ── Health guide relevance ──────────────────────────────
+          PigHealthSection(pig: pig),
+          const SizedBox(height: 14),
 
           // ── Notes ────────────────────────────────────────────────
           if (pig.notes.isNotEmpty) ...[

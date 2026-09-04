@@ -5,6 +5,7 @@ class UserPermission {
   static const manageFeeding = 'manage_feeding';
   static const acknowledgeAlerts = 'acknowledge_alerts';
   static const viewReports = 'view_reports';
+  static const viewHealthGuide = 'view_health_guide';
   static const viewAdminAnalytics = 'view_admin_analytics';
   static const manageUsers = 'manage_users';
 
@@ -15,6 +16,7 @@ class UserPermission {
     manageFeeding,
     acknowledgeAlerts,
     viewReports,
+    viewHealthGuide,
     viewAdminAnalytics,
     manageUsers,
   };
@@ -26,5 +28,6 @@ class UserPermission {
     manageFeeding,
     acknowledgeAlerts,
     viewReports,
+    viewHealthGuide,
   };
 }
