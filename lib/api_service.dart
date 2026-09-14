@@ -19,7 +19,7 @@ class TempData {
     required this.objectTemp,
     required this.weight,
     required this.uid,
-  });
+  });   
 
   factory TempData.fromJson(Map<String, dynamic> json) {
     final ambient = _toDouble(json['ambient'] ?? json['temp']);

@@ -122,19 +122,32 @@ class _AddEditPigScreenState extends ConsumerState<AddEditPigScreen> {
   void _save() {
     if (!(_formKey.currentState?.validate() ?? false)) return;
 
-    final pig = Pig(
-      rfid: _rfidCtrl.text.trim().toUpperCase(),
-      name: _nameCtrl.text.trim(),
-      breed: _breedCtrl.text.trim(),
-      ageDays: int.tryParse(_ageCtrl.text) ?? 0,
-      status: FeedingStatus.canEatNow,
-      weightKg: double.tryParse(_weightCtrl.text) ?? 0,
-      stage: _stage,
-      cageId: _selectedCageId,
-      notes: _notesCtrl.text.trim(),
-    );
-
     final notifier = ref.read(pigsNotifierProvider.notifier);
+    final existing = _isEditing
+        ? notifier.findByRfid(_rfidCtrl.text.trim().toUpperCase())
+        : null;
+    final pig = existing?.copyWith(
+          name: _nameCtrl.text.trim(),
+          breed: _breedCtrl.text.trim(),
+          ageDays: int.tryParse(_ageCtrl.text) ?? 0,
+          weightKg: double.tryParse(_weightCtrl.text) ?? 0,
+          stage: _stage,
+          cageId: _selectedCageId,
+          clearCageId: _selectedCageId == null,
+          notes: _notesCtrl.text.trim(),
+        ) ??
+        Pig(
+          rfid: _rfidCtrl.text.trim().toUpperCase(),
+          name: _nameCtrl.text.trim(),
+          breed: _breedCtrl.text.trim(),
+          ageDays: int.tryParse(_ageCtrl.text) ?? 0,
+          status: FeedingStatus.canEatNow,
+          weightKg: double.tryParse(_weightCtrl.text) ?? 0,
+          stage: _stage,
+          cageId: _selectedCageId,
+          notes: _notesCtrl.text.trim(),
+        );
+
     if (_isEditing) {
       notifier.updatePig(pig);
       unawaited(

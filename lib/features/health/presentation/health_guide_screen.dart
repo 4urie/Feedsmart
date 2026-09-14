@@ -96,7 +96,9 @@ class _DisclaimerBanner extends StatelessWidget {
       decoration: BoxDecoration(
         color: Colors.amber.shade700.withValues(alpha: 0.10),
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: Colors.amber.shade700.withValues(alpha: 0.30)),
+        border: Border.all(
+          color: Colors.amber.shade700.withValues(alpha: 0.30),
+        ),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -121,38 +123,378 @@ class _DisclaimerBanner extends StatelessWidget {
 
 // ── Guide tab ────────────────────────────────────────────────────────────────
 
-class _GuideTab extends ConsumerWidget {
+enum _GuideFilter { all, piglet, grower, breeder, conditional }
+
+class _GuideTab extends ConsumerStatefulWidget {
   const _GuideTab();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_GuideTab> createState() => _GuideTabState();
+}
+
+class _GuideTabState extends ConsumerState<_GuideTab> {
+  final _searchController = TextEditingController();
+  _GuideFilter _filter = _GuideFilter.all;
+
+  @override
+  void initState() {
+    super.initState();
+    _searchController.addListener(() => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final catalogAsync = ref.watch(healthGuideCatalogProvider);
     final entries = catalogAsync.value ?? seedHealthGuideCatalog;
+    final filteredEntries = _filteredEntries(entries);
+    final sections = _guideSections(filteredEntries);
+    final hasActiveSearch = _searchController.text.trim().isNotEmpty;
+    final hasActiveFilter = _filter != _GuideFilter.all;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       children: [
-        ...entries.map(
-          (entry) => Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: HealthGuideEntryCard(
-              entry: entry,
-              onAddReminder: () =>
-                  showHealthReminderEditor(context, ref, presetGuide: entry),
+        _GuideSearchAndFilters(
+          controller: _searchController,
+          selected: _filter,
+          onSelected: (filter) => setState(() => _filter = filter),
+          onClearSearch: hasActiveSearch ? _searchController.clear : null,
+        ),
+        const SizedBox(height: 14),
+        if (sections.isEmpty)
+          EmptyState(
+            icon: Icons.manage_search_outlined,
+            title: 'No guide items found',
+            subtitle: hasActiveFilter || hasActiveSearch
+                ? 'Try a different filter or medicine name.'
+                : 'No guide items are available.',
+          )
+        else
+          ...sections.map(
+            (section) => _GuideGroup(
+              title: section.title,
+              subtitle: section.subtitle,
+              icon: section.icon,
+              entries: section.entries,
+              itemBuilder: (entry) => HealthGuideEntryCard(
+                entry: entry,
+                onAddReminder: () =>
+                    showHealthReminderEditor(context, ref, presetGuide: entry),
+              ),
+            ),
+          ),
+        if (sections.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          Text(
+            kHealthGuideSource,
+            textAlign: TextAlign.center,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+              fontStyle: FontStyle.italic,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  List<HealthGuideEntry> _filteredEntries(List<HealthGuideEntry> entries) {
+    final query = _searchController.text.trim().toLowerCase();
+    return entries.where((entry) {
+      if (!_matchesFilter(entry)) return false;
+      if (query.isEmpty) return true;
+      final searchable = [
+        entry.title,
+        entry.dosage,
+        entry.instructions,
+        entry.notes,
+        entry.ageLabel,
+      ].join(' ').toLowerCase();
+      return searchable.contains(query);
+    }).toList();
+  }
+
+  bool _matchesFilter(HealthGuideEntry entry) {
+    final number = _entryNumber(entry);
+    switch (_filter) {
+      case _GuideFilter.all:
+        return true;
+      case _GuideFilter.piglet:
+        return number >= 12 && number <= 20;
+      case _GuideFilter.grower:
+        return number >= 1 && number <= 11;
+      case _GuideFilter.breeder:
+        return number >= 21;
+      case _GuideFilter.conditional:
+        return entry.isConditional;
+    }
+  }
+
+  List<_GuideSectionData> _guideSections(List<HealthGuideEntry> entries) {
+    final piglets = entries
+        .where(
+          (entry) => _entryNumber(entry) >= 12 && _entryNumber(entry) <= 20,
+        )
+        .toList();
+    final growers = entries
+        .where((entry) => _entryNumber(entry) >= 1 && _entryNumber(entry) <= 11)
+        .toList();
+    final breeders = entries
+        .where((entry) => _entryNumber(entry) >= 21)
+        .toList();
+
+    return [
+      if (piglets.isNotEmpty)
+        _GuideSectionData(
+          title: 'Para sa Biik',
+          subtitle: 'Birth to weaning care schedule',
+          icon: Icons.child_care_outlined,
+          entries: piglets,
+        ),
+      if (growers.isNotEmpty)
+        _GuideSectionData(
+          title: 'Para sa Palakihing Baboy',
+          subtitle: 'Grower health and medication guide',
+          icon: Icons.trending_up_outlined,
+          entries: growers,
+        ),
+      if (breeders.isNotEmpty)
+        _GuideSectionData(
+          title: 'Para sa Palahing Baboy',
+          subtitle: 'Dumalaga, boar, and inahin routines',
+          icon: Icons.event_repeat_outlined,
+          entries: breeders,
+        ),
+    ];
+  }
+
+  int _entryNumber(HealthGuideEntry entry) {
+    final value = int.tryParse(entry.id.replaceFirst('hg_', ''));
+    return value ?? 0;
+  }
+}
+
+class _GuideSectionData {
+  final String title;
+  final String subtitle;
+  final IconData icon;
+  final List<HealthGuideEntry> entries;
+
+  const _GuideSectionData({
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+    required this.entries,
+  });
+}
+
+class _GuideSearchAndFilters extends StatelessWidget {
+  final TextEditingController controller;
+  final _GuideFilter selected;
+  final ValueChanged<_GuideFilter> onSelected;
+  final VoidCallback? onClearSearch;
+
+  const _GuideSearchAndFilters({
+    required this.controller,
+    required this.selected,
+    required this.onSelected,
+    required this.onClearSearch,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+
+    return Column(
+      children: [
+        TextField(
+          controller: controller,
+          textInputAction: TextInputAction.search,
+          decoration: InputDecoration(
+            hintText: 'Search medicine or action',
+            prefixIcon: const Icon(Icons.search),
+            suffixIcon: onClearSearch == null
+                ? null
+                : IconButton(
+                    tooltip: 'Clear search',
+                    icon: const Icon(Icons.close),
+                    onPressed: onClearSearch,
+                  ),
+            filled: true,
+            fillColor: cs.surfaceContainerHighest,
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(8),
+              borderSide: BorderSide.none,
+            ),
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 12,
+              vertical: 12,
             ),
           ),
         ),
-        const SizedBox(height: 6),
-        Text(
-          kHealthGuideSource,
-          textAlign: TextAlign.center,
-          style: theme.textTheme.labelSmall?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
-            fontStyle: FontStyle.italic,
+        const SizedBox(height: 10),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              _GuideFilterChip(
+                label: 'All',
+                icon: Icons.menu_book_outlined,
+                selected: selected == _GuideFilter.all,
+                color: Colors.teal.shade600,
+                onSelected: () => onSelected(_GuideFilter.all),
+              ),
+              const SizedBox(width: 8),
+              _GuideFilterChip(
+                label: 'Biik',
+                icon: Icons.child_care_outlined,
+                selected: selected == _GuideFilter.piglet,
+                color: Colors.pink.shade500,
+                onSelected: () => onSelected(_GuideFilter.piglet),
+              ),
+              const SizedBox(width: 8),
+              _GuideFilterChip(
+                label: 'Grower',
+                icon: Icons.trending_up_outlined,
+                selected: selected == _GuideFilter.grower,
+                color: Colors.green.shade600,
+                onSelected: () => onSelected(_GuideFilter.grower),
+              ),
+              const SizedBox(width: 8),
+              _GuideFilterChip(
+                label: 'Breeder',
+                icon: Icons.event_repeat_outlined,
+                selected: selected == _GuideFilter.breeder,
+                color: Colors.indigo.shade600,
+                onSelected: () => onSelected(_GuideFilter.breeder),
+              ),
+              const SizedBox(width: 8),
+              _GuideFilterChip(
+                label: 'Conditional',
+                icon: Icons.flag_outlined,
+                selected: selected == _GuideFilter.conditional,
+                color: Colors.orange.shade700,
+                onSelected: () => onSelected(_GuideFilter.conditional),
+              ),
+            ],
           ),
         ),
       ],
+    );
+  }
+}
+
+class _GuideFilterChip extends StatelessWidget {
+  final String label;
+  final IconData icon;
+  final bool selected;
+  final Color color;
+  final VoidCallback onSelected;
+
+  const _GuideFilterChip({
+    required this.label,
+    required this.icon,
+    required this.selected,
+    required this.color,
+    required this.onSelected,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return FilterChip(
+      avatar: Icon(icon, size: 16, color: selected ? color : null),
+      label: Text(label),
+      selected: selected,
+      onSelected: (_) => onSelected(),
+      selectedColor: color.withValues(alpha: 0.18),
+      checkmarkColor: color,
+      labelStyle: TextStyle(
+        color: selected
+            ? color
+            : Theme.of(context).colorScheme.onSurfaceVariant,
+        fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+        fontSize: 12,
+      ),
+    );
+  }
+}
+
+class _GuideGroup extends StatelessWidget {
+  final String title;
+  final String subtitle;
+  final IconData icon;
+  final List<HealthGuideEntry> entries;
+  final Widget Function(HealthGuideEntry entry) itemBuilder;
+
+  const _GuideGroup({
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+    required this.entries,
+    required this.itemBuilder,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(2, 8, 2, 10),
+            child: Row(
+              children: [
+                Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    color: cs.primaryContainer,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Icon(icon, size: 18, color: cs.onPrimaryContainer),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      Text(
+                        '$subtitle - ${entries.length} items',
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          ...entries.map(
+            (entry) => Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: itemBuilder(entry),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -189,8 +531,7 @@ class _RemindersTabState extends ConsumerState<_RemindersTab> {
         case _ReminderFilter.skipped:
           return display == HealthReminderDisplayStatus.skipped;
       }
-    }).toList()
-      ..sort(_compareReminders);
+    }).toList()..sort(_compareReminders);
 
     return Column(
       children: [
@@ -209,7 +550,8 @@ class _RemindersTabState extends ConsumerState<_RemindersTab> {
                 ),
                 const SizedBox(width: 8),
                 _ReminderFilterChip(
-                  label: 'Upcoming (${_count(reminders, HealthReminderDisplayStatus.upcoming)})',
+                  label:
+                      'Upcoming (${_count(reminders, HealthReminderDisplayStatus.upcoming)})',
                   selected: _filter == _ReminderFilter.upcoming,
                   color: Colors.blue.shade600,
                   onSelected: () =>
@@ -217,14 +559,17 @@ class _RemindersTabState extends ConsumerState<_RemindersTab> {
                 ),
                 const SizedBox(width: 8),
                 _ReminderFilterChip(
-                  label: 'Due (${_count(reminders, HealthReminderDisplayStatus.due)})',
+                  label:
+                      'Due (${_count(reminders, HealthReminderDisplayStatus.due)})',
                   selected: _filter == _ReminderFilter.due,
                   color: Colors.orange.shade700,
-                  onSelected: () => setState(() => _filter = _ReminderFilter.due),
+                  onSelected: () =>
+                      setState(() => _filter = _ReminderFilter.due),
                 ),
                 const SizedBox(width: 8),
                 _ReminderFilterChip(
-                  label: 'Completed (${_count(reminders, HealthReminderDisplayStatus.completed)})',
+                  label:
+                      'Completed (${_count(reminders, HealthReminderDisplayStatus.completed)})',
                   selected: _filter == _ReminderFilter.completed,
                   color: Colors.green.shade600,
                   onSelected: () =>
@@ -232,7 +577,8 @@ class _RemindersTabState extends ConsumerState<_RemindersTab> {
                 ),
                 const SizedBox(width: 8),
                 _ReminderFilterChip(
-                  label: 'Skipped (${_count(reminders, HealthReminderDisplayStatus.skipped)})',
+                  label:
+                      'Skipped (${_count(reminders, HealthReminderDisplayStatus.skipped)})',
                   selected: _filter == _ReminderFilter.skipped,
                   color: Colors.grey.shade600,
                   onSelected: () =>
@@ -249,7 +595,7 @@ class _RemindersTabState extends ConsumerState<_RemindersTab> {
                   title: 'No health reminders',
                   subtitle: reminders.isEmpty
                       ? 'Add reminders from the Guide tab. FeedSmart only '
-                          'reminds — it never administers treatment.'
+                            'reminds — it never administers treatment.'
                       : 'No reminders match this filter.',
                 )
               : ListView.builder(
@@ -263,7 +609,10 @@ class _RemindersTabState extends ConsumerState<_RemindersTab> {
     );
   }
 
-  int _count(List<HealthReminder> reminders, HealthReminderDisplayStatus display) {
+  int _count(
+    List<HealthReminder> reminders,
+    HealthReminderDisplayStatus display,
+  ) {
     return reminders.where((r) => r.displayStatus == display).length;
   }
 
@@ -329,8 +678,9 @@ class _ReminderTile extends ConsumerWidget {
           break;
         }
       }
-      targetLabel =
-          pig != null ? '${pig.name} (${pig.rfid})' : 'Pig ${reminder.pigRfid}';
+      targetLabel = pig != null
+          ? '${pig.name} (${pig.rfid})'
+          : 'Pig ${reminder.pigRfid}';
       targetIcon = Icons.pets;
     } else {
       var cageName = reminder.cageId;
@@ -359,8 +709,9 @@ class _ReminderTile extends ConsumerWidget {
                 children: [
                   Text(
                     guide?.title ?? 'Guide item removed',
-                    style: theme.textTheme.titleSmall
-                        ?.copyWith(fontWeight: FontWeight.w700),
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                   const SizedBox(height: 6),
                   Wrap(
@@ -374,8 +725,9 @@ class _ReminderTile extends ConsumerWidget {
                       ),
                       _MiniChip(
                         icon: Icons.event_outlined,
-                        label: DateFormat('MMM d, yyyy')
-                            .format(reminder.reminderDate),
+                        label: DateFormat(
+                          'MMM d, yyyy',
+                        ).format(reminder.reminderDate),
                         color: Colors.blue.shade700,
                       ),
                       _StatusChip(display: display),
@@ -469,9 +821,9 @@ class _ReminderTile extends ConsumerWidget {
           .read(healthRemindersNotifierProvider.notifier)
           .deleteReminder(reminder.id);
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Reminder dismissed')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Reminder dismissed')));
       }
     }
   }
@@ -501,7 +853,9 @@ class _ReminderFilterChip extends StatelessWidget {
       selectedColor: color.withValues(alpha: 0.20),
       checkmarkColor: color,
       labelStyle: TextStyle(
-        color: selected ? color : Theme.of(context).colorScheme.onSurfaceVariant,
+        color: selected
+            ? color
+            : Theme.of(context).colorScheme.onSurfaceVariant,
         fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
         fontSize: 12,
       ),
@@ -514,7 +868,11 @@ class _MiniChip extends StatelessWidget {
   final String label;
   final Color color;
 
-  const _MiniChip({required this.icon, required this.label, required this.color});
+  const _MiniChip({
+    required this.icon,
+    required this.label,
+    required this.color,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -532,9 +890,9 @@ class _MiniChip extends StatelessWidget {
           Text(
             label,
             style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  color: color,
-                  fontWeight: FontWeight.w600,
-                ),
+              color: color,
+              fontWeight: FontWeight.w600,
+            ),
           ),
         ],
       ),

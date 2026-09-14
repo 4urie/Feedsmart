@@ -61,7 +61,7 @@ class Pig {
   /// ID of the cage this pig is assigned to, or null if unassigned.
   final String? cageId;
 
-  /// Weekly weight log (oldest first), used for the trend chart.
+  /// Weight measurements over time, stored oldest first when persisted.
   final List<WeightEntry> weightHistory;
 
   /// Vaccination records for this pig.
@@ -124,6 +124,21 @@ class Pig {
         hoursUntilNextFeeding:
             hoursUntilNextFeeding ?? this.hoursUntilNextFeeding,
       );
+
+  WeightEntry? get latestWeightEntry {
+    if (weightHistory.isEmpty) return null;
+    final sorted = [...weightHistory]
+      ..sort((a, b) => b.date.compareTo(a.date));
+    return sorted.first;
+  }
+
+  double get latestWeightKg => latestWeightEntry?.weightKg ?? weightKg;
+
+  List<WeightEntry> get weightHistoryNewestFirst => [...weightHistory]
+    ..sort((a, b) => b.date.compareTo(a.date));
+
+  List<WeightEntry> get weightHistoryOldestFirst => [...weightHistory]
+    ..sort((a, b) => a.date.compareTo(b.date));
 
   String get statusLabel {
     switch (status) {

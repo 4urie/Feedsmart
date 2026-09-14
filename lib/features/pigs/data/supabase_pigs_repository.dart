@@ -73,6 +73,7 @@ class SupabasePigsRepository {
           .map((entry) => {
                 'date': entry.date.toIso8601String(),
                 'weightKg': entry.weightKg,
+                'notes': entry.notes,
               })
           .toList(),
       'vaccinations': pig.vaccinations
@@ -107,8 +108,15 @@ class SupabasePigsRepository {
 
     return value.whereType<Map>().map((entry) {
       final date = _dateTimeOrNull(entry['date']) ?? DateTime.now();
-      final weightKg = (entry['weightKg'] as num?)?.toDouble() ?? 0;
-      return WeightEntry(date: date, weightKg: weightKg);
+      final weightKg =
+          (entry['weightKg'] as num?)?.toDouble() ??
+          (entry['weight_kg'] as num?)?.toDouble() ??
+          0;
+      return WeightEntry(
+        date: date,
+        weightKg: weightKg,
+        notes: entry['notes'] as String? ?? '',
+      );
     }).toList();
   }
 

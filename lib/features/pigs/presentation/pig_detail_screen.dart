@@ -2,7 +2,9 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
 import '../../../models/pig.dart';
+import '../../../models/weight_entry.dart';
 import '../../../widgets/stage_chip.dart';
 import '../data/pigs_repository.dart';
 import '../../../features/cages/data/cages_repository.dart';
@@ -156,8 +158,8 @@ class _PigDetailView extends ConsumerWidget {
               const SizedBox(width: 10),
               _InfoTile(
                   icon: Icons.monitor_weight_outlined,
-                  label: 'Weight',
-                  value: '${pig.weightKg.toStringAsFixed(1)} kg'),
+                  label: 'Latest Weight',
+                  value: '${pig.latestWeightKg.toStringAsFixed(1)} kg'),
             ],
           ),
           const SizedBox(height: 10),
@@ -204,11 +206,12 @@ class _PigDetailView extends ConsumerWidget {
           ),
           const SizedBox(height: 14),
 
-          // ── Weight history chart ──────────────────────────────────
-          if (pig.weightHistory.isNotEmpty) ...[
-            _WeightChart(pig: pig, theme: theme),
-            const SizedBox(height: 14),
-          ],
+          // ── Weight tracking ───────────────────────────────────────
+          _WeightHistorySection(
+            pig: pig,
+            onAdd: () => _showAddWeightDialog(context, ref),
+          ),
+          const SizedBox(height: 14),
 
           // ── Vaccination records ───────────────────────────────────
           if (pig.vaccinations.isNotEmpty) ...[
@@ -263,6 +266,24 @@ class _PigDetailView extends ConsumerWidget {
   String _fmtDate(DateTime dt) =>
       '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year}';
 
+  Future<void> _showAddWeightDialog(BuildContext context, WidgetRef ref) async {
+    final entry = await showDialog<WeightEntry>(
+      context: context,
+      builder: (_) => _AddWeightRecordDialog(pig: pig),
+    );
+    if (entry == null || !context.mounted) return;
+
+    ref.read(pigsNotifierProvider.notifier).addWeightRecord(pig.rfid, entry);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          '${pig.name} weight recorded: ${entry.weightKg.toStringAsFixed(1)} kg.',
+        ),
+        backgroundColor: Colors.green.shade700,
+      ),
+    );
+  }
+
   Future<void> _confirmDelete(BuildContext context, WidgetRef ref) async {
     final ok = await showDialog<bool>(
       context: context,
@@ -288,6 +309,290 @@ class _PigDetailView extends ConsumerWidget {
       ref.read(cagesNotifierProvider.notifier).unassignPig(pig.rfid);
       context.pop();
     }
+  }
+}
+
+class _WeightHistorySection extends StatelessWidget {
+  final Pig pig;
+  final VoidCallback onAdd;
+  const _WeightHistorySection({required this.pig, required this.onAdd});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final records = pig.weightHistoryNewestFirst;
+    final latest = pig.latestWeightEntry;
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Weight Tracking',
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        latest == null
+                            ? 'Latest weight uses the profile value until a record is added.'
+                            : 'Latest record: ${DateFormat('MMM d, yyyy').format(latest.date)}',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                FilledButton.icon(
+                  onPressed: onAdd,
+                  icon: const Icon(Icons.add),
+                  label: const Text('Add'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            _LatestWeightBanner(pig: pig),
+            if (records.isNotEmpty) ...[
+              if (records.length >= 2) ...[
+                const SizedBox(height: 14),
+                _WeightChart(pig: pig, theme: theme),
+                const SizedBox(height: 14),
+              ] else
+                const SizedBox(height: 14),
+              ...records.map(
+                (entry) => _WeightRecordTile(entry: entry),
+              ),
+            ] else ...[
+              const SizedBox(height: 12),
+              EmptyState(
+                icon: Icons.monitor_weight_outlined,
+                title: 'No weight records yet',
+                subtitle: 'Add the first record to start tracking growth.',
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _LatestWeightBanner extends StatelessWidget {
+  final Pig pig;
+  const _LatestWeightBanner({required this.pig});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final latest = pig.latestWeightEntry;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: cs.primaryContainer.withValues(alpha: 0.55),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.monitor_weight_outlined, color: cs.primary),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${pig.latestWeightKg.toStringAsFixed(1)} kg',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    color: cs.onPrimaryContainer,
+                  ),
+                ),
+                Text(
+                  latest == null
+                      ? 'Current profile weight'
+                      : 'Most recent measurement',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: cs.onPrimaryContainer.withValues(alpha: 0.75),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _WeightRecordTile extends StatelessWidget {
+  final WeightEntry entry;
+  const _WeightRecordTile({required this.entry});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: ListTile(
+        leading: const Icon(Icons.monitor_weight_outlined, size: 20),
+        title: Text(
+          '${entry.weightKg.toStringAsFixed(1)} kg',
+          style: theme.textTheme.bodyMedium?.copyWith(
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        subtitle: Text(
+          [
+            DateFormat('MMM d, yyyy').format(entry.date),
+            if (entry.notes.trim().isNotEmpty) entry.notes.trim(),
+          ].join('  •  '),
+          style: theme.textTheme.labelSmall,
+        ),
+        dense: true,
+      ),
+    );
+  }
+}
+
+class _AddWeightRecordDialog extends StatefulWidget {
+  final Pig pig;
+  const _AddWeightRecordDialog({required this.pig});
+
+  @override
+  State<_AddWeightRecordDialog> createState() => _AddWeightRecordDialogState();
+}
+
+class _AddWeightRecordDialogState extends State<_AddWeightRecordDialog> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _weightCtrl;
+  late final TextEditingController _notesCtrl;
+  late DateTime _selectedDate;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedDate = DateTime.now();
+    _weightCtrl = TextEditingController();
+    _notesCtrl = TextEditingController();
+  }
+
+  @override
+  void dispose() {
+    _weightCtrl.dispose();
+    _notesCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return AlertDialog(
+      title: const Text('Add Weight Record'),
+      content: Form(
+        key: _formKey,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextFormField(
+                controller: _weightCtrl,
+                autofocus: true,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: const InputDecoration(
+                  labelText: 'Weight (kg)',
+                  prefixIcon: Icon(Icons.monitor_weight_outlined),
+                ),
+                validator: (value) {
+                  final parsed = double.tryParse(value?.trim() ?? '');
+                  if (parsed == null) return 'Enter a valid weight';
+                  if (parsed <= 0) return 'Weight must be greater than 0';
+                  return null;
+                },
+              ),
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: _pickDate,
+                icon: const Icon(Icons.calendar_today_outlined),
+                label: Text(DateFormat('MMM d, yyyy').format(_selectedDate)),
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _notesCtrl,
+                maxLines: 3,
+                decoration: const InputDecoration(
+                  labelText: 'Notes',
+                  prefixIcon: Icon(Icons.notes_outlined),
+                  alignLabelWithHint: true,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                widget.pig.name,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _save,
+          child: const Text('Save'),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _pickDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _selectedDate,
+      firstDate: DateTime(2020),
+      lastDate: DateTime.now(),
+    );
+    if (picked != null) {
+      setState(() => _selectedDate = picked);
+    }
+  }
+
+  void _save() {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+    Navigator.pop(
+      context,
+      WeightEntry(
+        date: _selectedDate,
+        weightKg: double.parse(_weightCtrl.text.trim()),
+        notes: _notesCtrl.text.trim(),
+      ),
+    );
   }
 }
 
@@ -337,7 +642,8 @@ class _WeightChart extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final spots = pig.weightHistory
+    final history = pig.weightHistoryOldestFirst;
+    final spots = history
         .asMap()
         .entries
         .map((e) => FlSpot(e.key.toDouble(), e.value.weightKg))
@@ -345,92 +651,86 @@ class _WeightChart extends StatelessWidget {
 
     final color = Colors.deepPurple.shade400;
 
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Weight Trend (7 days)',
-                style: theme.textTheme.titleSmall
-                    ?.copyWith(fontWeight: FontWeight.w700)),
-            const SizedBox(height: 14),
-            SizedBox(
-              height: 140,
-              child: LineChart(
-                LineChartData(
-                  gridData: FlGridData(
-                    show: true,
-                    drawVerticalLine: false,
-                    getDrawingHorizontalLine: (_) => FlLine(
-                      color: theme.dividerColor.withValues(alpha: 0.3),
-                      strokeWidth: 1,
-                    ),
-                  ),
-                  borderData: FlBorderData(show: false),
-                  titlesData: FlTitlesData(
-                    leftTitles: AxisTitles(
-                      sideTitles: SideTitles(
-                        showTitles: true,
-                        reservedSize: 40,
-                        getTitlesWidget: (v, _) => Text(
-                          '${v.toStringAsFixed(0)} kg',
-                          style: theme.textTheme.labelSmall?.copyWith(
-                              fontSize: 8,
-                              color: theme.colorScheme.onSurfaceVariant),
-                        ),
-                      ),
-                    ),
-                    bottomTitles: AxisTitles(
-                      sideTitles: SideTitles(
-                        showTitles: true,
-                        getTitlesWidget: (v, _) {
-                          final idx = v.toInt();
-                          if (idx < 0 || idx >= pig.weightHistory.length) {
-                            return const SizedBox.shrink();
-                          }
-                          final d = pig.weightHistory[idx].date;
-                          return Text('${d.month}/${d.day}',
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                  fontSize: 8,
-                                  color:
-                                      theme.colorScheme.onSurfaceVariant));
-                        },
-                      ),
-                    ),
-                    topTitles: const AxisTitles(
-                        sideTitles: SideTitles(showTitles: false)),
-                    rightTitles: const AxisTitles(
-                        sideTitles: SideTitles(showTitles: false)),
-                  ),
-                  lineBarsData: [
-                    LineChartBarData(
-                      spots: spots,
-                      isCurved: true,
-                      color: color,
-                      barWidth: 3,
-                      dotData: FlDotData(
-                        show: true,
-                        getDotPainter: (spot, xp, bar, idx) =>
-                            FlDotCirclePainter(
-                          radius: 4,
-                          color: color,
-                          strokeWidth: 2,
-                          strokeColor: theme.colorScheme.surface,
-                        ),
-                      ),
-                      belowBarData: BarAreaData(
-                        show: true,
-                        color: color.withValues(alpha: 0.08),
-                      ),
-                    ),
-                  ],
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Weight Trend',
+            style: theme.textTheme.titleSmall
+                ?.copyWith(fontWeight: FontWeight.w700)),
+        const SizedBox(height: 14),
+        SizedBox(
+          height: 140,
+          child: LineChart(
+            LineChartData(
+              gridData: FlGridData(
+                show: true,
+                drawVerticalLine: false,
+                getDrawingHorizontalLine: (_) => FlLine(
+                  color: theme.dividerColor.withValues(alpha: 0.3),
+                  strokeWidth: 1,
                 ),
               ),
+              borderData: FlBorderData(show: false),
+              titlesData: FlTitlesData(
+                leftTitles: AxisTitles(
+                  sideTitles: SideTitles(
+                    showTitles: true,
+                    reservedSize: 40,
+                    getTitlesWidget: (v, _) => Text(
+                      '${v.toStringAsFixed(0)} kg',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                          fontSize: 8,
+                          color: theme.colorScheme.onSurfaceVariant),
+                    ),
+                  ),
+                ),
+                bottomTitles: AxisTitles(
+                  sideTitles: SideTitles(
+                    showTitles: true,
+                    getTitlesWidget: (v, _) {
+                      final idx = v.toInt();
+                      if (idx < 0 || idx >= history.length) {
+                        return const SizedBox.shrink();
+                      }
+                      final d = history[idx].date;
+                      return Text('${d.month}/${d.day}',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                              fontSize: 8,
+                              color: theme.colorScheme.onSurfaceVariant));
+                    },
+                  ),
+                ),
+                topTitles: const AxisTitles(
+                    sideTitles: SideTitles(showTitles: false)),
+                rightTitles: const AxisTitles(
+                    sideTitles: SideTitles(showTitles: false)),
+              ),
+              lineBarsData: [
+                LineChartBarData(
+                  spots: spots,
+                  isCurved: true,
+                  color: color,
+                  barWidth: 3,
+                  dotData: FlDotData(
+                    show: true,
+                    getDotPainter: (spot, xp, bar, idx) =>
+                        FlDotCirclePainter(
+                      radius: 4,
+                      color: color,
+                      strokeWidth: 2,
+                      strokeColor: theme.colorScheme.surface,
+                    ),
+                  ),
+                  belowBarData: BarAreaData(
+                    show: true,
+                    color: color.withValues(alpha: 0.08),
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
-      ),
+      ],
     );
   }
 }

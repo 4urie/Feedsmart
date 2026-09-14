@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/supabase_config.dart';
 import '../../../models/pig.dart';
+import '../../../models/weight_entry.dart';
 import '../../../services/mock_iot_service.dart';
 import 'supabase_pigs_repository.dart';
 
@@ -46,6 +47,33 @@ class PigsNotifier extends StateNotifier<List<Pig>> {
     unawaited(_persistPig(updated));
   }
 
+  void addWeightRecord(String rfid, WeightEntry entry) {
+    final pig = findByRfid(rfid);
+    if (pig == null) return;
+
+    final history = [...pig.weightHistory, entry]
+      ..sort((a, b) => a.date.compareTo(b.date));
+    final updated = pig.copyWith(
+      weightKg: history.last.weightKg,
+      weightHistory: history,
+    );
+    updatePig(updated);
+  }
+
+  void importWeightSession(Map<String, WeightEntry> sessionEntries) {
+    if (sessionEntries.isEmpty) return;
+
+    final updatedPigs = <Pig>[];
+    state = [
+      for (final pig in state)
+        _applySessionEntry(pig, sessionEntries, updatedPigs),
+    ];
+
+    for (final pig in updatedPigs) {
+      unawaited(_persistPig(pig));
+    }
+  }
+
   void deletePig(String rfid) {
     state = state.where((p) => p.rfid != rfid).toList();
     unawaited(_deleteRemotePig(rfid));
@@ -81,6 +109,28 @@ class PigsNotifier extends StateNotifier<List<Pig>> {
     } catch (_) {
       return null;
     }
+  }
+
+  Pig _withWeightRecord(Pig pig, WeightEntry entry) {
+    final history = [...pig.weightHistory, entry]
+      ..sort((a, b) => a.date.compareTo(b.date));
+    return pig.copyWith(
+      weightKg: history.last.weightKg,
+      weightHistory: history,
+    );
+  }
+
+  Pig _applySessionEntry(
+    Pig pig,
+    Map<String, WeightEntry> sessionEntries,
+    List<Pig> updatedPigs,
+  ) {
+    final entry = sessionEntries[pig.rfid];
+    if (entry == null) return pig;
+
+    final updated = _withWeightRecord(pig, entry);
+    updatedPigs.add(updated);
+    return updated;
   }
 
   Future<void> _persistPig(Pig pig) async {
