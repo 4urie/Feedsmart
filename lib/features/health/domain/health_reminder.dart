@@ -143,9 +143,10 @@ DateTime suggestedReminderDate({
 }) {
   final now = DateTime.now();
   final today = DateTime(now.year, now.month, now.day);
-  if (guide.isConditional || guide.ageMin == null) return today;
+  final ageMin = guide.ageMin;
+  if (guide.isConditional || ageMin == null) return today;
 
-  final offset = guide.ageMin! - ageDays;
+  final offset = ageMin - ageDays;
   if (offset <= 0) return today;
   return today.add(Duration(days: offset));
 }

@@ -134,8 +134,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                   ),
                   GoRoute(
                     path: ':rfid',
-                    builder: (_, state) =>
-                        PigDetailScreen(rfid: state.pathParameters['rfid']!),
+                    builder: (_, state) => PigDetailScreen(
+                      rfid: Uri.decodeComponent(
+                        state.pathParameters['rfid'] ?? '',
+                      ),
+                    ),
                     routes: [
                       GoRoute(
                         path: 'edit',

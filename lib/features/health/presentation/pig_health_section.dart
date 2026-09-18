@@ -29,9 +29,13 @@ class PigHealthSection extends ConsumerWidget {
 
     HealthGuideEntry? nextEntry;
     for (final entry in catalog) {
-      if (entry.isConditional || entry.ageMin == null) continue;
-      if (entry.ageMin! <= pig.ageDays) continue;
-      if (nextEntry == null || entry.ageMin! < nextEntry.ageMin!) {
+      final entryAgeMin = entry.ageMin;
+      if (entry.isConditional || entryAgeMin == null) continue;
+      if (entryAgeMin <= pig.ageDays) continue;
+      final nextAgeMin = nextEntry?.ageMin;
+      if (nextEntry == null ||
+          nextAgeMin == null ||
+          entryAgeMin < nextAgeMin) {
         nextEntry = entry;
       }
     }

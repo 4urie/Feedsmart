@@ -161,7 +161,10 @@ class _CageDetailView extends ConsumerWidget {
             ...assignedPigs.map(
               (p) => _PigListTile(
                 pig: p,
-                onView: () => context.push('/app/pigs/${p.rfid}'),
+                onView: () {
+                  final encodedRfid = Uri.encodeComponent(p.rfid);
+                  context.push('/app/pigs/$encodedRfid');
+                },
                 onRemove: () => _unassign(context, ref, p),
               ),
             ),

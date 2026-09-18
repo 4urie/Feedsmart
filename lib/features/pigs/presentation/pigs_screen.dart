@@ -145,10 +145,14 @@ class _PigsScreenState extends ConsumerState<PigsScreen> {
                 : ListView.builder(
                     padding: const EdgeInsets.only(bottom: 100),
                     itemCount: pigs.length,
-                    itemBuilder: (context, i) => PigCard(
-                      pig: pigs[i],
-                      onTap: () => context.push('/app/pigs/${pigs[i].rfid}'),
-                    ),
+                    itemBuilder: (context, i) {
+                      final pig = pigs[i];
+                      final encodedRfid = Uri.encodeComponent(pig.rfid);
+                      return PigCard(
+                        pig: pig,
+                        onTap: () => context.push('/app/pigs/$encodedRfid'),
+                      );
+                    },
                   ),
           ),
         ],
