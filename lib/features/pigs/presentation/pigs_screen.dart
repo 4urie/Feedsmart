@@ -38,8 +38,13 @@ class _PigsScreenState extends ConsumerState<PigsScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Pigs (RFID)'),
+        title: const Text('Pigs'),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.qr_code_scanner),
+            tooltip: 'Scan pig QR ID',
+            onPressed: () => context.push('/app/pigs/scan'),
+          ),
           IconButton(
             icon: const Icon(Icons.search),
             tooltip: 'Search pigs',
@@ -131,7 +136,7 @@ class _PigsScreenState extends ConsumerState<PigsScreen> {
                     title: 'No pigs found',
                     subtitle: _filter != null || _search.isNotEmpty
                         ? 'Try clearing the filter or search.'
-                        : 'Tap "Add Pig" to register a new pig via RFID.',
+                        : 'Tap "Add Pig" to register a new pig with a QR ID.',
                     action: (_filter != null || _search.isNotEmpty)
                         ? TextButton(
                             onPressed: () => setState(() {
@@ -230,7 +235,7 @@ class _PigSearchDelegate extends SearchDelegate<String?> {
       itemBuilder: (_, i) => ListTile(
         leading: const Icon(Icons.pets),
         title: Text(filtered[i].name),
-        subtitle: Text(filtered[i].rfid),
+        subtitle: Text('QR ID: ${filtered[i].rfid}'),
         onTap: () => close(context, filtered[i].rfid),
       ),
     );

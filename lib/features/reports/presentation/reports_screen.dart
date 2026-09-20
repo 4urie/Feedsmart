@@ -238,9 +238,9 @@ class _HandoverLogTabState extends ConsumerState<_HandoverLogTab> {
                       child: TextField(
                         controller: _pigController,
                         decoration: const InputDecoration(
-                          labelText: 'Pig RFID',
-                          hintText: 'A102',
-                          prefixIcon: Icon(Icons.nfc),
+                          labelText: 'Pig QR ID',
+                          hintText: 'PIG-XXXXXXXX',
+                          prefixIcon: Icon(Icons.qr_code_2),
                         ),
                       ),
                     ),
@@ -555,9 +555,9 @@ class _PigActivityLog extends StatelessWidget {
                 Row(
                   children: [
                     _ActivityChip(
-                      icon: Icons.nfc,
+                      icon: Icons.qr_code_2,
                       color: Colors.purple.shade600,
-                      label: 'RFID ID',
+                      label: 'QR ID',
                     ),
                     const SizedBox(width: 8),
                     _ActivityChip(

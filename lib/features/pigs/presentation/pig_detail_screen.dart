@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import '../../../models/pig.dart';
 import '../../../models/weight_entry.dart';
 import '../../../widgets/stage_chip.dart';
 import '../data/pigs_repository.dart';
+import '../domain/pig_qr_id.dart';
 import '../../../features/cages/data/cages_repository.dart';
 import '../../../features/health/presentation/pig_health_section.dart';
 import '../../../shared/widgets/empty_state.dart';
@@ -30,7 +33,7 @@ class PigDetailScreen extends ConsumerWidget {
         body: EmptyState(
           icon: Icons.pets,
           title: 'Pig not found',
-          subtitle: 'RFID: $rfid',
+          subtitle: 'QR ID: $rfid',
         ),
       );
     }
@@ -92,10 +95,14 @@ class _PigDetailView extends ConsumerWidget {
                 children: [
                   CircleAvatar(
                     radius: 32,
-                    backgroundColor:
-                        cs.onPrimaryContainer.withValues(alpha: 0.15),
-                    child: Icon(Icons.pets,
-                        color: cs.onPrimaryContainer, size: 30),
+                    backgroundColor: cs.onPrimaryContainer.withValues(
+                      alpha: 0.15,
+                    ),
+                    child: Icon(
+                      Icons.pets,
+                      color: cs.onPrimaryContainer,
+                      size: 30,
+                    ),
                   ),
                   const SizedBox(width: 14),
                   Expanded(
@@ -122,14 +129,18 @@ class _PigDetailView extends ConsumerWidget {
                         Text(
                           pig.rfid,
                           style: theme.textTheme.bodySmall?.copyWith(
-                            color: cs.onPrimaryContainer.withValues(alpha: 0.75),
+                            color: cs.onPrimaryContainer.withValues(
+                              alpha: 0.75,
+                            ),
                             fontFamily: 'monospace',
                           ),
                         ),
                         const SizedBox(height: 4),
                         Container(
                           padding: const EdgeInsets.symmetric(
-                              horizontal: 10, vertical: 4),
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
                           decoration: BoxDecoration(
                             color: _statusColor().withValues(alpha: 0.2),
                             borderRadius: BorderRadius.circular(20),
@@ -155,38 +166,40 @@ class _PigDetailView extends ConsumerWidget {
           Row(
             children: [
               _InfoTile(
-                  icon: Icons.category_outlined,
-                  label: 'Breed',
-                  value: pig.breed.isEmpty ? '—' : pig.breed),
+                icon: Icons.category_outlined,
+                label: 'Breed',
+                value: pig.breed.isEmpty ? '—' : pig.breed,
+              ),
               const SizedBox(width: 10),
               _InfoTile(
-                  icon: Icons.calendar_today_outlined,
-                  label: 'Age',
-                  value: '${pig.ageDays} days'),
+                icon: Icons.calendar_today_outlined,
+                label: 'Age',
+                value: '${pig.ageDays} days',
+              ),
               const SizedBox(width: 10),
               _InfoTile(
-                  icon: Icons.monitor_weight_outlined,
-                  label: 'Latest Weight',
-                  value: '${pig.latestWeightKg.toStringAsFixed(1)} kg'),
+                icon: Icons.monitor_weight_outlined,
+                label: 'Latest Weight',
+                value: '${pig.latestWeightKg.toStringAsFixed(1)} kg',
+              ),
             ],
           ),
           const SizedBox(height: 10),
           Row(
             children: [
               _InfoTile(
-                  icon: Icons.grid_view_rounded,
-                  label: 'Cage',
-                  value: cageName),
+                icon: Icons.grid_view_rounded,
+                label: 'Cage',
+                value: cageName,
+              ),
+              const SizedBox(width: 10),
+              _InfoTile(icon: Icons.qr_code_2, label: 'QR ID', value: pig.rfid),
               const SizedBox(width: 10),
               _InfoTile(
-                  icon: Icons.nfc,
-                  label: 'RFID',
-                  value: pig.rfid),
-              const SizedBox(width: 10),
-              _InfoTile(
-                  icon: Icons.category_outlined,
-                  label: 'Stage',
-                  value: pig.stage.label),
+                icon: Icons.category_outlined,
+                label: 'Stage',
+                value: pig.stage.label,
+              ),
             ],
           ),
           const SizedBox(height: 14),
@@ -198,12 +211,15 @@ class _PigDetailView extends ConsumerWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('RFID Usage',
-                      style: theme.textTheme.titleSmall
-                          ?.copyWith(fontWeight: FontWeight.w700)),
+                  Text(
+                    'QR ID',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
                   const SizedBox(height: 8),
                   Text(
-                    'This RFID tag identifies the pig and links it to a cage. Feed and water consumption are measured only at cage level.',
+                    'This QR ID identifies the pig and links it to a cage. Feed and water consumption are measured only at cage level.',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
@@ -215,6 +231,9 @@ class _PigDetailView extends ConsumerWidget {
           const SizedBox(height: 14),
 
           // ── Weight tracking ───────────────────────────────────────
+          _PigQrCard(pig: pig),
+          const SizedBox(height: 14),
+
           _WeightHistorySection(
             pig: pig,
             onAdd: () => _showAddWeightDialog(context, ref),
@@ -223,26 +242,34 @@ class _PigDetailView extends ConsumerWidget {
 
           // ── Vaccination records ───────────────────────────────────
           if (pig.vaccinations.isNotEmpty) ...[
-            Text('Vaccinations',
-                style: theme.textTheme.titleSmall
-                    ?.copyWith(fontWeight: FontWeight.w700)),
+            Text(
+              'Vaccinations',
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
             const SizedBox(height: 8),
-            ...pig.vaccinations.map((v) => Card(
-                  elevation: 0,
-                  color: cs.surfaceContainerHighest,
-                  margin: const EdgeInsets.only(bottom: 6),
-                  child: ListTile(
-                    leading: const Icon(Icons.vaccines_outlined, size: 20),
-                    title: Text(v.vaccine,
-                        style: theme.textTheme.bodyMedium
-                            ?.copyWith(fontWeight: FontWeight.w600)),
-                    subtitle: Text(
-                      'Given: ${_fmtDate(v.dateGiven)}${v.nextDueDate != null ? '  •  Due: ${_fmtDate(v.nextDueDate!)}' : ''}',
-                      style: theme.textTheme.labelSmall,
+            ...pig.vaccinations.map(
+              (v) => Card(
+                elevation: 0,
+                color: cs.surfaceContainerHighest,
+                margin: const EdgeInsets.only(bottom: 6),
+                child: ListTile(
+                  leading: const Icon(Icons.vaccines_outlined, size: 20),
+                  title: Text(
+                    v.vaccine,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
                     ),
-                    dense: true,
                   ),
-                )),
+                  subtitle: Text(
+                    'Given: ${_fmtDate(v.dateGiven)}${v.nextDueDate != null ? '  •  Due: ${_fmtDate(v.nextDueDate!)}' : ''}',
+                    style: theme.textTheme.labelSmall,
+                  ),
+                  dense: true,
+                ),
+              ),
+            ),
             const SizedBox(height: 14),
           ],
 
@@ -252,9 +279,12 @@ class _PigDetailView extends ConsumerWidget {
 
           // ── Notes ────────────────────────────────────────────────
           if (pig.notes.isNotEmpty) ...[
-            Text('Health Notes',
-                style: theme.textTheme.titleSmall
-                    ?.copyWith(fontWeight: FontWeight.w700)),
+            Text(
+              'Health Notes',
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
             const SizedBox(height: 8),
             Card(
               elevation: 0,
@@ -311,14 +341,15 @@ class _PigDetailView extends ConsumerWidget {
       builder: (_) => AlertDialog(
         title: const Text('Delete Pig'),
         content: Text(
-            'Remove ${pig.name} (${pig.rfid}) from the system? This cannot be undone.'),
+          'Remove ${pig.name} (${pig.rfid}) from the system? This cannot be undone.',
+        ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel')),
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
           FilledButton(
-            style: FilledButton.styleFrom(
-                backgroundColor: Colors.red.shade600),
+            style: FilledButton.styleFrom(backgroundColor: Colors.red.shade600),
             onPressed: () => Navigator.pop(context, true),
             child: const Text('Delete'),
           ),
@@ -330,6 +361,84 @@ class _PigDetailView extends ConsumerWidget {
       ref.read(cagesNotifierProvider.notifier).unassignPig(pig.rfid);
       context.pop();
     }
+  }
+}
+
+class _PigQrCard extends StatelessWidget {
+  final Pig pig;
+  const _PigQrCard({required this.pig});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final qrId = pig.rfid;
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.qr_code_2, color: theme.colorScheme.primary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Pig QR Code',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Copy QR ID',
+                  icon: const Icon(Icons.copy_outlined),
+                  onPressed: () => _copyQrId(context, qrId),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Center(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: QrImageView(
+                    data: pigQrPayload(qrId),
+                    version: QrVersions.auto,
+                    size: 190,
+                    backgroundColor: Colors.white,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Center(
+              child: SelectableText(
+                qrId,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  fontFamily: 'monospace',
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _copyQrId(BuildContext context, String qrId) async {
+    await Clipboard.setData(ClipboardData(text: qrId));
+    if (!context.mounted) return;
+
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(const SnackBar(content: Text('Pig QR ID copied')));
   }
 }
 
@@ -398,9 +507,7 @@ class _WeightHistorySection extends StatelessWidget {
                 const SizedBox(height: 14),
               ] else
                 const SizedBox(height: 14),
-              ...records.map(
-                (entry) => _WeightRecordTile(entry: entry),
-              ),
+              ...records.map((entry) => _WeightRecordTile(entry: entry)),
             ] else ...[
               const SizedBox(height: 12),
               EmptyState(
@@ -591,10 +698,7 @@ class _AddWeightRecordDialogState extends State<_AddWeightRecordDialog> {
           onPressed: () => Navigator.pop(context),
           child: const Text('Cancel'),
         ),
-        FilledButton(
-          onPressed: _save,
-          child: const Text('Save'),
-        ),
+        FilledButton(onPressed: _save, child: const Text('Save')),
       ],
     );
   }
@@ -628,8 +732,11 @@ class _InfoTile extends StatelessWidget {
   final IconData icon;
   final String label;
   final String value;
-  const _InfoTile(
-      {required this.icon, required this.label, required this.value});
+  const _InfoTile({
+    required this.icon,
+    required this.label,
+    required this.value,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -644,17 +751,23 @@ class _InfoTile extends StatelessWidget {
             children: [
               Icon(icon, size: 18, color: theme.colorScheme.primary),
               const SizedBox(height: 4),
-              Text(value,
-                  style: theme.textTheme.labelMedium
-                      ?.copyWith(fontWeight: FontWeight.w700),
-                  textAlign: TextAlign.center,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis),
-              Text(label,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                      fontSize: 9),
-                  textAlign: TextAlign.center),
+              Text(
+                value,
+                style: theme.textTheme.labelMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              Text(
+                label,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                  fontSize: 9,
+                ),
+                textAlign: TextAlign.center,
+              ),
             ],
           ),
         ),
@@ -682,9 +795,12 @@ class _WeightTrendBars extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('Weight Trend',
-            style: theme.textTheme.titleSmall
-                ?.copyWith(fontWeight: FontWeight.w700)),
+        Text(
+          'Weight Trend',
+          style: theme.textTheme.titleSmall?.copyWith(
+            fontWeight: FontWeight.w700,
+          ),
+        ),
         const SizedBox(height: 14),
         SizedBox(
           height: 120,
@@ -698,8 +814,8 @@ class _WeightTrendBars extends StatelessWidget {
                     heightFactor: range == 0
                         ? 0.5
                         : ((entry.weightKg - minWeight) / range)
-                            .clamp(0.12, 1.0)
-                            .toDouble(),
+                              .clamp(0.12, 1.0)
+                              .toDouble(),
                     color: cs.primary,
                   ),
                 ),

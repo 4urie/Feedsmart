@@ -26,7 +26,6 @@ class DashboardScreen extends ConsumerWidget {
     final sensorAsync = ref.watch(sensorReadingProvider);
     final farmTempAsync = ref.watch(farmTemperatureProvider);
     final feedCurrentAsync = ref.watch(feedCurrentProvider);
-    final airCurrentAsync = ref.watch(airQualityCurrentProvider);
     final powerAsync = ref.watch(powerStatusProvider);
     final connectionAsync = ref.watch(deviceConnectionStatusProvider);
     final supabaseAlertsAsync = ref.watch(alertsProvider);
@@ -98,7 +97,6 @@ class DashboardScreen extends ConsumerWidget {
             final feedLevel = feedLevelFromWeight ?? reading.feedLevel;
             final ambientTemp =
                 farmTempAsync.value?.ambientC ?? reading.temperature;
-            final airQualityValue = airCurrentAsync.value?.value;
             final critical = ambientTemp >= 38;
             final coolingNeeded = ambientTemp >= 34;
             final warm = ambientTemp >= 30 && ambientTemp < 34;
@@ -108,8 +106,8 @@ class DashboardScreen extends ConsumerWidget {
                 waterLevel: reading.waterLevel,
                 temperature: ambientTemp,
                 objectTemperature: reading.objectTemperature,
-                humidity: reading.humidity,
-                airQualityPpm: airQualityValue ?? 0,
+                humidity: 0,
+                airQualityPpm: 0,
                 timestamp: reading.timestamp,
               ),
             );
@@ -156,7 +154,6 @@ class DashboardScreen extends ConsumerWidget {
                   critical: critical,
                   warm: warm,
                   feedLevelOverride: feedLevelFromWeight,
-                  airQualityValue: airQualityValue,
                 ),
                 const SizedBox(height: 14),
 
@@ -321,8 +318,6 @@ class _PowerBanner extends StatelessWidget {
 
   IconData _icon() {
     switch (power.source) {
-      case PowerSource.solar:
-        return Icons.wb_sunny_outlined;
       case PowerSource.battery:
         return Icons.battery_charging_full;
       case PowerSource.grid:
@@ -332,8 +327,6 @@ class _PowerBanner extends StatelessWidget {
 
   Color _color() {
     switch (power.source) {
-      case PowerSource.solar:
-        return Colors.amber.shade700;
       case PowerSource.battery:
         return Colors.green.shade600;
       case PowerSource.grid:
@@ -355,7 +348,7 @@ class _PowerBanner extends StatelessWidget {
         ? (connection?.hasLiveSource == true
                   ? connection!.lastSeenLabel
                   : null) ??
-              'Solar ${power.solarWatts.toStringAsFixed(0)} W output'
+              'Device power status updated'
         : 'Offline / Autonomous Mode. ${connection?.lastSeenLabel ?? 'No device update yet'}';
     return Card(
       elevation: 0,
@@ -378,7 +371,7 @@ class _PowerBanner extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    '${power.source.label}  •  Battery ${power.batteryPercent}%',
+                    'Device Power  -  Battery ${power.batteryPercent}%',
                     style: theme.textTheme.titleSmall?.copyWith(
                       fontWeight: FontWeight.w700,
                     ),
@@ -484,7 +477,6 @@ class _SensorGrid extends StatelessWidget {
   final bool critical;
   final bool warm;
   final double? feedLevelOverride;
-  final double? airQualityValue;
   const _SensorGrid({
     required this.reading,
     required this.ambientTemp,
@@ -492,7 +484,6 @@ class _SensorGrid extends StatelessWidget {
     required this.critical,
     required this.warm,
     required this.feedLevelOverride,
-    required this.airQualityValue,
   });
 
   @override
@@ -564,25 +555,6 @@ class _SensorGrid extends StatelessWidget {
     }
 
     final feedLevel = feedLevelOverride ?? (reading.feedLevel as double);
-    final airStatus = airQualityValue == null
-        ? 'Waiting'
-        : airQualityValue! > 200
-        ? 'Poor'
-        : airQualityValue! > 100
-        ? 'Warning'
-        : airQualityValue! > 50
-        ? 'Moderate'
-        : 'Good';
-    final airColor = airQualityValue == null
-        ? Colors.blue.shade600
-        : airQualityValue! > 200
-        ? Colors.red.shade600
-        : airQualityValue! > 100
-        ? Colors.orange.shade700
-        : airQualityValue! > 50
-        ? Colors.blue.shade600
-        : Colors.teal.shade600;
-
     return GridView.count(
       crossAxisCount: 2,
       shrinkWrap: true,
@@ -626,21 +598,6 @@ class _SensorGrid extends StatelessWidget {
               ? 'Low'
               : 'Normal',
           onTap: () => GoRouter.of(context).go('/app/sensors/feed'),
-        ),
-        tile(
-          'Humidity',
-          '${(reading.humidity as double).toStringAsFixed(0)}%',
-          Icons.water_outlined,
-          Colors.indigo.shade500,
-          onTap: () => GoRouter.of(context).go('/app/sensors/temperature'),
-        ),
-        tile(
-          'Air Quality',
-          airQualityValue?.toStringAsFixed(0) ?? '--',
-          Icons.air,
-          airColor,
-          sub: airStatus,
-          onTap: () => GoRouter.of(context).go('/app/sensors/air'),
         ),
       ],
     );
@@ -785,8 +742,9 @@ class _HealthRemindersCard extends StatelessWidget {
           Expanded(
             child: Text(
               label,
-              style: theme.textTheme.bodyMedium
-                  ?.copyWith(fontWeight: FontWeight.w600),
+              style: theme.textTheme.bodyMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
           Text(

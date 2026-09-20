@@ -29,13 +29,13 @@ import '../features/pigs/domain/feeding_log_entry.dart';
 ///   4. Stage-aware feed + cooling signals (PigStage + coolingNeeded)
 ///   5. Autonomous dispense events within 15s (see [dispenses] stream)
 ///   6. Alerts + online/offline sync state for remote monitoring
-///   7. Solar / battery / grid power status (see [power] stream)
+///   7. Device battery / grid power status (see [power] stream)
 ///
 /// TODO: expand Supabase sync beyond pigs     (objective 6 sync)
 /// TODO: connect RFID reader data (ESP32)    (objective 1)
 /// TODO: connect DHT11 + MQ135 sensors       (objective 2)
 /// TODO: connect load cells                  (objective 1)
-/// TODO: connect solar charge controller     (objective 7)
+/// TODO: connect device power telemetry      (objective 7)
 class MockIotService extends ChangeNotifier {
   MockIotService._() {
     _emitReading();
@@ -384,21 +384,15 @@ class MockIotService extends ChangeNotifier {
   }
 
   void _emitPower() {
-    final hour = DateTime.now().hour;
-    final isDaylight = hour >= 6 && hour <= 18;
-    final solar = isDaylight ? 40 + _rand.nextDouble() * 180 : 0.0;
     final battery = 35 + _rand.nextInt(65); // 35–99
     // 10% chance of grid fallback, 5% chance of offline.
     final roll = _rand.nextInt(100);
-    final source = roll < 5
-        ? PowerSource.grid
-        : (solar > 20 ? PowerSource.solar : PowerSource.battery);
+    final source = roll < 5 ? PowerSource.grid : PowerSource.battery;
     final online = roll >= 5; // offline when grid fallback triggered here
 
     final status = PowerStatus(
       source: source,
       batteryPercent: battery,
-      solarWatts: solar,
       online: online,
       timestamp: DateTime.now(),
     );
@@ -610,7 +604,7 @@ class MockIotService extends ChangeNotifier {
     ),
     AlertItem(
       type: AlertType.powerFallback,
-      message: 'Solar output dropped; switched to grid fallback.',
+      message: 'Device power switched to grid fallback.',
       severity: AlertSeverity.warning,
       timestamp: DateTime.now().subtract(const Duration(hours: 3)),
     ),

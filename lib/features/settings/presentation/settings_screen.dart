@@ -255,7 +255,7 @@ class SettingsScreen extends ConsumerWidget {
                   const SizedBox(height: 8),
                   Text(
                     'Smart Pig Farm Monitoring and Automated Feeding System.\n'
-                    'IoT Capstone Project — integrates RFID, load cells, environmental sensors, and solar power management.\n'
+                    'IoT Capstone Project - integrates QR pig IDs, load cells, and environmental sensors.\n'
                     'SharedPreferences stores local settings like dark mode on your device.',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: cs.onSurfaceVariant,

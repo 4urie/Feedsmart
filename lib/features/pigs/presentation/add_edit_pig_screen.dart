@@ -7,10 +7,9 @@ import '../../../models/pig.dart';
 import '../../../features/activity/data/activity_repository.dart';
 import '../../../features/cages/data/cages_repository.dart';
 import '../data/pigs_repository.dart';
-import '../../../core/supabase_config.dart';
 
 class AddEditPigScreen extends ConsumerStatefulWidget {
-  /// Pass an RFID to edit an existing pig; null means adding a new pig.
+  /// Pass the stored pig ID to edit an existing pig; null means adding a new pig.
   final String? rfid;
   const AddEditPigScreen({super.key, this.rfid});
 
@@ -21,18 +20,12 @@ class AddEditPigScreen extends ConsumerStatefulWidget {
 class _AddEditPigScreenState extends ConsumerState<AddEditPigScreen> {
   final _formKey = GlobalKey<FormState>();
 
-  static const _rfidDeviceId = 'esp32_1';
-  static const _rfidPollInterval = Duration(seconds: 2);
-
   late final TextEditingController _rfidCtrl;
   late final TextEditingController _nameCtrl;
   late final TextEditingController _breedCtrl;
   late final TextEditingController _ageCtrl;
   late final TextEditingController _weightCtrl;
   late final TextEditingController _notesCtrl;
-
-  Timer? _rfidPollTimer;
-  String? _lastRfidScanId;
 
   PigStage _stage = PigStage.grower;
   String? _selectedCageId;
@@ -48,7 +41,9 @@ class _AddEditPigScreenState extends ConsumerState<AddEditPigScreen> {
       existing = ref.read(pigsNotifierProvider.notifier).findByRfid(rfid!);
     }
 
-    _rfidCtrl = TextEditingController(text: existing?.rfid ?? '');
+    _rfidCtrl = TextEditingController(
+      text: existing?.rfid ?? _generatePigQrId(),
+    );
     _nameCtrl = TextEditingController(text: existing?.name ?? '');
     _breedCtrl = TextEditingController(text: existing?.breed ?? '');
     _ageCtrl = TextEditingController(text: existing?.ageDays.toString() ?? '');
@@ -60,14 +55,6 @@ class _AddEditPigScreenState extends ConsumerState<AddEditPigScreen> {
     if (existing != null) {
       _stage = existing.stage;
       _selectedCageId = existing.cageId;
-    }
-
-    if (!_isEditing) {
-      _pollRfidScan();
-      _rfidPollTimer = Timer.periodic(
-        _rfidPollInterval,
-        (_) => _pollRfidScan(),
-      );
     }
   }
 
@@ -83,40 +70,25 @@ class _AddEditPigScreenState extends ConsumerState<AddEditPigScreen> {
     ]) {
       c.dispose();
     }
-    _rfidPollTimer?.cancel();
     super.dispose();
   }
 
-  Future<void> _pollRfidScan() async {
-    final client = SupabaseConfig.client;
-    if (client == null || !mounted) return;
+  String _generatePigQrId() {
+    final existingIds = ref
+        .read(pigsNotifierProvider)
+        .map((p) => p.rfid)
+        .toSet();
+    var timestamp = DateTime.now().millisecondsSinceEpoch;
+    String id;
+    do {
+      id = 'PIG-${timestamp.toRadixString(36).toUpperCase()}';
+      timestamp++;
+    } while (existingIds.contains(id));
+    return id;
+  }
 
-    try {
-      final List<dynamic> rows = await client
-          .from('rfid_scans')
-          .select('id, uid, scanned_at')
-          .eq('device_id', _rfidDeviceId)
-          .order('scanned_at', ascending: false)
-          .limit(1);
-
-      if (rows.isNotEmpty) {
-        final row = Map<String, dynamic>.from(rows.first as Map);
-        final id = row['id']?.toString();
-        final uid = (row['uid'] ?? '').toString();
-
-        if (uid.isNotEmpty && id != _lastRfidScanId) {
-          _lastRfidScanId = id;
-          final nextText = uid.toUpperCase();
-          _rfidCtrl.value = TextEditingValue(
-            text: nextText,
-            selection: TextSelection.collapsed(offset: nextText.length),
-          );
-          if (mounted) setState(() {});
-        }
-      }
-    } catch (_) {
-      // Ignore scan polling errors; the user can still type manually.
-    }
+  bool _qrIdExists(String qrId) {
+    return ref.read(pigsNotifierProvider).any((pig) => pig.rfid == qrId);
   }
 
   void _save() {
@@ -126,7 +98,8 @@ class _AddEditPigScreenState extends ConsumerState<AddEditPigScreen> {
     final existing = _isEditing
         ? notifier.findByRfid(_rfidCtrl.text.trim().toUpperCase())
         : null;
-    final pig = existing?.copyWith(
+    final pig =
+        existing?.copyWith(
           name: _nameCtrl.text.trim(),
           breed: _breedCtrl.text.trim(),
           ageDays: int.tryParse(_ageCtrl.text) ?? 0,
@@ -158,10 +131,7 @@ class _AddEditPigScreenState extends ConsumerState<AddEditPigScreen> {
               entityType: 'pig',
               entityId: pig.rfid,
               entityName: pig.name,
-              details: {
-                'cage_id': pig.cageId,
-                'stage': pig.stage.name,
-              },
+              details: {'cage_id': pig.cageId, 'stage': pig.stage.name},
             ),
       );
     } else {
@@ -174,10 +144,7 @@ class _AddEditPigScreenState extends ConsumerState<AddEditPigScreen> {
               entityType: 'pig',
               entityId: pig.rfid,
               entityName: pig.name,
-              details: {
-                'cage_id': pig.cageId,
-                'stage': pig.stage.name,
-              },
+              details: {'cage_id': pig.cageId, 'stage': pig.stage.name},
             ),
       );
     }
@@ -216,14 +183,20 @@ class _AddEditPigScreenState extends ConsumerState<AddEditPigScreen> {
             TextFormField(
               controller: _rfidCtrl,
               decoration: const InputDecoration(
-                labelText: 'RFID Tag ID *',
-                prefixIcon: Icon(Icons.nfc),
-                hintText: 'e.g. RFID006',
+                labelText: 'Pig QR ID *',
+                prefixIcon: Icon(Icons.qr_code_2),
+                hintText: 'e.g. PIG-XXXXXXXX',
               ),
               textCapitalization: TextCapitalization.characters,
               readOnly: _isEditing,
-              validator: (v) =>
-                  (v == null || v.trim().isEmpty) ? 'RFID is required' : null,
+              validator: (v) {
+                final qrId = v?.trim().toUpperCase() ?? '';
+                if (qrId.isEmpty) return 'QR ID is required';
+                if (!_isEditing && _qrIdExists(qrId)) {
+                  return 'QR ID already exists';
+                }
+                return null;
+              },
             ),
             const SizedBox(height: 12),
             TextFormField(
@@ -351,5 +324,4 @@ class _AddEditPigScreenState extends ConsumerState<AddEditPigScreen> {
       ),
     );
   }
-
 }

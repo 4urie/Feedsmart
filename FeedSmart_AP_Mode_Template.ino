@@ -75,10 +75,6 @@ const int HX711_SCK  = 15;
 const float loadCellCalFactor = 431.0;
 const float feedCapacityKg = 50.0;
 
-// MQ135
-const int MQ135_AO = 34;
-const float mq135DividerRatio = 2.0; // 10k + 10k divides voltage by 2
-
 MFRC522 mfrc522(RFID_SDA, RFID_RST);
 Adafruit_MLX90614 mlx = Adafruit_MLX90614();
 HX711 scale;
@@ -101,10 +97,6 @@ const unsigned long historyInterval = 10UL * 60UL * 1000UL;
 // Feed history rules
 double lastFeedKg = NAN;
 const double minFeedDeltaKg = 1.0;
-
-// Air history rules
-double lastAirRaw = NAN;
-const double minAirRawDelta = 100.0;
 
 // Live updates
 const unsigned long currentInterval = 30UL * 1000UL;
@@ -253,26 +245,6 @@ String readUid() {
   return uid;
 }
 
-int readMq135Raw() {
-  long total = 0;
-  const int samples = 10;
-
-  for (int i = 0; i < samples; i++) {
-    total += analogRead(MQ135_AO);
-    delay(5);
-  }
-
-  return total / samples;
-}
-
-float mq135EspVoltage(int raw) {
-  return raw * (3.3 / 4095.0);
-}
-
-float mq135SensorVoltage(int raw) {
-  return mq135EspVoltage(raw) * mq135DividerRatio;
-}
-
 void postRfidScan(const String& uid) {
   if (WiFi.status() != WL_CONNECTED) return;
 
@@ -296,7 +268,7 @@ void postRfidScan(const String& uid) {
   http.end();
 }
 
-void upsertCurrent(double ambientC, double objectC, double feedKg, int airRaw, float airVoltage) {
+void upsertCurrent(double ambientC, double objectC, double feedKg) {
   if (WiFi.status() != WL_CONNECTED) return;
 
   String url = String(supabaseUrl) +
@@ -313,8 +285,6 @@ void upsertCurrent(double ambientC, double objectC, double feedKg, int airRaw, f
                 "\",\"ambient_c\":" + String(ambientC, 2) +
                 ",\"object_c\":" + String(objectC, 2) +
                 ",\"feed_weight_kg\":" + String(feedKg, 2) +
-                ",\"air_quality_ppm\":" + String(airRaw) +
-                ",\"mq135_voltage\":" + String(airVoltage, 3) +
                 ",\"updated_at\":\"" + isoNow() + "\"}";
 
   int code = http.POST(body);
@@ -329,7 +299,7 @@ Serial.println(response);
   http.end();
 }
 
-void postHistory(double ambientC, double objectC, double feedKg, int airRaw, float airVoltage) {
+void postHistory(double ambientC, double objectC, double feedKg) {
   if (WiFi.status() != WL_CONNECTED) return;
 
   String url = String(supabaseUrl) + "/rest/v1/sensor_readings";
@@ -344,8 +314,6 @@ void postHistory(double ambientC, double objectC, double feedKg, int airRaw, flo
                 "\",\"ambient_c\":" + String(ambientC, 2) +
                 ",\"object_c\":" + String(objectC, 2) +
                 ",\"feed_weight_kg\":" + String(feedKg, 2) +
-                ",\"air_quality_ppm\":" + String(airRaw) +
-                ",\"mq135_voltage\":" + String(airVoltage, 3) +
                 ",\"created_at\":\"" + isoNow() + "\"}";
 
   int code = http.POST(body);
@@ -366,9 +334,7 @@ pinMode(MOTOR_LPWM, OUTPUT);
 pinMode(MOTOR_REN, OUTPUT);
 pinMode(MOTOR_LEN, OUTPUT);
 
-  pinMode(MQ135_AO, INPUT);
   analogReadResolution(12);
-  analogSetPinAttenuation(MQ135_AO, ADC_11db);
 
  // Keep driver disabled at startup
 digitalWrite(MOTOR_REN, LOW);
@@ -441,10 +407,6 @@ void loop() {
     double objectC  = mlx.readObjectTempC();
     double feedKg = scale.get_units(10) / 1000.0;
 
-    int airRaw = readMq135Raw();
-    float airEspVoltage = mq135EspVoltage(airRaw);
-    float airSensorVoltage = mq135SensorVoltage(airRaw);
-
     if (isnan(ambientC) || isnan(objectC) || isnan(feedKg)) {
       Serial.println("Sensor read invalid");
       return;
@@ -458,15 +420,9 @@ void loop() {
     Serial.print(objectC);
     Serial.print(" C | Feed: ");
     Serial.print(feedKg);
-    Serial.print(" kg | MQ135 raw: ");
-    Serial.print(airRaw);
-    Serial.print(" | ESP voltage: ");
-    Serial.print(airEspVoltage, 3);
-    Serial.print(" V | MQ135 voltage: ");
-    Serial.print(airSensorVoltage, 3);
-    Serial.println(" V");
+    Serial.println(" kg");
 
-    upsertCurrent(ambientC, objectC, feedKg, airRaw, airSensorVoltage);
+    upsertCurrent(ambientC, objectC, feedKg);
 
     bool tempChanged = isnan(lastAmbient) || isnan(lastObject) ||
                        fabs(ambientC - lastAmbient) >= minTempDelta ||
@@ -475,18 +431,14 @@ void loop() {
     bool feedChanged = isnan(lastFeedKg) ||
                        fabs(feedKg - lastFeedKg) >= minFeedDeltaKg;
 
-    bool airChanged = isnan(lastAirRaw) ||
-                      fabs(airRaw - lastAirRaw) >= minAirRawDelta;
-
     bool timePassed = (millis() - lastTempHistoryAt) >= historyInterval;
 
-    if (tempChanged || feedChanged || airChanged || timePassed) {
-      postHistory(ambientC, objectC, feedKg, airRaw, airSensorVoltage);
+    if (tempChanged || feedChanged || timePassed) {
+      postHistory(ambientC, objectC, feedKg);
 
       lastAmbient = ambientC;
       lastObject = objectC;
       lastFeedKg = feedKg;
-      lastAirRaw = airRaw;
       lastTempHistoryAt = millis();
 
       Serial.println("History saved");

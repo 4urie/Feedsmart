@@ -48,9 +48,7 @@ class PigCard extends StatelessWidget {
 
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
@@ -111,9 +109,9 @@ class PigCard extends StatelessWidget {
                 children: [
                   Expanded(
                     child: _ConsumptionStat(
-                      icon: Icons.nfc,
+                      icon: Icons.qr_code_2,
                       color: Colors.purple.shade600,
-                      label: 'RFID',
+                      label: 'QR ID',
                       value: pig.rfid,
                     ),
                   ),

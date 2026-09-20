@@ -91,7 +91,9 @@ class _CageDetailView extends ConsumerWidget {
                         Text(
                           '${cage.occupancy} of ${cage.capacity} pigs',
                           style: theme.textTheme.bodySmall?.copyWith(
-                            color: cs.onPrimaryContainer.withValues(alpha: 0.75),
+                            color: cs.onPrimaryContainer.withValues(
+                              alpha: 0.75,
+                            ),
                           ),
                         ),
                         const SizedBox(height: 4),
@@ -100,7 +102,9 @@ class _CageDetailView extends ConsumerWidget {
                               ? 'Feeder not assigned'
                               : 'Feeder: ${cage.feederId}',
                           style: theme.textTheme.labelMedium?.copyWith(
-                            color: cs.onPrimaryContainer.withValues(alpha: 0.85),
+                            color: cs.onPrimaryContainer.withValues(
+                              alpha: 0.85,
+                            ),
                             fontWeight: FontWeight.w700,
                           ),
                         ),
@@ -193,7 +197,9 @@ class _CageDetailView extends ConsumerWidget {
           ),
           FilledButton(
             onPressed: () {
-              ref.read(cagesNotifierProvider.notifier).updateCage(
+              ref
+                  .read(cagesNotifierProvider.notifier)
+                  .updateCage(
                     cage.copyWith(
                       feederId: controller.text.trim().isEmpty
                           ? null
@@ -269,7 +275,7 @@ class _CageDetailView extends ConsumerWidget {
               return ListTile(
                 leading: const Icon(Icons.pets),
                 title: Text(p.name),
-                subtitle: Text(p.rfid),
+                subtitle: Text('QR ID: ${p.rfid}'),
                 trailing: StageChip(stage: p.stage),
                 onTap: () {
                   ref

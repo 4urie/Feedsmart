@@ -16,9 +16,9 @@ import '../features/health/presentation/health_guide_screen.dart';
 import '../features/notifications/presentation/notifications_screen.dart';
 import '../features/pigs/presentation/add_edit_pig_screen.dart';
 import '../features/pigs/presentation/pig_detail_screen.dart';
+import '../features/pigs/presentation/pig_qr_scanner_screen.dart';
 import '../features/pigs/presentation/pigs_screen.dart';
 import '../features/reports/presentation/reports_screen.dart';
-import '../features/sensors/presentation/air_quality_screen.dart';
 import '../features/sensors/presentation/feed_sensor_screen.dart';
 import '../features/sensors/presentation/sensors_hub_screen.dart';
 import '../features/sensors/presentation/temperature_screen.dart';
@@ -26,7 +26,6 @@ import '../features/sensors/presentation/water_sensor_screen.dart';
 import '../features/settings/presentation/settings_screen.dart';
 import '../features/shell/main_shell.dart';
 import '../features/shell/more_screen.dart';
-import '../features/solar/presentation/solar_screen.dart';
 
 /// ChangeNotifier that bridges Riverpod auth state → GoRouter refresh.
 ///
@@ -133,6 +132,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                     builder: (_, _) => const AddEditPigScreen(),
                   ),
                   GoRoute(
+                    path: 'scan',
+                    builder: (_, _) => const PigQrScannerScreen(),
+                  ),
+                  GoRoute(
                     path: ':rfid',
                     builder: (_, state) => PigDetailScreen(
                       rfid: Uri.decodeComponent(
@@ -143,7 +146,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                       GoRoute(
                         path: 'edit',
                         builder: (_, state) => AddEditPigScreen(
-                          rfid: state.pathParameters['rfid'],
+                          rfid: Uri.decodeComponent(
+                            state.pathParameters['rfid'] ?? '',
+                          ),
                         ),
                       ),
                     ],
@@ -188,14 +193,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                   GoRoute(
                     path: 'temperature',
                     builder: (_, _) => const TemperatureScreen(),
-                  ),
-                  GoRoute(
-                    path: 'air',
-                    builder: (_, _) => const AirQualityScreen(),
-                  ),
-                  GoRoute(
-                    path: 'solar',
-                    builder: (_, _) => const SolarScreen(),
                   ),
                 ],
               ),

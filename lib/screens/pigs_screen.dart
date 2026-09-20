@@ -4,7 +4,7 @@ import '../services/mock_iot_service.dart';
 import '../widgets/pig_card.dart';
 import 'pig_detail_screen.dart';
 
-// TODO: connect RFID reader data from ESP32.
+// TODO: connect QR scanner flow.
 class PigsScreen extends StatelessWidget {
   const PigsScreen({super.key});
 
@@ -12,10 +12,7 @@ class PigsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final pigs = MockIotService.instance.pigs;
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Pigs (RFID)'),
-        centerTitle: false,
-      ),
+      appBar: AppBar(title: const Text('Pigs'), centerTitle: false),
       body: ListView.builder(
         padding: const EdgeInsets.symmetric(vertical: 8),
         itemCount: pigs.length,

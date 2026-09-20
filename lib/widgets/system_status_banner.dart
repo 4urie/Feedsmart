@@ -8,8 +8,6 @@ class SystemStatusBanner extends StatelessWidget {
 
   IconData _sourceIcon(PowerSource s) {
     switch (s) {
-      case PowerSource.solar:
-        return Icons.wb_sunny_outlined;
       case PowerSource.battery:
         return Icons.battery_charging_full;
       case PowerSource.grid:
@@ -19,8 +17,6 @@ class SystemStatusBanner extends StatelessWidget {
 
   Color _sourceColor(PowerSource s) {
     switch (s) {
-      case PowerSource.solar:
-        return Colors.amber.shade700;
       case PowerSource.battery:
         return Colors.green.shade600;
       case PowerSource.grid:
@@ -62,14 +58,14 @@ class SystemStatusBanner extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Power: ${p.source.label}  •  Battery ${p.batteryPercent}%',
+                        'Power: Battery ${p.batteryPercent}%',
                         style: theme.textTheme.titleSmall?.copyWith(
                           fontWeight: FontWeight.w700,
                         ),
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        'Solar ${p.solarWatts.toStringAsFixed(0)} W',
+                        'Device power status updated',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: theme.colorScheme.onSurfaceVariant,
                         ),

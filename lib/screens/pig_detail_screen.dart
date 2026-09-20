@@ -8,7 +8,7 @@ import '../widgets/stage_chip.dart';
 /// Full-page profile for a single pig.
 ///
 /// Sections:
-///   1. Hero header (avatar, name, RFID, age, stage)
+///   1. Hero header (avatar, name, QR ID, age, stage)
 ///   2. Weight card  — current weight + 7-day line chart
 ///   3. Today's consumption — feed & water progress bars
 ///   4. Vaccinations — list with due-soon/overdue badges
@@ -22,10 +22,7 @@ class PigDetailScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(
-        title: Text(pig.name),
-        centerTitle: false,
-      ),
+      appBar: AppBar(title: Text(pig.name), centerTitle: false),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -99,8 +96,9 @@ class _HeroCard extends StatelessWidget {
                   Text(
                     pig.rfid,
                     style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onPrimaryContainer
-                          .withValues(alpha: 0.75),
+                      color: theme.colorScheme.onPrimaryContainer.withValues(
+                        alpha: 0.75,
+                      ),
                       fontFamily: 'monospace',
                     ),
                   ),
@@ -121,8 +119,9 @@ class _HeroCard extends StatelessWidget {
                   Text(
                     _lastFedLabel(),
                     style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onPrimaryContainer
-                          .withValues(alpha: 0.75),
+                      color: theme.colorScheme.onPrimaryContainer.withValues(
+                        alpha: 0.75,
+                      ),
                     ),
                   ),
                 ],
@@ -152,10 +151,12 @@ class _WeightCard extends StatelessWidget {
         .map((e) => FlSpot(e.key.toDouble(), e.value.weightKg))
         .toList();
 
-    final minY = (history.map((e) => e.weightKg).reduce((a, b) => a < b ? a : b) - 1)
-        .clamp(0, double.infinity)
-        .toDouble();
-    final maxY = history.map((e) => e.weightKg).reduce((a, b) => a > b ? a : b) + 1;
+    final minY =
+        (history.map((e) => e.weightKg).reduce((a, b) => a < b ? a : b) - 1)
+            .clamp(0, double.infinity)
+            .toDouble();
+    final maxY =
+        history.map((e) => e.weightKg).reduce((a, b) => a > b ? a : b) + 1;
 
     return Card(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -166,18 +167,23 @@ class _WeightCard extends StatelessWidget {
           children: [
             Row(
               children: [
-                Icon(Icons.monitor_weight_outlined,
-                    color: theme.colorScheme.primary),
+                Icon(
+                  Icons.monitor_weight_outlined,
+                  color: theme.colorScheme.primary,
+                ),
                 const SizedBox(width: 8),
                 Text(
                   'Weight Tracking',
-                  style: theme.textTheme.titleMedium
-                      ?.copyWith(fontWeight: FontWeight.w700),
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
                 const Spacer(),
                 Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
                   decoration: BoxDecoration(
                     color: theme.colorScheme.primaryContainer,
                     borderRadius: BorderRadius.circular(20),
@@ -231,8 +237,7 @@ class _WeightCard extends StatelessWidget {
                             return const SizedBox.shrink();
                           }
                           final d = history[value.toInt()].date;
-                          final label =
-                              '${d.month}/${d.day}';
+                          final label = '${d.month}/${d.day}';
                           return Padding(
                             padding: const EdgeInsets.only(top: 4),
                             child: Text(
@@ -246,10 +251,12 @@ class _WeightCard extends StatelessWidget {
                         },
                       ),
                     ),
-                    topTitles:
-                        const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                    rightTitles:
-                        const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                    topTitles: const AxisTitles(
+                      sideTitles: SideTitles(showTitles: false),
+                    ),
+                    rightTitles: const AxisTitles(
+                      sideTitles: SideTitles(showTitles: false),
+                    ),
                   ),
                   lineBarsData: [
                     LineChartBarData(
@@ -259,8 +266,7 @@ class _WeightCard extends StatelessWidget {
                       barWidth: 3,
                       dotData: FlDotData(
                         show: true,
-                        getDotPainter: (spot, _, _, _) =>
-                            FlDotCirclePainter(
+                        getDotPainter: (spot, _, _, _) => FlDotCirclePainter(
                           radius: 4,
                           color: theme.colorScheme.primary,
                           strokeWidth: 2,
@@ -269,8 +275,9 @@ class _WeightCard extends StatelessWidget {
                       ),
                       belowBarData: BarAreaData(
                         show: true,
-                        color:
-                            theme.colorScheme.primary.withValues(alpha: 0.10),
+                        color: theme.colorScheme.primary.withValues(
+                          alpha: 0.10,
+                        ),
                       ),
                     ),
                   ],
@@ -306,15 +313,16 @@ class _RfidUsageCard extends StatelessWidget {
                 Icon(Icons.nfc, color: theme.colorScheme.primary),
                 const SizedBox(width: 8),
                 Text(
-                  'RFID Usage',
-                  style: theme.textTheme.titleMedium
-                      ?.copyWith(fontWeight: FontWeight.w700),
+                  'QR ID',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ],
             ),
             const SizedBox(height: 10),
             Text(
-              'RFID identifies this pig and links it to a cage. Feed and water consumption are measured only at cage level.',
+              'This QR ID identifies the pig and links it to a cage. Feed and water consumption are measured only at cage level.',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
@@ -350,8 +358,9 @@ class _VaccinationCard extends StatelessWidget {
                 const SizedBox(width: 8),
                 Text(
                   'Vaccinations',
-                  style: theme.textTheme.titleMedium
-                      ?.copyWith(fontWeight: FontWeight.w700),
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ],
             ),
@@ -409,8 +418,9 @@ class _VaccineRow extends StatelessWidget {
               children: [
                 Text(
                   record.vaccine,
-                  style: theme.textTheme.bodyMedium
-                      ?.copyWith(fontWeight: FontWeight.w600),
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
                 const SizedBox(height: 2),
                 Text(
@@ -466,8 +476,9 @@ class _NotesCard extends StatelessWidget {
                 const SizedBox(width: 8),
                 Text(
                   'Farmer Notes',
-                  style: theme.textTheme.titleMedium
-                      ?.copyWith(fontWeight: FontWeight.w700),
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ],
             ),

@@ -71,7 +71,7 @@ final sensorReadingProvider = StreamProvider<SensorReading>((ref) {
   return ref.watch(mockIotServiceProvider).readings;
 });
 
-/// Power status stream (solar, battery, grid, online flag).
+/// Power status stream (battery, grid, online flag).
 final powerStatusProvider = StreamProvider<PowerStatus>((ref) {
   return ref.watch(mockIotServiceProvider).power;
 });
