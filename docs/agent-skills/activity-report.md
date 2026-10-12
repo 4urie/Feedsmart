@@ -19,7 +19,7 @@ Group members:
 | 4. Skill demonstrations | COMPLETED. Saved `docs/agent-skills/feedsmart-code-review-demo.md` and `docs/agent-skills/feedsmart-test-plan-demo.md`. The code review was read-only and the planned tests are clearly marked `NOT RUN`. |
 | 5. Provider skill task | COMPLETED WITH PENDING MANUSCRIPT DEMO. Identified the official bundled OpenAI `pdf` skill at version `26.1011.11113`. No installation was needed and no download was claimed. No FeedSmart manuscript file was found, so the manuscript demonstration is pending. |
 | 6. Activity report and PDF | COMPLETED. This Markdown report was created. A readable PDF export is generated as `docs/agent-skills/activity-report.pdf` when PDF tooling validation succeeds. |
-| 7. Review, validation, commit, push | IN PROGRESS. Skill validation and Flutter checks passed. Commit and push results are recorded in the assistant completion message after those steps finish. |
+| 7. Review, validation, commit, push | COMPLETED. Skill validation and Flutter checks passed. Activity files were committed on `feature/agent-skills` and the branch was pushed to `origin/feature/agent-skills`. |
 
 ## Created Activity Files
 
@@ -41,6 +41,7 @@ Group members:
 - Created two project-specific local skills.
 - Demonstrated both skills with honest evidence boundaries.
 - Recorded the official provider PDF skill as bundled, not newly downloaded.
+- Committed the activity artifacts and pushed the feature branch.
 
 ## Checks Performed
 
