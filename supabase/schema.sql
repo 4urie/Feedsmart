@@ -297,6 +297,7 @@
     name text not null default '',
     last_seen_at timestamptz not null default now(),
     firmware_version text,
+    wifi_rssi integer,
     battery_percent integer check (
       battery_percent is null or battery_percent between 0 and 100
     ),
@@ -304,6 +305,18 @@
     created_at timestamptz not null default now(),
     updated_at timestamptz not null default now()
   );
+
+  alter table public.devices
+    add column if not exists name text not null default '',
+    add column if not exists last_seen_at timestamptz not null default now(),
+    add column if not exists firmware_version text,
+    add column if not exists wifi_rssi integer,
+    add column if not exists battery_percent integer check (
+      battery_percent is null or battery_percent between 0 and 100
+    ),
+    add column if not exists online boolean not null default true,
+    add column if not exists created_at timestamptz not null default now(),
+    add column if not exists updated_at timestamptz not null default now();
 
   create table if not exists public.daily_consumption (
     date date primary key,

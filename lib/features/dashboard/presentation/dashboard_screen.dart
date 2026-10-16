@@ -1,4 +1,3 @@
-import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -127,7 +126,7 @@ class DashboardScreen extends ConsumerWidget {
                 powerAsync.when(
                   loading: () => const SizedBox.shrink(),
                   error: (_, _) => const SizedBox.shrink(),
-                  data: (power) => _PowerBanner(
+                  data: (power) => _FeederStatusCard(
                     power: power,
                     connection: connectionAsync.value,
                   ),
@@ -155,18 +154,6 @@ class DashboardScreen extends ConsumerWidget {
                   warm: warm,
                   feedLevelOverride: feedLevelFromWeight,
                 ),
-                const SizedBox(height: 14),
-
-                // ── Daily feed chart ─────────────────────────────────
-                SectionHeader(
-                  title: 'Feed Consumption (7 Days)',
-                  trailing: TextButton.icon(
-                    icon: const Icon(Icons.bar_chart, size: 16),
-                    label: const Text('Analytics'),
-                    onPressed: () => context.go('/app/more/feeding'),
-                  ),
-                ),
-                _DailyFeedChart(history: service.penConsumptionHistory),
                 const SizedBox(height: 14),
 
                 // ── Recent alerts ────────────────────────────────────
@@ -308,15 +295,15 @@ class _KpiRow extends StatelessWidget {
   }
 }
 
-// ── Power banner ─────────────────────────────────────────────────────────────
+// ── Feeder status card ───────────────────────────────────────────────────────
 
-class _PowerBanner extends StatelessWidget {
+class _FeederStatusCard extends StatelessWidget {
   final PowerStatus power;
   final DeviceConnectionStatus? connection;
 
-  const _PowerBanner({required this.power, required this.connection});
+  const _FeederStatusCard({required this.power, required this.connection});
 
-  IconData _icon() {
+  IconData _powerIcon() {
     switch (power.source) {
       case PowerSource.battery:
         return Icons.battery_charging_full;
@@ -325,7 +312,7 @@ class _PowerBanner extends StatelessWidget {
     }
   }
 
-  Color _color() {
+  Color _powerColor() {
     switch (power.source) {
       case PowerSource.battery:
         return Colors.green.shade600;
@@ -334,75 +321,168 @@ class _PowerBanner extends StatelessWidget {
     }
   }
 
+  String _powerLabel() {
+    switch (power.source) {
+      case PowerSource.battery:
+        return 'Battery power';
+      case PowerSource.grid:
+        return 'Grid power';
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    final color = _color();
     final statusOnline = connection?.hasLiveSource == true
         ? connection!.isOnline
         : power.online;
-    final statusLabel = statusOnline ? 'Online' : 'Offline';
+    final statusLabel = statusOnline ? 'Online' : 'Offline / Autonomous';
     final statusLevel = statusOnline ? StatusLevel.ok : StatusLevel.warning;
-    final detail = statusOnline
-        ? (connection?.hasLiveSource == true
-                  ? connection!.lastSeenLabel
-                  : null) ??
-              'Device power status updated'
-        : 'Offline / Autonomous Mode. ${connection?.lastSeenLabel ?? 'No device update yet'}';
+    final feederName = connection?.deviceName ?? 'FeedSmart Feeder 1';
+    final lastSeenLabel = connection?.lastSeenLabel ?? 'No device update yet';
+    final powerColor = _powerColor();
+    final headline = statusOnline
+        ? '$feederName is online'
+        : '$feederName is offline';
+
     return Card(
       elevation: 0,
       color: cs.surfaceContainerHighest,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        child: Row(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.15),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Icon(_icon(), color: color, size: 22),
+            Row(
+              children: [
+                Text(
+                  'Feeder Status',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const Spacer(),
+                StatusBadge(label: statusLabel, level: statusLevel),
+              ],
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Device Power  -  Battery ${power.batteryPercent}%',
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
+            const SizedBox(height: 12),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: statusLevel.color(context).withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(8),
                   ),
-                  Text(
-                    detail,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: statusOnline
-                          ? cs.onSurfaceVariant
-                          : Colors.orange.shade800,
-                      fontWeight: statusOnline
-                          ? FontWeight.w400
-                          : FontWeight.w700,
-                    ),
+                  child: Icon(
+                    statusOnline
+                        ? Icons.check_circle_outline
+                        : Icons.warning_amber_rounded,
+                    color: statusLevel.color(context),
+                    size: 24,
                   ),
-                  if (!statusOnline)
-                    Text(
-                      connection?.offlineMessage ??
-                          'Feeding will continue using saved local schedule.',
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: cs.onSurfaceVariant,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        headline,
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
                       ),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                ],
-              ),
+                      const SizedBox(height: 2),
+                      Text(
+                        lastSeenLabel,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: statusOnline
+                              ? cs.onSurfaceVariant
+                              : Colors.orange.shade800,
+                          fontWeight: statusOnline
+                              ? FontWeight.w500
+                              : FontWeight.w700,
+                        ),
+                      ),
+                      if (!statusOnline) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          connection?.offlineMessage ??
+                              'Feeding will continue using saved local schedule.',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: cs.onSurfaceVariant,
+                          ),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
             ),
-            StatusBadge(label: statusLabel, level: statusLevel),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                _FeederMetaChip(
+                  icon: Icons.wifi,
+                  label:
+                      connection?.wifiSignalLabel ?? 'WiFi signal unavailable',
+                ),
+                _FeederMetaChip(
+                  icon: _powerIcon(),
+                  label: '${_powerLabel()} - ${power.batteryPercent}%',
+                  color: powerColor,
+                ),
+              ],
+            ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _FeederMetaChip extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final Color? color;
+
+  const _FeederMetaChip({required this.icon, required this.label, this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final chipColor = color ?? cs.primary;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      decoration: BoxDecoration(
+        color: chipColor.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, color: chipColor, size: 15),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              label,
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: cs.onSurface,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -600,116 +680,6 @@ class _SensorGrid extends StatelessWidget {
           onTap: () => GoRouter.of(context).go('/app/sensors/feed'),
         ),
       ],
-    );
-  }
-}
-
-// ── Daily feed chart ─────────────────────────────────────────────────────────
-
-class _DailyFeedChart extends StatelessWidget {
-  final List<dynamic> history;
-  const _DailyFeedChart({required this.history});
-
-  String _day(DateTime dt) =>
-      ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][dt.weekday - 1];
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final feedColor = Colors.green.shade500;
-
-    final groups = history.asMap().entries.map((e) {
-      final c = e.value;
-      return BarChartGroupData(
-        x: e.key,
-        barRods: [
-          BarChartRodData(
-            toY: (c.feedGrams as int) / 1000.0,
-            color: feedColor,
-            width: 14,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(4)),
-          ),
-        ],
-      );
-    }).toList();
-
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: SizedBox(
-          height: 160,
-          child: BarChart(
-            BarChartData(
-              maxY: 8,
-              barGroups: groups,
-              alignment: BarChartAlignment.spaceAround,
-              gridData: FlGridData(
-                show: true,
-                drawVerticalLine: false,
-                horizontalInterval: 2,
-                getDrawingHorizontalLine: (_) => FlLine(
-                  color: theme.dividerColor.withValues(alpha: 0.3),
-                  strokeWidth: 1,
-                ),
-              ),
-              borderData: FlBorderData(show: false),
-              titlesData: FlTitlesData(
-                bottomTitles: AxisTitles(
-                  sideTitles: SideTitles(
-                    showTitles: true,
-                    getTitlesWidget: (v, _) {
-                      final idx = v.toInt();
-                      if (idx < 0 || idx >= history.length) {
-                        return const SizedBox.shrink();
-                      }
-                      return Text(
-                        _day(history[idx].date as DateTime),
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          fontSize: 9,
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                      );
-                    },
-                  ),
-                ),
-                leftTitles: AxisTitles(
-                  sideTitles: SideTitles(
-                    showTitles: true,
-                    reservedSize: 28,
-                    interval: 2,
-                    getTitlesWidget: (v, _) => Text(
-                      '${v.toStringAsFixed(0)}kg',
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        fontSize: 8,
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ),
-                ),
-                topTitles: const AxisTitles(
-                  sideTitles: SideTitles(showTitles: false),
-                ),
-                rightTitles: const AxisTitles(
-                  sideTitles: SideTitles(showTitles: false),
-                ),
-              ),
-              barTouchData: BarTouchData(
-                touchTooltipData: BarTouchTooltipData(
-                  getTooltipColor: (_) => theme.colorScheme.inverseSurface,
-                  getTooltipItem: (group, gi, rod, ri) => BarTooltipItem(
-                    '${rod.toY.toStringAsFixed(1)} kg',
-                    TextStyle(
-                      color: theme.colorScheme.onInverseSurface,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
     );
   }
 }

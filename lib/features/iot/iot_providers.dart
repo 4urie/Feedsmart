@@ -27,11 +27,15 @@ class AirQualityReading {
 class DeviceConnectionStatus {
   static const offlineAfter = Duration(seconds: 60);
 
+  final String deviceName;
   final DateTime? lastSeenAt;
+  final int? wifiRssi;
   final bool hasLiveSource;
 
   const DeviceConnectionStatus({
+    this.deviceName = 'FeedSmart Feeder 1',
     required this.lastSeenAt,
+    this.wifiRssi,
     required this.hasLiveSource,
   });
 
@@ -57,6 +61,14 @@ class DeviceConnectionStatus {
 
   String get offlineMessage =>
       'ESP32 is offline. Feeding will continue using saved local schedule.';
+
+  String get wifiSignalLabel {
+    final rssi = wifiRssi;
+    if (rssi == null) return 'WiFi signal unavailable';
+    if (rssi >= -60) return 'WiFi signal good ($rssi dBm)';
+    if (rssi >= -75) return 'WiFi signal fair ($rssi dBm)';
+    return 'WiFi signal weak ($rssi dBm)';
+  }
 }
 
 /// Exposes MockIotService singleton as a provider so screens can
@@ -103,17 +115,24 @@ Future<DeviceConnectionStatus> _fetchDeviceConnectionStatus() async {
   }
 
   DateTime? latest;
+  String deviceName = 'FeedSmart Feeder 1';
+  int? wifiRssi;
 
   try {
     final List<dynamic> deviceRows = await client
         .from('devices')
-        .select('last_seen_at')
+        .select('name, last_seen_at, wifi_rssi')
         .eq('device_id', 'esp32_1')
         .limit(1);
 
     if (deviceRows.isNotEmpty) {
       final row = Map<String, dynamic>.from(deviceRows.first as Map);
+      final name = row['name']?.toString().trim();
+      if (name != null && name.isNotEmpty) {
+        deviceName = name;
+      }
       latest = _parseDate(row['last_seen_at']);
+      wifiRssi = _toInt(row['wifi_rssi']);
     }
   } catch (_) {
     // Fall back to sensor/power freshness for older schemas.
@@ -150,7 +169,9 @@ Future<DeviceConnectionStatus> _fetchDeviceConnectionStatus() async {
   }
 
   final status = DeviceConnectionStatus(
+    deviceName: deviceName,
     lastSeenAt: latest,
+    wifiRssi: wifiRssi,
     hasLiveSource: latest != null,
   );
 
@@ -500,6 +521,13 @@ double _toDouble(dynamic value) {
   if (value is num) return value.toDouble();
   if (value is String) return double.tryParse(value) ?? 0;
   return 0;
+}
+
+int? _toInt(dynamic value) {
+  if (value is int) return value;
+  if (value is num) return value.toInt();
+  if (value is String) return int.tryParse(value);
+  return null;
 }
 
 DateTime? _parseDate(dynamic value) {

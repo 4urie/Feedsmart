@@ -2,13 +2,12 @@ import 'package:flutter/material.dart';
 
 import '../domain/health_guide_entry.dart';
 
-/// Card for one panel guide entry, used by the Guide tab and (in dense
-/// mode) by the pig detail health section.
+/// Expandable reference card, also used in the pig detail health section.
 class HealthGuideEntryCard extends StatelessWidget {
   final HealthGuideEntry entry;
   final VoidCallback? onAddReminder;
 
-  /// Compact layout for embedded use (smaller padding, no source line).
+  /// Smaller padding for embedded use.
   final bool dense;
 
   const HealthGuideEntryCard({
@@ -24,117 +23,185 @@ class HealthGuideEntryCard extends StatelessWidget {
     final cs = theme.colorScheme;
     final conditional = entry.isConditional;
     final accent = conditional ? Colors.orange.shade700 : Colors.teal.shade600;
+    final padding = dense ? 12.0 : 14.0;
+    // Shorten only the preview; the full panel text stays in the details.
+    final summary = entry.title.split(' upang ').first;
+    final timing = entry.notes.startsWith('Timing: ')
+        ? entry.notes.substring('Timing: '.length)
+        : null;
 
     return Card(
       elevation: 0,
       margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
       color: cs.surfaceContainerHighest,
-      child: Padding(
-        padding: EdgeInsets.all(dense ? 12 : 14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              decoration: BoxDecoration(
-                color: accent.withValues(alpha: 0.15),
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
+      child: ExpansionTile(
+        key: PageStorageKey('health-guide-${entry.id}'),
+        tilePadding: EdgeInsets.symmetric(horizontal: padding, vertical: 4),
+        childrenPadding: EdgeInsets.fromLTRB(padding, 0, padding, padding),
+        expandedCrossAxisAlignment: CrossAxisAlignment.start,
+        shape: const Border(),
+        collapsedShape: const Border(),
+        title: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
                 children: [
-                  Icon(
-                    conditional ? Icons.flag_outlined : Icons.cake_outlined,
-                    size: 13,
+                  _GuideBadge(
+                    icon: conditional
+                        ? Icons.flag_outlined
+                        : Icons.cake_outlined,
+                    label: conditional ? 'Conditional' : entry.ageLabel,
                     color: accent,
                   ),
-                  const SizedBox(width: 5),
-                  Text(
-                    conditional
-                        ? 'Conditional — verify with veterinarian'
-                        : entry.ageLabel,
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: accent,
-                      fontWeight: FontWeight.w700,
+                  if (timing != null)
+                    _GuideBadge(
+                      icon: Icons.schedule,
+                      label: timing,
+                      color: cs.primary,
                     ),
-                  ),
                 ],
               ),
-            ),
+              const SizedBox(height: 8),
+              Text(
+                summary,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+        ),
+        children: [
+          const Divider(height: 16),
+          Text(entry.title, style: theme.textTheme.bodyMedium),
+          if (conditional) ...[
             const SizedBox(height: 8),
             Text(
-              entry.title,
-              style: theme.textTheme.titleSmall
-                  ?.copyWith(fontWeight: FontWeight.w700),
+              'Confirm with a veterinarian.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: accent,
+                fontWeight: FontWeight.w600,
+              ),
             ),
-            if (entry.dosage.isNotEmpty) ...[
-              const SizedBox(height: 6),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(Icons.medication_outlined,
-                      size: 16, color: cs.onSurfaceVariant),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      'Dosage: ${entry.dosage}',
-                      style: theme.textTheme.bodySmall
-                          ?.copyWith(fontWeight: FontWeight.w600),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-            if (entry.instructions.isNotEmpty) ...[
-              const SizedBox(height: 6),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(Icons.format_list_bulleted,
-                      size: 16, color: cs.onSurfaceVariant),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      entry.instructions,
-                      style: theme.textTheme.bodySmall,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-            if (entry.notes.isNotEmpty) ...[
-              const SizedBox(height: 6),
-              Text(
-                entry.notes,
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: Colors.orange.shade800,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-            if (!dense) ...[
-              const SizedBox(height: 4),
-              Text(
-                entry.source,
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: cs.onSurfaceVariant,
-                  fontStyle: FontStyle.italic,
-                ),
-              ),
-            ],
-            if (onAddReminder != null) ...[
-              const SizedBox(height: 4),
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton.icon(
-                  onPressed: onAddReminder,
-                  icon: const Icon(Icons.add_alarm_outlined, size: 16),
-                  label: const Text('Add Reminder'),
-                ),
-              ),
-            ],
           ],
-        ),
+          if (entry.dosage.isNotEmpty)
+            _GuideDetail(
+              icon: Icons.medication_outlined,
+              label: 'Dosage',
+              text: entry.dosage,
+            ),
+          if (entry.instructions.isNotEmpty)
+            _GuideDetail(
+              icon: Icons.format_list_bulleted,
+              label: 'Instructions',
+              text: entry.instructions,
+            ),
+          if (entry.notes.isNotEmpty)
+            _GuideDetail(
+              icon: Icons.info_outline,
+              label: 'Notes',
+              text: entry.notes,
+            ),
+          if (onAddReminder != null) ...[
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                onPressed: onAddReminder,
+                icon: const Icon(Icons.add_alarm_outlined, size: 16),
+                label: const Text('Add Reminder'),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _GuideBadge extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final Color color;
+
+  const _GuideBadge({
+    required this.icon,
+    required this.label,
+    required this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.15),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 13, color: color),
+          const SizedBox(width: 5),
+          Flexible(
+            child: Text(
+              label,
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                color: color,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _GuideDetail extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final String text;
+
+  const _GuideDetail({
+    required this.icon,
+    required this.label,
+    required this.text,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 18, color: theme.colorScheme.onSurfaceVariant),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(text, style: theme.textTheme.bodySmall),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -47,6 +47,8 @@ String password = "";
 const char* supabaseUrl = "https://luhfobvydecwvgleqnpm.supabase.co"; // no trailing slash
 const char* supabaseAnonKey = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imx1aGZvYnZ5ZGVjd3ZnbGVxbnBtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzg5MTYxMzMsImV4cCI6MjA5NDQ5MjEzM30.pRdQ6Riio8kuRi1rBuaSO8djc-N-dhtS3uEAkeQxonc"; // rotate this key after testing
 const char* deviceId = "esp32_1";
+const char* deviceName = "FeedSmart Feeder 1";
+const char* firmwareVersion = "feedsmart-ap-1.0.0";
 
 // ===== DC Motor Driver =====
 const int MOTOR_RPWM = 27;
@@ -101,6 +103,8 @@ const double minFeedDeltaKg = 1.0;
 // Live updates
 const unsigned long currentInterval = 30UL * 1000UL;
 unsigned long lastCurrentAt = 0;
+const unsigned long heartbeatInterval = 30UL * 1000UL;
+unsigned long lastHeartbeatAt = 0;
 
 void startConfigPortal() {
   Serial.println("Starting AP Mode");
@@ -227,6 +231,13 @@ String isoNow() {
   return String(buf);
 }
 
+void waitForClock() {
+  unsigned long start = millis();
+  while (time(nullptr) < 1700000000 && millis() - start < 5000) {
+    delay(250);
+  }
+}
+
 String readUid() {
   if (!mfrc522.PICC_IsNewCardPresent()) return "";
   if (!mfrc522.PICC_ReadCardSerial()) return "";
@@ -263,6 +274,33 @@ void postRfidScan(const String& uid) {
   int code = http.POST(body);
 
   Serial.print("RFID POST code: ");
+  Serial.println(code);
+
+  http.end();
+}
+
+void sendHeartbeat() {
+  if (WiFi.status() != WL_CONNECTED) return;
+
+  String url = String(supabaseUrl) + "/rest/v1/devices?on_conflict=device_id";
+
+  HTTPClient http;
+  http.begin(url);
+  http.addHeader("apikey", supabaseAnonKey);
+  http.addHeader("Authorization", String("Bearer ") + supabaseAnonKey);
+  http.addHeader("Content-Type", "application/json");
+  http.addHeader("Prefer", "resolution=merge-duplicates,return=minimal");
+
+  String body = String("{\"device_id\":\"") + deviceId +
+                "\",\"name\":\"" + deviceName +
+                "\",\"last_seen_at\":\"" + isoNow() +
+                "\",\"firmware_version\":\"" + firmwareVersion +
+                "\",\"wifi_rssi\":" + String(WiFi.RSSI()) +
+                ",\"online\":true}";
+
+  int code = http.POST(body);
+
+  Serial.print("HEARTBEAT code: ");
   Serial.println(code);
 
   http.end();
@@ -371,6 +409,8 @@ stopMotor();
   connectWiFi();
 
   configTime(0, 0, "pool.ntp.org", "time.nist.gov");
+  waitForClock();
+  sendHeartbeat();
 
   Serial.println("Ready");
 }
@@ -383,6 +423,12 @@ void loop() {
       millis() - lastWifiAttempt >= wifiRetryInterval) {
     lastWifiAttempt = millis();
     connectWiFi();
+  }
+
+  if (WiFi.status() == WL_CONNECTED &&
+      millis() - lastHeartbeatAt >= heartbeatInterval) {
+    lastHeartbeatAt = millis();
+    sendHeartbeat();
   }
 
   String uid = readUid();

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/supabase_config.dart';
 import 'auth_providers.dart';
+import 'login_error_message.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
@@ -41,7 +42,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   }
 
   Future<void> _submit() async {
+    if (ref.read(authNotifierProvider).isLoading) return;
     if (!(_formKey.currentState?.validate() ?? false)) return;
+    FocusScope.of(context).unfocus();
     await ref
         .read(authNotifierProvider.notifier)
         .login(_userCtrl.text.trim(), _passCtrl.text);
@@ -51,17 +54,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-
-    ref.listen<AsyncValue<dynamic>>(authNotifierProvider, (prev, next) {
-      next.whenOrNull(
-        error: (e, _) => ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(e.toString()),
-            backgroundColor: cs.error,
-          ),
-        ),
-      );
-    });
 
     final authState = ref.watch(authNotifierProvider);
     final isLoading = authState.isLoading;
@@ -117,17 +109,20 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     // ── Form ──────────────────────────────────────────────
                     TextFormField(
                       controller: _userCtrl,
+                      enabled: !isLoading,
                       decoration: const InputDecoration(
-                        labelText: 'Username',
+                        labelText: 'Username or email',
                         prefixIcon: Icon(Icons.person_outline),
                       ),
                       textInputAction: TextInputAction.next,
-                      validator: (v) =>
-                          (v == null || v.trim().isEmpty) ? 'Enter username' : null,
+                      validator: (v) => (v == null || v.trim().isEmpty)
+                          ? 'Enter your username or email'
+                          : null,
                     ),
                     const SizedBox(height: 14),
                     TextFormField(
                       controller: _passCtrl,
+                      enabled: !isLoading,
                       obscureText: _obscure,
                       decoration: InputDecoration(
                         labelText: 'Password',
@@ -138,8 +133,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                 ? Icons.visibility_outlined
                                 : Icons.visibility_off_outlined,
                           ),
-                          onPressed: () =>
-                              setState(() => _obscure = !_obscure),
+                          onPressed: isLoading
+                              ? null
+                              : () => setState(() => _obscure = !_obscure),
                         ),
                       ),
                       textInputAction: TextInputAction.done,
@@ -148,6 +144,38 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           (v == null || v.isEmpty) ? 'Enter password' : null,
                     ),
                     const SizedBox(height: 24),
+
+                    if (authState.hasError && !isLoading) ...[
+                      Semantics(
+                        liveRegion: true,
+                        child: Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: cs.errorContainer,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(
+                                Icons.error_outline,
+                                color: cs.onErrorContainer,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  loginErrorMessage(authState.error!),
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    color: cs.onErrorContainer,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                    ],
 
                     FilledButton.icon(
                       onPressed: isLoading ? null : _submit,
@@ -161,19 +189,22 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               ),
                             )
                           : const Icon(Icons.login),
-                      label: const Text('Sign In'),
+                      label: Text(isLoading ? 'Signing in...' : 'Sign In'),
                     ),
                     const SizedBox(height: 12),
 
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
+                    Wrap(
+                      alignment: WrapAlignment.center,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         Text(
                           "Don't have an account?",
                           style: theme.textTheme.bodySmall,
                         ),
                         TextButton(
-                          onPressed: () => context.go('/register'),
+                          onPressed: isLoading
+                              ? null
+                              : () => context.go('/register'),
                           child: const Text('Register'),
                         ),
                       ],

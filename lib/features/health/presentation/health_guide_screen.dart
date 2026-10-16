@@ -101,17 +101,36 @@ class _DisclaimerBanner extends StatelessWidget {
         ),
       ),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Icon(Icons.health_and_safety_outlined, color: color, size: 20),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
-              kHealthGuideDisclaimer,
+              'Reference only. Confirm care with a veterinarian.',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: color,
                 fontWeight: FontWeight.w600,
                 height: 1.4,
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Read full notice',
+            icon: Icon(Icons.info_outline, color: color, size: 20),
+            onPressed: () => showDialog<void>(
+              context: context,
+              builder: (dialogContext) => AlertDialog(
+                title: const Text('About this guide'),
+                content: const SingleChildScrollView(
+                  child: Text(kHealthGuideDisclaimer),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.of(dialogContext).pop(),
+                    child: const Text('Close'),
+                  ),
+                ],
               ),
             ),
           ),
@@ -193,7 +212,7 @@ class _GuideTabState extends ConsumerState<_GuideTab> {
         if (sections.isNotEmpty) ...[
           const SizedBox(height: 6),
           Text(
-            kHealthGuideSource,
+            filteredEntries.map((entry) => entry.source).toSet().join('\n'),
             textAlign: TextAlign.center,
             style: theme.textTheme.labelSmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,

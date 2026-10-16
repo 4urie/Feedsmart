@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/supabase_config.dart';
 import '../domain/app_user.dart';
+import '../domain/login_failure.dart';
 import '../domain/user_permission.dart';
 import '../domain/user_role.dart';
 
@@ -29,7 +30,7 @@ class AuthRepository {
     final key = username.toLowerCase().trim();
     final entry = _demoUsers[key];
     if (entry == null || entry.password != password) {
-      throw Exception('Invalid username or password');
+      throw LoginFailure.invalidCredentials;
     }
     final user = AppUser(
       id: 'user_$key',
@@ -134,7 +135,7 @@ class AuthRepository {
       password: password,
     );
     final user = response.user;
-    if (user == null) throw Exception('Invalid username or password');
+    if (user == null) throw LoginFailure.invalidCredentials;
 
     final appUser = await _profileForAuthUser(user.id);
     await _persistSession(appUser);
@@ -208,7 +209,7 @@ class AuthRepository {
     final isActive = row['is_active'] as bool? ?? true;
     if (!isActive) {
       await client.auth.signOut();
-      throw Exception('This account has been disabled. Contact your admin.');
+      throw LoginFailure.accountDisabled;
     }
 
     final profile = Map<String, dynamic>.from(row);
