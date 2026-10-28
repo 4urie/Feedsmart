@@ -44,7 +44,7 @@ class _FeederControlCardState extends ConsumerState<FeederControlCard> {
     final demo = repository == null;
     final state = ref.watch(feederStatusProvider(target.number));
     final snapshot = state.valueOrNull;
-    final timed = !demo && target.number == 2 && snapshot?.calibrated != true;
+    final timed = !demo && target.usesWeight && snapshot?.calibrated != true;
     final statusError = state.hasError;
     final reason = demo
         ? null
@@ -147,7 +147,7 @@ class _FeederControlCardState extends ConsumerState<FeederControlCard> {
     final grams = int.tryParse(_amount.text.trim());
     final timed =
         ref.read(feederRepositoryProvider) != null &&
-        target.number == 2 &&
+        target.usesWeight &&
         ref.read(feederStatusProvider(target.number)).valueOrNull?.calibrated !=
             true;
     if (target.usesWeight &&

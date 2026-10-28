@@ -53,9 +53,6 @@ class FeederSnapshot {
     if (isBusy) return 'A feeding is already waiting or running.';
     if (!isOnline) return 'Feeder offline. Check its power and Wi-Fi.';
     if (target.usesWeight) {
-      if (target.number != 2 && calibrated != true) {
-        return 'Calibrate this feeder before dispensing.';
-      }
       if (calibrated == true && scaleMode != 'hopper' && scaleMode != 'tray') {
         return 'Choose the scale position during feeder setup.';
       }

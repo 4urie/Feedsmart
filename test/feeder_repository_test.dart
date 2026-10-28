@@ -49,6 +49,16 @@ void main() {
     expect(backend.inserts.single['device_id'], 'esp32_2');
   });
 
+  test('uncalibrated Feeder 3 queues a bounded timed dispense', () async {
+    backend.assignedId = 'feeder_3';
+    backend.calibrated = false;
+    backend.mode = 'unset';
+    await repository.enqueue(cageId: 'cage', grams: 0, durationSeconds: 5);
+    expect(backend.inserts.single['grams'], 0);
+    expect(backend.inserts.single['duration_seconds'], 5);
+    expect(backend.inserts.single['device_id'], 'esp32_3');
+  });
+
   test('unknown feeder never falls back to Feeder 1', () async {
     backend.assignedId = 'misspelled-feeder';
     await expectLater(
@@ -68,7 +78,7 @@ void main() {
   });
 
   test(
-    'offline, uncalibrated, disarmed and unset scale cannot receive portions',
+    'offline, disarmed and unset calibrated scale cannot receive portions',
     () async {
       backend.online = false;
       await expectLater(
@@ -76,12 +86,6 @@ void main() {
         throwsFormatException,
       );
       backend.online = true;
-      backend.calibrated = false;
-      await expectLater(
-        repository.enqueue(cageId: 'cage'),
-        throwsFormatException,
-      );
-      backend.calibrated = true;
       backend.armed = false;
       await expectLater(
         repository.enqueue(cageId: 'cage'),

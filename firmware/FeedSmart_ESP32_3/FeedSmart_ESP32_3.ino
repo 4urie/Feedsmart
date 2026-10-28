@@ -26,7 +26,7 @@ long offset[FEEDER_COUNT] = {0};
 bool tared[FEEDER_COUNT] = {false};
 int direction[FEEDER_COUNT] = {0}; // -1 hopper weight loss; +1 tray weight gain.
 bool pwmReady = true;
-bool armed = false; // Explicit arm after every boot; calibration first.
+bool armed = false; // Explicit arm after every boot.
 String serialLine;
 
 // No network requests run while a motor/feeding cycle is active.
@@ -35,6 +35,7 @@ Phase phase = IDLE;
 int active = -1;
 float target = 0, baseline = 0, delivered = 0, progress = 0;
 unsigned long started = 0, phaseAt = 0, pulseMs = 0, progressAt = 0;
+unsigned long timedRunMs = 0;
 unsigned long lastSampleAt = 0;
 int samples = 0;
 double total = 0;
@@ -98,6 +99,26 @@ void beginFeed(int i, float grams) {
   Serial.printf("Feeder %d: target %.1f g\n", FEEDER_NUMBER, grams);
 }
 
+bool validTimedRequest(int i, float seconds) {
+  return armed && pwmReady && phase == IDLE && i >= 0 && i < FEEDER_COUNT &&
+         isfinite(seconds) && seconds >= 1 && seconds <= 30;
+}
+
+void beginTimedFeed(int i, float seconds) {
+  motorsOff();
+  active = i;
+  delivered = 0;
+  timedRunMs = static_cast<unsigned long>(seconds * 1000);
+  digitalWrite(ENABLE[i], HIGH);
+  if (!ledcWrite(RPWM[i], MOTOR_PWM)) {
+    finish(false, "PWM write failed");
+    return;
+  }
+  phase = JOG;
+  started = phaseAt = millis();
+  Serial.printf("Feeder %d: timed dispense for %lu ms (grams unmeasured)\n", FEEDER_NUMBER, timedRunMs);
+}
+
 void startPulse() {
   motorsOff();
   pulseMs = target - delivered > 100 ? 350 : 80;
@@ -114,7 +135,7 @@ void updateFeed() {
   if (phase == IDLE) return;
   const unsigned long now = millis();
   if (phase == JOG) {
-    if (now - phaseAt >= JOG_DURATION_MS) finish(true, "motor jog complete");
+    if (now - phaseAt >= timedRunMs) finish(true, "timed motor run complete");
     return;
   }
   if (now - started >= MAX_FEED_MS) { finish(false, "time limit"); return; }
@@ -218,7 +239,7 @@ void handleLine(String line) {
   if (phase != IDLE) { Serial.println("Busy. Use stop."); return; }
   if (line == "arm") {
     armed = pwmReady;
-    Serial.println(armed ? "Armed. Calibrated/configured feeders can run." : "PWM fault.");
+    Serial.println(armed ? "Armed. Timed or calibrated feeding can run." : "PWM fault.");
     return;
   }
   char command[16] = {}, mode[16] = {};
@@ -241,6 +262,7 @@ void handleLine(String line) {
     if (!ledcWrite(RPWM[i], MOTOR_PWM)) { finish(false, "PWM write failed"); return; }
     phase = JOG;
     phaseAt = millis();
+    timedRunMs = JOG_DURATION_MS;
     Serial.printf("Feeder %d: jogging for %lu ms. Send stop to end early.\n", feeder, JOG_DURATION_MS);
     return;
   }
@@ -389,8 +411,11 @@ void serviceCloud() {
   const char* feederId = cmd["feeder_id"] | "";
   const char* action = cmd["action"] | "";
   float grams = cmd["grams"] | 0.0f;
+  float seconds = cmd["duration_seconds"] | 0.0f;
   int i = !strcmp(feederId, FEEDER_ID) ? 0 : -1;
-  bool valid = !strcmp(action, "feed") && validRequest(i, grams);
+  bool timed = grams == 0;
+  bool valid = !strcmp(action, "feed") &&
+    (timed ? validTimedRequest(i, seconds) : validRequest(i, grams));
   // Atomic pending -> processing transition; require the updated row back.
   code = request("PATCH", "feed_commands?id=eq." + idString + "&device_id=eq." + DEVICE_ID + "&status=eq.pending",
                  "{\"status\":\"processing\"}", response, "return=representation");
@@ -402,7 +427,10 @@ void serviceCloud() {
   }
   cloudId = idString;
   pendingStatus = "failed";
-  if (valid) beginFeed(i, grams);
+  if (valid) {
+    if (timed) beginTimedFeed(i, seconds);
+    else beginFeed(i, grams);
+  }
   else Serial.println("Cloud command rejected: feeder ID, amount or calibration/mode invalid.");
 }
 

@@ -88,7 +88,7 @@ class FeederRepository {
     final status = await fetchStatus(target);
     final reason = status.unavailableReason(target);
     if (reason != null) throw FormatException(reason);
-    final timed = target.number == 2 && status.calibrated != true;
+    final timed = target.usesWeight && status.calibrated != true;
     if (target.usesWeight && !timed && (grams < 20 || grams > 2000)) {
       throw const FormatException('Enter an amount from 20 to 2000 grams.');
     }

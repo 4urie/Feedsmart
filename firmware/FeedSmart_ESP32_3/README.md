@@ -9,6 +9,7 @@ It identifies as `esp32_3` / `feeder_3` and controls one motor and one HX711.
 - Current jog duration: **90 seconds**. Send `stop` to stop early, or change
   `JOG_DURATION_MS` to `3000` and re-upload for 3 seconds.
 - `stop`, then `read 3` checks the HX711; uncalibrated output is raw counts.
+- Until the load cell is calibrated, Feeder 3 accepts an armed cloud feeding command with `grams = 0` and a 1-30 second `duration_seconds`. This runs the motor for that time without measuring feed weight. Apply `supabase/connect_three_feeders.sql` again and upload this firmware before using the app's timed control. Calibrated feeding still uses grams.
 - Cloud is enabled in the prepared local folder. Credentials are in Git-ignored
   `secrets.h`; `secrets.example.h` is the template for another checkout.
 - Run the database migration before using cloud mode. Send `status` to inspect

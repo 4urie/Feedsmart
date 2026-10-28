@@ -41,13 +41,10 @@ begin
   if new.action <> 'feed' or new.status <> 'pending' then
     raise exception 'New commands must be pending feed requests';
   end if;
-  if expected_device = 'esp32_2' and
+  if expected_device in ('esp32_2', 'esp32_3') and
       not ((new.grams between 20 and 2000) or
            (new.grams = 0 and new.duration_seconds between 1 and 30)) then
     raise exception 'Use 20-2000 grams or a 1-30 second timed dispense';
-  end if;
-  if expected_device = 'esp32_3' and (new.grams < 20 or new.grams > 2000) then
-    raise exception 'Portion must be between 20 and 2000 grams';
   end if;
   if expected_device = 'esp32_1' and (new.duration_seconds < 1 or new.duration_seconds > 30) then
     raise exception 'Duration must be between 1 and 30 seconds';
