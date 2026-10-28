@@ -192,6 +192,19 @@ void handleLine(String line) {
       armed ? "armed" : "disarmed",
       tared[0] && isfinite(factor[0]) && fabsf(factor[0]) > 0.001f ? "calibrated" : "uncalibrated",
       direction[0] == -1 ? "hopper" : direction[0] == 1 ? "tray" : "not set");
+    Serial.printf("UTC clock: %lld (%s); WiFi RSSI: %d dBm; free heap: %u bytes\n",
+      static_cast<long long>(time(nullptr)),
+      time(nullptr) >= 1700000000 ? "synchronized" : "waiting for NTP",
+      WiFi.RSSI(), ESP.getFreeHeap());
+    if (WiFi.status() == WL_CONNECTED) {
+      String host = SUPABASE_URL;
+      host.replace("https://", "");
+      int slash = host.indexOf('/');
+      if (slash >= 0) host.remove(slash);
+      IPAddress address;
+      bool resolved = WiFi.hostByName(host.c_str(), address);
+      Serial.printf("Supabase DNS: %s\n", resolved ? address.toString().c_str() : "FAILED");
+    }
     return;
   }
   heartbeatDirty = true;
@@ -282,19 +295,27 @@ void serviceSerial() {
 
 int request(const char* method, const String& path, const String& body,
             String& response, const char* prefer) {
-  if (!cloudReady || WiFi.status() != WL_CONNECTED || time(nullptr) < 1700000000) return -1;
+  if (!cloudReady) return -101;
+  if (WiFi.status() != WL_CONNECTED) return -102;
+  if (time(nullptr) < 1700000000) return -103;
   WiFiClientSecure client;
   client.setCACert(SUPABASE_ROOT_CA);
-  client.setHandshakeTimeout(5);
+  client.setHandshakeTimeout(12);
   HTTPClient http;
-  http.setConnectTimeout(3000);
-  http.setTimeout(3000);
-  if (!http.begin(client, String(SUPABASE_URL) + "/rest/v1/" + path)) return -1;
+  http.setConnectTimeout(10000);
+  http.setTimeout(10000);
+  if (!http.begin(client, String(SUPABASE_URL) + "/rest/v1/" + path)) return -104;
   http.addHeader("apikey", SUPABASE_ANON_KEY);
   http.addHeader("Authorization", String("Bearer ") + SUPABASE_ANON_KEY);
   http.addHeader("Content-Type", "application/json");
   http.addHeader("Prefer", prefer);
   int code = http.sendRequest(method, body);
+  if (code < 0) {
+    char tlsMessage[160] = {};
+    int tlsCode = client.lastError(tlsMessage, sizeof(tlsMessage));
+    Serial.printf("Cloud request error %d (%s); TLS %d (%s)\n", code,
+      http.errorToString(code).c_str(), tlsCode, tlsMessage);
+  }
   response = http.getString();
   http.end();
   return code;

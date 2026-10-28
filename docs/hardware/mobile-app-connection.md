@@ -45,8 +45,13 @@ status
 
 Look for Wi-Fi connected and a heartbeat message with HTTP **200, 201 or 204**.
 If you see HTTP 400, check that the new database columns exist; 401/403 suggests
-credentials or policy setup. Negative codes can indicate Wi-Fi, time or TLS
-failure. Do not switch off certificate verification to hide an HTTPS error.
+credentials or policy setup. `status` now shows the UTC clock, Wi-Fi signal,
+free memory and Supabase DNS lookup. A heartbeat of **-103** means the clock
+has not synchronized through NTP; **-1** is an HTTPS connection failure and
+prints the underlying TLS error. **-101** means cloud setup is incomplete,
+**-102** means Wi-Fi dropped, and **-104** means the URL could not be opened.
+If DNS fails, check internet access and DNS on that board's Wi-Fi network.
+Do not switch off certificate verification to hide an HTTPS error.
 
 Feeding remains disarmed after every boot. If scales are mounted and calibrated,
 confirm the correct mode (`mode 2 hopper` or `mode 2 tray`, with `3` on board #3),
