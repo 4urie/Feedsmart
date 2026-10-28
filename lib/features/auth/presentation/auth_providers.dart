@@ -32,12 +32,13 @@ class AuthNotifier extends StateNotifier<AsyncValue<AppUser?>> {
   }
 
   Future<void> login(String username, String password) async {
+    if (state.isLoading) return;
     state = const AsyncLoading();
     try {
       final user = await _repo.login(username, password);
-      state = AsyncData(user);
+      if (mounted) state = AsyncData(user);
     } catch (e, st) {
-      state = AsyncError(e, st);
+      if (mounted) state = AsyncError(e, st);
     }
   }
 

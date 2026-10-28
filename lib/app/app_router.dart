@@ -48,7 +48,7 @@ class _RouterNotifier extends ChangeNotifier {
         state.fullPath == '/login' || state.fullPath == '/register';
 
     // Wait on splash only while session is being restored.
-    if (isLoading) return isSplash ? null : '/splash';
+    if (isLoading) return isSplash || isAuthPath ? null : '/splash';
 
     // Unauthenticated: stay on login/register only; leave splash once load finishes.
     if (user == null) {

@@ -1,0 +1,400 @@
+// ESP32-WROOM-32, Arduino ESP32 core 3.x.
+// Libraries: HX711 Arduino Library by Bogdan Necula, ArduinoJson 7.x.
+#include <Arduino.h>
+#include <WiFi.h>
+#include <WiFiClientSecure.h>
+#include <HTTPClient.h>
+#include <ArduinoJson.h>
+#include <Preferences.h>
+#include <HX711.h>
+#include <math.h>
+#include <time.h>
+#include "config.h"
+
+// Index 0 = Feeder 2; index 1 = Feeder 3. GPIO numbers, not header positions.
+const uint8_t RPWM[] = {27, 26};
+const uint8_t LPWM[] = {14, 13};
+const uint8_t ENABLE[] = {25, 33}; // Each goes to BOTH R_EN and L_EN.
+const uint8_t DOUT[] = {34, 35};
+const uint8_t HX_SCK[] = {32, 23};
+HX711 scales[2];
+Preferences prefs;
+float factor[2] = {0, 0}; // Raw ADC counts per gram; signed.
+long offset[2] = {0, 0};
+bool tared[2] = {false, false};
+int direction[2] = {0, 0}; // -1 hopper weight loss; +1 tray weight gain.
+bool pwmReady = true;
+bool armed = false; // Explicit arm after every boot; calibration first.
+String serialLine;
+
+// No network requests run while a motor/feeding cycle is active.
+enum Phase { IDLE, BASELINE, PULSE, SETTLING, MEASURE, JOG };
+Phase phase = IDLE;
+int active = -1;
+float target = 0, baseline = 0, delivered = 0, progress = 0;
+unsigned long started = 0, phaseAt = 0, pulseMs = 0, progressAt = 0;
+unsigned long lastSampleAt = 0;
+int samples = 0;
+double total = 0;
+float lowest = 0, highest = 0;
+String cloudId;
+String pendingStatus;
+bool cloudReady = false;
+unsigned long lastPoll = 0, lastHeartbeat = 0, lastReconnect = 0;
+
+String key(const char* prefix, int i) { return String(prefix) + String(i); }
+
+void motorsOff() {
+  for (int i = 0; i < 2; ++i) {
+    digitalWrite(ENABLE[i], LOW);
+    if (pwmReady) ledcWrite(RPWM[i], 0);
+    digitalWrite(LPWM[i], LOW);
+  }
+}
+
+void resetSamples() {
+  samples = 0;
+  total = 0;
+  lowest = INFINITY;
+  highest = -INFINITY;
+}
+
+bool readRaw(int i, long& raw) {
+  if (!scales[i].is_ready()) return false;
+  raw = scales[i].read();
+  return raw > -8388600L && raw < 8388600L;
+}
+
+void finish(bool success, const char* reason) {
+  motorsOff();
+  Serial.printf("Feeder %d: %s; measured %.1f g; %s\n",
+                active + 2, success ? "DONE" : "FAILED", delivered, reason);
+  phase = IDLE;
+  active = -1;
+  if (cloudId.length()) {
+    pendingStatus = success ? "done" : "failed";
+    prefs.putString("result", pendingStatus);
+  }
+}
+
+bool validRequest(int i, float grams) {
+  return armed && pwmReady && phase == IDLE && i >= 0 && i < 2 &&
+         tared[i] && isfinite(factor[i]) && fabsf(factor[i]) > 0.001f &&
+         direction[i] != 0 && isfinite(grams) && grams >= 20 &&
+         grams <= MAX_PORTION_G;
+}
+
+void beginFeed(int i, float grams) {
+  active = i;
+  target = grams;
+  delivered = progress = 0;
+  started = phaseAt = progressAt = lastSampleAt = millis();
+  resetSamples();
+  phase = BASELINE;
+  Serial.printf("Feeder %d: target %.1f g\n", i + 2, grams);
+}
+
+void startPulse() {
+  motorsOff();
+  pulseMs = target - delivered > 100 ? 350 : 80;
+  digitalWrite(ENABLE[active], HIGH);
+  if (!ledcWrite(RPWM[active], MOTOR_PWM)) {
+    finish(false, "PWM write failed");
+    return;
+  }
+  phaseAt = millis();
+  phase = PULSE;
+}
+
+void updateFeed() {
+  if (phase == IDLE) return;
+  const unsigned long now = millis();
+  if (phase == JOG) {
+    if (now - phaseAt >= JOG_DURATION_MS) finish(true, "motor jog complete");
+    return;
+  }
+  if (now - started >= MAX_FEED_MS) { finish(false, "time limit"); return; }
+  if (phase == PULSE && now - phaseAt >= pulseMs) {
+    motorsOff();
+    phase = SETTLING;
+    phaseAt = now;
+  }
+  // Drain readings during vibration/settling so the next window is fresh.
+  long raw;
+  const bool ready = readRaw(active, raw);
+  if (ready) lastSampleAt = now;
+  if (now - lastSampleAt > 1500) { finish(false, "HX711 missing/saturated"); return; }
+  if (phase == SETTLING) {
+    if (now - phaseAt >= 700) {
+      resetSamples();
+      phase = MEASURE;
+      phaseAt = now;
+    }
+    return;
+  }
+  if (phase != BASELINE && phase != MEASURE) return;
+  if (now - phaseAt > 5000) { finish(false, "unstable scale"); return; }
+  if (!ready) return;
+  float grams = (double(raw) - offset[active]) / factor[active];
+  if (!isfinite(grams)) { finish(false, "invalid weight"); return; }
+  lowest = fminf(lowest, grams);
+  highest = fmaxf(highest, grams);
+  total += grams;
+  if (++samples < 5) return;
+  const float average = total / samples;
+  const bool stable = highest - lowest <= STABLE_SPREAD_G;
+  resetSamples();
+  if (!stable) return;
+  if (phase == BASELINE) {
+    baseline = average;
+    if (direction[active] == -1 && baseline < target) {
+      finish(false, "insufficient hopper feed"); return;
+    }
+    progressAt = now;
+    startPulse();
+    return;
+  }
+  delivered = direction[active] * (average - baseline);
+  if (delivered < -20) { finish(false, "weight moved in wrong direction"); return; }
+  if (delivered > target + fmaxf(50, target * 0.15f)) {
+    finish(false, "overshoot: shorten pulses/check scale"); return;
+  }
+  if (delivered >= target - TARGET_TOLERANCE_G) { finish(true, "target reached"); return; }
+  if (delivered >= progress + 5) { progress = delivered; progressAt = now; }
+  if (now - progressAt > 8000) { finish(false, "no feed flow"); return; }
+  startPulse();
+}
+
+// Calibration only runs with motors disabled and controller disarmed.
+bool averageRaw(int i, double& average) {
+  double sum = 0;
+  for (int n = 0; n < 10; ++n) {
+    if (!scales[i].wait_ready_timeout(1000, 1)) return false;
+    long raw;
+    if (!readRaw(i, raw)) return false;
+    sum += raw;
+  }
+  average = sum / 10;
+  return true;
+}
+
+void handleLine(String line) {
+  line.trim();
+  if (line == "stop") {
+    armed = false;
+    if (phase != IDLE) finish(false, "operator stop");
+    motorsOff();
+    Serial.println("Disarmed.");
+    return;
+  }
+  if (phase != IDLE) { Serial.println("Busy. Use stop."); return; }
+  if (line == "arm") {
+    armed = pwmReady;
+    Serial.println(armed ? "Armed. Calibrated/configured feeders can run." : "PWM fault.");
+    return;
+  }
+  char command[16] = {}, mode[16] = {};
+  int feeder = 0;
+  float value = 0;
+  sscanf(line.c_str(), "%15s %d", command, &feeder);
+  int i = feeder - 2;
+  if (i < 0 || i > 1) {
+    Serial.println("Commands: tare 2 | cal 2 1000 | mode 2 hopper/tray | read 2 | arm | jog 2 | feed 2 50 | stop. Use 3 for Feeder 3.");
+    return;
+  }
+  if (!strcmp(command, "jog")) {
+    if (!armed || !pwmReady || cloudId.length()) { Serial.println("Jog rejected: arm first; resolve pending cloud result."); return; }
+    motorsOff();
+    active = i;
+    delivered = 0;
+    digitalWrite(ENABLE[i], HIGH);
+    if (!ledcWrite(RPWM[i], MOTOR_PWM)) { finish(false, "PWM write failed"); return; }
+    phase = JOG;
+    phaseAt = millis();
+    Serial.printf("Feeder %d: jogging for %lu ms. Send stop to end early.\n", feeder, JOG_DURATION_MS);
+    return;
+  }
+  if (!strcmp(command, "feed")) {
+    sscanf(line.c_str(), "%15s %d %f", command, &feeder, &value);
+    if (cloudId.length() || !validRequest(i, value)) Serial.println("Rejected: check arm, calibration, mode, amount, pending cloud result.");
+    else beginFeed(i, value);
+    return;
+  }
+  if (armed) { Serial.println("Send stop before calibration/settings/read."); return; }
+  if (!strcmp(command, "mode")) {
+    sscanf(line.c_str(), "%15s %d %15s", command, &feeder, mode);
+    int d = !strcmp(mode, "hopper") ? -1 : !strcmp(mode, "tray") ? 1 : 0;
+    if (!d) { Serial.println("Use hopper or tray."); return; }
+    direction[i] = d;
+    prefs.putInt(key("mode", i).c_str(), d);
+    Serial.println("Mode saved.");
+    return;
+  }
+  double raw;
+  if (!averageRaw(i, raw)) { Serial.println("HX711 unavailable/saturated."); return; }
+  if (!strcmp(command, "tare")) {
+    offset[i] = lround(raw);
+    tared[i] = true;
+    prefs.putLong(key("zero", i).c_str(), offset[i]);
+    prefs.putBool(key("tare", i).c_str(), true);
+    Serial.println("Empty platform/container zero saved. No automatic boot tare.");
+  } else if (!strcmp(command, "cal")) {
+    sscanf(line.c_str(), "%15s %d %f", command, &feeder, &value);
+    if (!tared[i] || !isfinite(value) || value <= 0 || fabs(raw - offset[i]) < 100) {
+      Serial.println("Tare empty first, then add known grams and use cal."); return;
+    }
+    factor[i] = (raw - offset[i]) / value;
+    prefs.putFloat(key("factor", i).c_str(), factor[i]);
+    Serial.printf("Saved factor %.6f counts/g. Remove mass and verify read.\n", factor[i]);
+  } else if (!strcmp(command, "read")) {
+    if (fabsf(factor[i]) > 0.001f) Serial.printf("Feeder %d: %.1f g\n", feeder, (raw - offset[i]) / factor[i]);
+    else Serial.printf("Uncalibrated raw ADC: %.0f\n", raw);
+  } else Serial.println("Unknown command.");
+}
+
+void serviceSerial() {
+  while (Serial.available()) {
+    char c = Serial.read();
+    if (c == '\n') { handleLine(serialLine); serialLine = ""; }
+    else if (c != '\r') {
+      if (serialLine.length() < 96) serialLine += c;
+      else serialLine = "";
+    }
+  }
+}
+
+int request(const char* method, const String& path, const String& body,
+            String& response, const char* prefer) {
+  if (!cloudReady || WiFi.status() != WL_CONNECTED || time(nullptr) < 1700000000) return -1;
+  WiFiClientSecure client;
+  client.setCACert(SUPABASE_ROOT_CA);
+  client.setHandshakeTimeout(5);
+  HTTPClient http;
+  http.setConnectTimeout(3000);
+  http.setTimeout(3000);
+  if (!http.begin(client, String(SUPABASE_URL) + "/rest/v1/" + path)) return -1;
+  http.addHeader("apikey", SUPABASE_ANON_KEY);
+  http.addHeader("Authorization", String("Bearer ") + SUPABASE_ANON_KEY);
+  http.addHeader("Content-Type", "application/json");
+  http.addHeader("Prefer", prefer);
+  int code = http.sendRequest(method, body);
+  response = http.getString();
+  http.end();
+  return code;
+}
+
+String utcNow() {
+  time_t now = time(nullptr);
+  struct tm tm;
+  gmtime_r(&now, &tm);
+  char out[25];
+  strftime(out, sizeof(out), "%Y-%m-%dT%H:%M:%SZ", &tm);
+  return String(out);
+}
+
+void serviceCloud() {
+  if (!cloudReady || phase != IDLE) return;
+  if (WiFi.status() != WL_CONNECTED) {
+    if (millis() - lastReconnect > 15000) { lastReconnect = millis(); WiFi.reconnect(); }
+    return;
+  }
+  if (millis() - lastPoll < 3000) return;
+  lastPoll = millis();
+  String response;
+  if (cloudId.length()) {
+    // Retried after network failure; never rerun a claimed command.
+    JsonDocument body;
+    body["status"] = pendingStatus;
+    body["handled_at"] = utcNow();
+    String payload;
+    serializeJson(body, payload);
+    int code = request("PATCH", "feed_commands?id=eq." + cloudId + "&device_id=eq." + DEVICE_ID,
+                       payload, response, "return=representation");
+    JsonDocument result;
+    if (code == 200 && !deserializeJson(result, response) && result.is<JsonArray>() && result.size() == 1) {
+      prefs.remove("command");
+      prefs.remove("result");
+      cloudId = "";
+      pendingStatus = "";
+    }
+    return;
+  }
+  if (millis() - lastHeartbeat >= 30000) {
+    lastHeartbeat = millis();
+    JsonDocument body;
+    body["device_id"] = DEVICE_ID;
+    body["name"] = "FeedSmart Feeders 2 and 3";
+    body["last_seen_at"] = utcNow();
+    body["online"] = true;
+    body["firmware_version"] = "dual-feeder-1.0";
+    String payload;
+    serializeJson(body, payload);
+    request("POST", "devices?on_conflict=device_id", payload, response,
+            "resolution=merge-duplicates,return=minimal");
+    return;
+  }
+  if (!armed) return;
+  int code = request("GET", String("feed_commands?device_id=eq.") + DEVICE_ID +
+      "&status=eq.pending&order=created_at.asc&limit=1", "", response, "return=representation");
+  JsonDocument doc;
+  if (code != 200 || deserializeJson(doc, response) || !doc.is<JsonArray>() || doc.size() != 1) return;
+  JsonObject cmd = doc[0];
+  int64_t id = cmd["id"] | int64_t(0);
+  if (id <= 0) return;
+  String idString = String((long long)id);
+  const char* feederId = cmd["feeder_id"] | "";
+  const char* action = cmd["action"] | "";
+  float grams = cmd["grams"] | 0.0f;
+  int i = !strcmp(feederId, FEEDER_IDS[0]) ? 0 : !strcmp(feederId, FEEDER_IDS[1]) ? 1 : -1;
+  bool valid = !strcmp(action, "feed") && validRequest(i, grams);
+  // Atomic pending -> processing transition; require the updated row back.
+  code = request("PATCH", "feed_commands?id=eq." + idString + "&device_id=eq." + DEVICE_ID + "&status=eq.pending",
+                 "{\"status\":\"processing\"}", response, "return=representation");
+  JsonDocument claimed;
+  if (code != 200 || deserializeJson(claimed, response) || !claimed.is<JsonArray>() || claimed.size() != 1) return;
+  // Save a failure outcome BEFORE running. A restart aborts instead of repeating.
+  if (prefs.putString("result", "failed") == 0 || prefs.putString("command", idString) == 0) {
+    Serial.println("NVS failure; command left processing; inspect manually."); armed = false; return;
+  }
+  cloudId = idString;
+  pendingStatus = "failed";
+  if (valid) beginFeed(i, grams);
+  else Serial.println("Cloud command rejected: feeder ID, amount or calibration/mode invalid.");
+}
+
+void setup() {
+  Serial.begin(115200);
+  // Pull-down resistors on enables also keep drivers disabled before setup.
+  for (int i = 0; i < 2; ++i) {
+    pinMode(ENABLE[i], OUTPUT); digitalWrite(ENABLE[i], LOW);
+    pinMode(LPWM[i], OUTPUT); digitalWrite(LPWM[i], LOW);
+    pinMode(RPWM[i], OUTPUT); digitalWrite(RPWM[i], LOW);
+    if (!ledcAttach(RPWM[i], 1000, 8)) pwmReady = false;
+  }
+  motorsOff();
+  if (!prefs.begin("feeder2", false)) { pwmReady = false; Serial.println("NVS unavailable; feeding disabled."); }
+  for (int i = 0; i < 2; ++i) {
+    scales[i].begin(DOUT[i], HX_SCK[i]);
+    factor[i] = prefs.getFloat(key("factor", i).c_str(), 0);
+    offset[i] = prefs.getLong(key("zero", i).c_str(), 0);
+    tared[i] = prefs.getBool(key("tare", i).c_str(), false);
+    direction[i] = prefs.getInt(key("mode", i).c_str(), 0);
+  }
+  cloudId = prefs.getString("command", "");
+  pendingStatus = prefs.getString("result", "failed");
+  cloudReady = CLOUD_ENABLED && strlen(WIFI_SSID) && strlen(SUPABASE_ANON_KEY) &&
+               strstr(SUPABASE_ROOT_CA, "BEGIN CERTIFICATE");
+  if (cloudReady) {
+    WiFi.mode(WIFI_STA);
+    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+    configTime(0, 0, "pool.ntp.org", "time.google.com");
+  }
+  Serial.println("ESP32 #2 ready, DISARMED. Type help. Nothing runs on boot.");
+}
+
+void loop() {
+  serviceSerial();
+  updateFeed();
+  serviceCloud();
+  delay(1);
+}

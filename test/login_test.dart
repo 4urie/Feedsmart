@@ -1,0 +1,138 @@
+import 'dart:async';
+
+import 'package:feedsmart/app/app_router.dart';
+import 'package:feedsmart/app/app_theme.dart';
+import 'package:feedsmart/features/auth/data/auth_repository.dart';
+import 'package:feedsmart/features/auth/domain/app_user.dart';
+import 'package:feedsmart/features/auth/domain/login_failure.dart';
+import 'package:feedsmart/features/auth/presentation/auth_providers.dart';
+import 'package:feedsmart/features/auth/presentation/login_error_message.dart';
+import 'package:feedsmart/features/auth/presentation/login_screen.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+class _LoginRepository extends AuthRepository {
+  int calls = 0;
+  Completer<AppUser> result = Completer<AppUser>();
+
+  @override
+  Future<AppUser?> restoreSession() async => null;
+
+  @override
+  Future<AppUser> login(String username, String password) {
+    calls++;
+    return result.future;
+  }
+}
+
+void main() {
+  test('login errors use safe, actionable messages', () {
+    const sensitive = 'secret-key database=private https://private.example';
+    final cases = <Object, String>{
+      const AuthException(sensitive, code: 'invalid_credentials'): 'Incorrect',
+      LoginFailure.invalidCredentials: 'Incorrect',
+      const AuthException(sensitive, code: 'email_not_confirmed'):
+          'confirm your email',
+      const AuthException(sensitive, code: 'email_address_invalid'):
+          'email address',
+      const AuthException(sensitive, statusCode: '429'): 'Too many',
+      const AuthException(sensitive, code: 'request_timeout'):
+          'internet connection',
+      AuthRetryableFetchException(message: sensitive): 'internet connection',
+      http.ClientException(sensitive): 'internet connection',
+      TimeoutException(sensitive): 'internet connection',
+      LoginFailure.accountDisabled: 'administrator',
+      const AuthException(sensitive, code: 'unexpected_failure'):
+          "couldn't sign you in",
+      Exception(sensitive): "couldn't sign you in",
+      const PostgrestException(message: sensitive): "couldn't sign you in",
+    };
+    for (final entry in cases.entries) {
+      final message = loginErrorMessage(entry.key);
+      expect(message, contains(entry.value));
+      expect(message, isNot(contains(sensitive)));
+    }
+  });
+
+  testWidgets(
+    'login stays visible, blocks duplicates, and recovers after failure',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final repo = _LoginRepository();
+      final container = ProviderContainer(
+        overrides: [authRepositoryProvider.overrideWithValue(repo)],
+      );
+      addTearDown(container.dispose);
+      final router = container.read(appRouterProvider);
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp.router(
+            theme: AppTheme.light,
+            routerConfig: router,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(LoginScreen), findsOneWidget);
+
+      await tester.enterText(find.byType(TextFormField).first, '');
+      await tester.tap(find.text('Sign In'));
+      await tester.pump();
+      expect(find.text('Enter your username or email'), findsOneWidget);
+      expect(repo.calls, 0);
+      await tester.enterText(find.byType(TextFormField).first, 'admin');
+      await tester.enterText(find.byType(TextFormField).last, 'wrong-password');
+
+      final submit = tester
+          .widget<TextField>(find.byType(TextField).last)
+          .onSubmitted!;
+      submit('wrong-password');
+      submit('wrong-password');
+      await container
+          .read(authNotifierProvider.notifier)
+          .login('admin', 'wrong-password');
+      await tester.pump();
+      expect(repo.calls, 1);
+      expect(find.byType(LoginScreen), findsOneWidget);
+      expect(find.text('Signing in...'), findsOneWidget);
+      expect(
+        tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+        isNull,
+      );
+
+      repo.result.completeError(
+        const AuthException(
+          'private backend details',
+          code: 'email_not_confirmed',
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('confirm your email'), findsOneWidget);
+      expect(find.textContaining('private backend details'), findsNothing);
+      expect(
+        tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+        isNotNull,
+      );
+      expect(tester.takeException(), isNull);
+
+      repo.result = Completer<AppUser>();
+      await tester.tap(find.text('Sign In'));
+      await tester.pump();
+      expect(repo.calls, 2);
+      expect(find.textContaining('confirm your email'), findsNothing);
+      repo.result.completeError(Exception('sensitive database details'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining("couldn't sign you in"), findsOneWidget);
+      expect(find.textContaining('sensitive database details'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+}
