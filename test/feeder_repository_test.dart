@@ -1,0 +1,119 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:feedsmart/features/feeding/data/feeder_repository.dart';
+import 'package:feedsmart/features/feeding/domain/feeder_target.dart';
+import 'support/feeder_test_backend.dart';
+
+void main() {
+  late FeederTestBackend backend;
+  late FeederRepository repository;
+  setUp(() async {
+    backend = FeederTestBackend();
+    repository = FeederRepository(backend.client);
+    await backend.signIn();
+  });
+  tearDown(() async => backend.client.dispose());
+
+  for (final target in FeederTarget.all) {
+    test('${target.label} command reaches only its assigned ESP32', () async {
+      backend.assignedId = target.feederId;
+      await repository.enqueue(
+        cageId: 'selected-cage',
+        expectedFeederId: target.feederId,
+        grams: 75,
+      );
+      expect(backend.inserts.single['device_id'], target.deviceId);
+      expect(backend.inserts.single['feeder_id'], target.feederId);
+      expect(backend.inserts.single['cage_id'], 'selected-cage');
+      expect(backend.inserts.single['grams'], 75);
+      expect(backend.inserts.single['status'], 'pending');
+      expect(backend.queriedDevices, everyElement('eq.${target.deviceId}'));
+    });
+  }
+
+  test(
+    'schedule without a supplied feeder ID resolves the saved cage assignment',
+    () async {
+      backend.assignedId = 'feeder_2';
+      await repository.enqueue(cageId: 'scheduled-cage', grams: 400);
+      expect(backend.inserts.single['device_id'], 'esp32_2');
+    },
+  );
+
+  test('unknown feeder never falls back to Feeder 1', () async {
+    backend.assignedId = 'misspelled-feeder';
+    await expectLater(
+      repository.enqueue(cageId: 'cage'),
+      throwsFormatException,
+    );
+    expect(backend.inserts, isEmpty);
+  });
+
+  test('changed assignment cannot silently run a different motor', () async {
+    backend.assignedId = 'feeder_2';
+    await expectLater(
+      repository.enqueue(cageId: 'cage', expectedFeederId: 'feeder_3'),
+      throwsFormatException,
+    );
+    expect(backend.inserts, isEmpty);
+  });
+
+  test(
+    'offline, uncalibrated, disarmed and unset scale cannot receive portions',
+    () async {
+      backend.online = false;
+      await expectLater(
+        repository.enqueue(cageId: 'cage'),
+        throwsFormatException,
+      );
+      backend.online = true;
+      backend.calibrated = false;
+      await expectLater(
+        repository.enqueue(cageId: 'cage'),
+        throwsFormatException,
+      );
+      backend.calibrated = true;
+      backend.armed = false;
+      await expectLater(
+        repository.enqueue(cageId: 'cage'),
+        throwsFormatException,
+      );
+      backend.armed = true;
+      backend.mode = 'unset';
+      await expectLater(
+        repository.enqueue(cageId: 'cage'),
+        throwsFormatException,
+      );
+      expect(backend.inserts, isEmpty);
+    },
+  );
+
+  test(
+    'second command is rejected until the previous command finishes',
+    () async {
+      await repository.enqueue(cageId: 'cage');
+      await expectLater(
+        repository.enqueue(cageId: 'cage'),
+        throwsFormatException,
+      );
+      backend.status = 'done';
+      await repository.enqueue(cageId: 'cage');
+      expect(backend.inserts, hasLength(2));
+    },
+  );
+
+  test('failed status fetch does not enqueue a command', () async {
+    backend.statusFails = true;
+    await expectLater(repository.enqueue(cageId: 'cage'), throwsA(anything));
+    expect(backend.inserts, isEmpty);
+  });
+
+  test('portion outside firmware limits is rejected', () async {
+    for (final grams in [0, 19, 2001]) {
+      await expectLater(
+        repository.enqueue(cageId: 'cage', grams: grams),
+        throwsFormatException,
+      );
+    }
+    expect(backend.inserts, isEmpty);
+  });
+}

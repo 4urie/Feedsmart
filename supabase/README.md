@@ -1,5 +1,11 @@
 # FeedSmart Supabase Setup
 
+For the three-controller mobile connection, run `add_device_heartbeat.sql`,
+then `connect_three_feeders.sql` on the existing database. Follow
+[the mobile connection guide](../docs/hardware/mobile-app-connection.md).
+The new script adds readiness fields, command-result visibility and a guard
+against mismatched or duplicate active feeder requests. It sends no feed commands.
+
 1. Open your Supabase project, then go to SQL Editor.
 2. Run `schema.sql` to create/update the FeedSmart tables, auth profiles, and user-management RPCs. (If you already have a FeedSmart database, run `health_guide_migration.sql` instead of re-running everything.)
 3. Optional: run `seed.sql` only if you want demo farm records (cages/pigs).

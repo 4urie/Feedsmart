@@ -45,23 +45,22 @@ class Cage {
     String? id,
     String? name,
     String? feederId,
+    bool clearFeederId = false,
     int? capacity,
     List<String>? assignedPigIds,
     int? feedConsumedGrams,
     int? waterConsumedMl,
     int? dailyFeedTargetGrams,
     int? dailyWaterTargetMl,
-  }) =>
-      Cage(
-      id: id ?? this.id,
-      name: name ?? this.name,
-      feederId: feederId ?? this.feederId,
-      capacity: capacity ?? this.capacity,
-        assignedPigIds: assignedPigIds ?? this.assignedPigIds,
-        feedConsumedGrams: feedConsumedGrams ?? this.feedConsumedGrams,
-        waterConsumedMl: waterConsumedMl ?? this.waterConsumedMl,
-        dailyFeedTargetGrams:
-            dailyFeedTargetGrams ?? this.dailyFeedTargetGrams,
-        dailyWaterTargetMl: dailyWaterTargetMl ?? this.dailyWaterTargetMl,
-      );
+  }) => Cage(
+    id: id ?? this.id,
+    name: name ?? this.name,
+    feederId: clearFeederId ? null : feederId ?? this.feederId,
+    capacity: capacity ?? this.capacity,
+    assignedPigIds: assignedPigIds ?? this.assignedPigIds,
+    feedConsumedGrams: feedConsumedGrams ?? this.feedConsumedGrams,
+    waterConsumedMl: waterConsumedMl ?? this.waterConsumedMl,
+    dailyFeedTargetGrams: dailyFeedTargetGrams ?? this.dailyFeedTargetGrams,
+    dailyWaterTargetMl: dailyWaterTargetMl ?? this.dailyWaterTargetMl,
+  );
 }

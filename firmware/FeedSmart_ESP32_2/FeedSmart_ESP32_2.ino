@@ -11,18 +11,20 @@
 #include <time.h>
 #include "config.h"
 
-// Index 0 = Feeder 2; index 1 = Feeder 3. GPIO numbers, not header positions.
-const uint8_t RPWM[] = {27, 26};
-const uint8_t LPWM[] = {14, 13};
-const uint8_t ENABLE[] = {25, 33}; // Each goes to BOTH R_EN and L_EN.
-const uint8_t DOUT[] = {34, 35};
-const uint8_t HX_SCK[] = {32, 23};
-HX711 scales[2];
+// One feeder per ESP32. Index 0 is FEEDER_NUMBER from config.h.
+// GPIO numbers, not header positions.
+constexpr int FEEDER_COUNT = 1;
+const uint8_t RPWM[] = {27};
+const uint8_t LPWM[] = {14};
+const uint8_t ENABLE[] = {25}; // Each goes to BOTH R_EN and L_EN.
+const uint8_t DOUT[] = {34};
+const uint8_t HX_SCK[] = {32};
+HX711 scales[FEEDER_COUNT];
 Preferences prefs;
-float factor[2] = {0, 0}; // Raw ADC counts per gram; signed.
-long offset[2] = {0, 0};
-bool tared[2] = {false, false};
-int direction[2] = {0, 0}; // -1 hopper weight loss; +1 tray weight gain.
+float factor[FEEDER_COUNT] = {0}; // Raw ADC counts per gram; signed.
+long offset[FEEDER_COUNT] = {0};
+bool tared[FEEDER_COUNT] = {false};
+int direction[FEEDER_COUNT] = {0}; // -1 hopper weight loss; +1 tray weight gain.
 bool pwmReady = true;
 bool armed = false; // Explicit arm after every boot; calibration first.
 String serialLine;
@@ -40,12 +42,13 @@ float lowest = 0, highest = 0;
 String cloudId;
 String pendingStatus;
 bool cloudReady = false;
+bool heartbeatDirty = true;
 unsigned long lastPoll = 0, lastHeartbeat = 0, lastReconnect = 0;
 
 String key(const char* prefix, int i) { return String(prefix) + String(i); }
 
 void motorsOff() {
-  for (int i = 0; i < 2; ++i) {
+  for (int i = 0; i < FEEDER_COUNT; ++i) {
     digitalWrite(ENABLE[i], LOW);
     if (pwmReady) ledcWrite(RPWM[i], 0);
     digitalWrite(LPWM[i], LOW);
@@ -68,9 +71,10 @@ bool readRaw(int i, long& raw) {
 void finish(bool success, const char* reason) {
   motorsOff();
   Serial.printf("Feeder %d: %s; measured %.1f g; %s\n",
-                active + 2, success ? "DONE" : "FAILED", delivered, reason);
+                FEEDER_NUMBER, success ? "DONE" : "FAILED", delivered, reason);
   phase = IDLE;
   active = -1;
+  heartbeatDirty = true;
   if (cloudId.length()) {
     pendingStatus = success ? "done" : "failed";
     prefs.putString("result", pendingStatus);
@@ -78,7 +82,7 @@ void finish(bool success, const char* reason) {
 }
 
 bool validRequest(int i, float grams) {
-  return armed && pwmReady && phase == IDLE && i >= 0 && i < 2 &&
+  return armed && pwmReady && phase == IDLE && i >= 0 && i < FEEDER_COUNT &&
          tared[i] && isfinite(factor[i]) && fabsf(factor[i]) > 0.001f &&
          direction[i] != 0 && isfinite(grams) && grams >= 20 &&
          grams <= MAX_PORTION_G;
@@ -91,7 +95,7 @@ void beginFeed(int i, float grams) {
   started = phaseAt = progressAt = lastSampleAt = millis();
   resetSamples();
   phase = BASELINE;
-  Serial.printf("Feeder %d: target %.1f g\n", i + 2, grams);
+  Serial.printf("Feeder %d: target %.1f g\n", FEEDER_NUMBER, grams);
 }
 
 void startPulse() {
@@ -180,6 +184,17 @@ bool averageRaw(int i, double& average) {
 
 void handleLine(String line) {
   line.trim();
+  if (line == "status") {
+    Serial.printf("%s / %s: WiFi %s, cloud %s, feeding %s, scale %s, mode %s\n",
+      DEVICE_ID, FEEDER_ID,
+      WiFi.status() == WL_CONNECTED ? "connected" : "disconnected",
+      cloudReady ? "configured" : "disabled/incomplete",
+      armed ? "armed" : "disarmed",
+      tared[0] && isfinite(factor[0]) && fabsf(factor[0]) > 0.001f ? "calibrated" : "uncalibrated",
+      direction[0] == -1 ? "hopper" : direction[0] == 1 ? "tray" : "not set");
+    return;
+  }
+  heartbeatDirty = true;
   if (line == "stop") {
     armed = false;
     if (phase != IDLE) finish(false, "operator stop");
@@ -197,9 +212,11 @@ void handleLine(String line) {
   int feeder = 0;
   float value = 0;
   sscanf(line.c_str(), "%15s %d", command, &feeder);
-  int i = feeder - 2;
-  if (i < 0 || i > 1) {
-    Serial.println("Commands: tare 2 | cal 2 1000 | mode 2 hopper/tray | read 2 | arm | jog 2 | feed 2 50 | stop. Use 3 for Feeder 3.");
+  int i = feeder == FEEDER_NUMBER ? 0 : -1;
+  if (i < 0 || i >= FEEDER_COUNT) {
+    Serial.printf("This board controls Feeder %d only (%s).\n", FEEDER_NUMBER, DEVICE_ID);
+    Serial.printf("Commands: tare %d | cal %d 1000 | mode %d hopper/tray | read %d | arm | jog %d | feed %d 50 | stop.\n",
+                  FEEDER_NUMBER, FEEDER_NUMBER, FEEDER_NUMBER, FEEDER_NUMBER, FEEDER_NUMBER, FEEDER_NUMBER);
     return;
   }
   if (!strcmp(command, "jog")) {
@@ -319,18 +336,24 @@ void serviceCloud() {
     }
     return;
   }
-  if (millis() - lastHeartbeat >= 30000) {
+  if (heartbeatDirty || millis() - lastHeartbeat >= 30000) {
     lastHeartbeat = millis();
     JsonDocument body;
     body["device_id"] = DEVICE_ID;
-    body["name"] = "FeedSmart Feeders 2 and 3";
+    body["name"] = DEVICE_NAME;
     body["last_seen_at"] = utcNow();
     body["online"] = true;
-    body["firmware_version"] = "dual-feeder-1.0";
+    body["wifi_rssi"] = WiFi.RSSI();
+    body["armed"] = armed;
+    body["calibrated"] = tared[0] && isfinite(factor[0]) && fabsf(factor[0]) > 0.001f;
+    body["scale_mode"] = direction[0] == -1 ? "hopper" : direction[0] == 1 ? "tray" : "unset";
+    body["firmware_version"] = "single-feeder-cloud-1.1";
     String payload;
     serializeJson(body, payload);
-    request("POST", "devices?on_conflict=device_id", payload, response,
+    int heartbeatCode = request("POST", "devices?on_conflict=device_id", payload, response,
             "resolution=merge-duplicates,return=minimal");
+    heartbeatDirty = false; // Retry at the next interval if the request failed.
+    Serial.printf("Cloud heartbeat HTTP %d (200/201/204 = OK).\n", heartbeatCode);
     return;
   }
   if (!armed) return;
@@ -345,7 +368,7 @@ void serviceCloud() {
   const char* feederId = cmd["feeder_id"] | "";
   const char* action = cmd["action"] | "";
   float grams = cmd["grams"] | 0.0f;
-  int i = !strcmp(feederId, FEEDER_IDS[0]) ? 0 : !strcmp(feederId, FEEDER_IDS[1]) ? 1 : -1;
+  int i = !strcmp(feederId, FEEDER_ID) ? 0 : -1;
   bool valid = !strcmp(action, "feed") && validRequest(i, grams);
   // Atomic pending -> processing transition; require the updated row back.
   code = request("PATCH", "feed_commands?id=eq." + idString + "&device_id=eq." + DEVICE_ID + "&status=eq.pending",
@@ -365,15 +388,15 @@ void serviceCloud() {
 void setup() {
   Serial.begin(115200);
   // Pull-down resistors on enables also keep drivers disabled before setup.
-  for (int i = 0; i < 2; ++i) {
+  for (int i = 0; i < FEEDER_COUNT; ++i) {
     pinMode(ENABLE[i], OUTPUT); digitalWrite(ENABLE[i], LOW);
     pinMode(LPWM[i], OUTPUT); digitalWrite(LPWM[i], LOW);
     pinMode(RPWM[i], OUTPUT); digitalWrite(RPWM[i], LOW);
     if (!ledcAttach(RPWM[i], 1000, 8)) pwmReady = false;
   }
   motorsOff();
-  if (!prefs.begin("feeder2", false)) { pwmReady = false; Serial.println("NVS unavailable; feeding disabled."); }
-  for (int i = 0; i < 2; ++i) {
+  if (!prefs.begin(NVS_NAMESPACE, false)) { pwmReady = false; Serial.println("NVS unavailable; feeding disabled."); }
+  for (int i = 0; i < FEEDER_COUNT; ++i) {
     scales[i].begin(DOUT[i], HX_SCK[i]);
     factor[i] = prefs.getFloat(key("factor", i).c_str(), 0);
     offset[i] = prefs.getLong(key("zero", i).c_str(), 0);
@@ -388,8 +411,11 @@ void setup() {
     WiFi.mode(WIFI_STA);
     WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
     configTime(0, 0, "pool.ntp.org", "time.google.com");
+    Serial.println("Connecting to WiFi and synchronizing time for HTTPS. Type status to check.");
+  } else {
+    Serial.println("Cloud disabled or configuration incomplete. Check config.h and secrets.h.");
   }
-  Serial.println("ESP32 #2 ready, DISARMED. Type help. Nothing runs on boot.");
+  Serial.printf("%s ready: Feeder %d only, DISARMED. Type help. Nothing runs on boot.\n", DEVICE_ID, FEEDER_NUMBER);
 }
 
 void loop() {

@@ -17,6 +17,7 @@ import '../models/sensor_reading.dart';
 import '../models/vaccination_record.dart';
 import '../models/weight_entry.dart';
 import '../core/supabase_config.dart';
+import '../features/feeding/data/feeder_repository.dart';
 import '../features/pigs/domain/feeding_log_entry.dart';
 
 /// Singleton service that simulates the full FeedSmart IoT backend.
@@ -78,6 +79,7 @@ class MockIotService extends ChangeNotifier {
 
   bool _motorOn = false;
   bool _stateLoaded = false;
+  bool _checkingSchedules = false;
   Timer? _motorOffTimer;
 
   Stream<SensorReading> get readings => _readingCtrl.stream;
@@ -196,21 +198,34 @@ class MockIotService extends ChangeNotifier {
   }
 
   Future<void> _checkScheduledFeedings() async {
-    if (_motorOn || _feedingSchedules.isEmpty) return;
-    final now = DateTime.now();
-
-    for (final schedule in _feedingSchedules) {
-      if (_shouldFireSchedule(schedule, now)) {
+    if (_checkingSchedules || _motorOn || _feedingSchedules.isEmpty) return;
+    _checkingSchedules = true;
+    try {
+      final now = DateTime.now();
+      for (final schedule in List<FeedingSchedule>.of(_feedingSchedules)) {
+        if (!_shouldFireSchedule(schedule, now)) continue;
         final error = await publishFeedCommand(
           cageId: schedule.cageId,
           grams: schedule.grams,
           durationSeconds: schedule.durationSeconds,
         );
-        if (error != null) return;
-
-        _startFeeding(schedule: schedule, trigger: FeedingTrigger.automatic);
-        break;
+        if (error != null) continue;
+        if (SupabaseConfig.client == null) {
+          _startFeeding(schedule: schedule, trigger: FeedingTrigger.automatic);
+          break;
+        }
+        // Queueing is not proof of dispensing. Only firmware reports completion.
+        final index = _feedingSchedules.indexWhere((s) => s.id == schedule.id);
+        if (index != -1) {
+          _feedingSchedules[index] = _feedingSchedules[index].copyWith(
+            lastTriggeredAt: now,
+          );
+        }
+        await _persistFeedingState();
+        notifyListeners();
       }
+    } finally {
+      _checkingSchedules = false;
     }
   }
 
@@ -232,37 +247,26 @@ class MockIotService extends ChangeNotifier {
   }
 
   Future<String?> publishFeedCommand({
-    String deviceId = 'esp32_1',
     String? cageId,
     String? feederId,
     int grams = 400,
     double durationSeconds = 5,
   }) async {
-    if (_motorOn) {
-      return 'Feeder is already running.';
-    }
-
     final client = SupabaseConfig.client;
-    if (client == null) {
-      return 'Supabase is not configured.';
-    }
-
-    final payload = {
-      'device_id': deviceId,
-      'cage_id': cageId,
-      'feeder_id': feederId,
-      'action': 'feed',
-      'status': 'pending',
-      'grams': grams,
-      'duration_seconds': durationSeconds,
-      'created_at': DateTime.now().toIso8601String(),
-    };
-
+    if (client == null) return _motorOn ? 'Feeder is already running.' : null;
+    if (cageId == null) return 'Choose a cage before feeding.';
     try {
-      await client.from('feed_commands').insert(payload);
+      await FeederRepository(client).enqueue(
+        cageId: cageId,
+        expectedFeederId: feederId,
+        grams: grams,
+        durationSeconds: durationSeconds,
+      );
       return null;
-    } catch (e) {
-      return e.toString();
+    } on FormatException catch (e) {
+      return e.message;
+    } catch (_) {
+      return 'Could not confirm the command. Refresh feeder status before retrying.';
     }
   }
 

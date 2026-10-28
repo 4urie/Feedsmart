@@ -25,7 +25,7 @@ class AirQualityReading {
 }
 
 class DeviceConnectionStatus {
-  static const offlineAfter = Duration(seconds: 60);
+  static const offlineAfter = Duration(seconds: 120);
 
   final String deviceName;
   final DateTime? lastSeenAt;
@@ -45,7 +45,7 @@ class DeviceConnectionStatus {
     return DateTime.now().difference(seen) <= offlineAfter;
   }
 
-  String get label => isOnline ? 'Online' : 'Offline / Autonomous Mode';
+  String get label => isOnline ? 'Online' : 'Offline';
 
   String get lastSeenLabel {
     final seen = lastSeenAt;
@@ -60,7 +60,7 @@ class DeviceConnectionStatus {
   }
 
   String get offlineMessage =>
-      'ESP32 is offline. Feeding will continue using saved local schedule.';
+      'ESP32 is offline. Check its power and Wi-Fi before sending a new feeding command.';
 
   String get wifiSignalLabel {
     final rssi = wifiRssi;

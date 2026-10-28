@@ -4,10 +4,10 @@ import 'package:go_router/go_router.dart';
 
 import '../../../features/cages/data/cages_repository.dart';
 import '../../../features/cages/domain/cage.dart';
-import '../../../features/iot/iot_providers.dart';
 import '../../../features/pigs/data/pigs_repository.dart';
 import '../../../models/pig.dart';
-import '../../../services/mock_iot_service.dart';
+import '../../feeding/presentation/feeder_control_card.dart';
+import '../../feeding/domain/feeder_target.dart';
 import '../../../shared/widgets/empty_state.dart';
 import '../../../shared/widgets/section_header.dart';
 import '../../../widgets/stage_chip.dart';
@@ -18,7 +18,9 @@ class CageDetailScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final cage = ref.watch(cagesNotifierProvider.notifier).findById(cageId);
+    final cages = ref.watch(cagesNotifierProvider);
+    final matches = cages.where((cage) => cage.id == cageId);
+    final cage = matches.isEmpty ? null : matches.first;
     if (cage == null) {
       return Scaffold(
         appBar: AppBar(title: const Text('Cage')),
@@ -44,7 +46,6 @@ class _CageDetailView extends ConsumerWidget {
     final assignedPigs = allPigs
         .where((p) => cage.assignedPigIds.contains(p.rfid))
         .toList();
-    final service = ref.watch(mockIotServiceProvider);
 
     return Scaffold(
       appBar: AppBar(
@@ -143,15 +144,9 @@ class _CageDetailView extends ConsumerWidget {
             ],
           ),
           const SizedBox(height: 14),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              icon: const Icon(Icons.play_arrow),
-              label: const Text('Dispense This Cage'),
-              onPressed: cage.feederId == null
-                  ? null
-                  : () => _dispenseCage(context, ref, service),
-            ),
+          FeederControlCard(
+            key: ValueKey('${cage.id}:${cage.feederId}'),
+            cage: cage,
           ),
           const SizedBox(height: 14),
           SectionHeader(title: 'Assigned Pigs (${assignedPigs.length})'),
@@ -178,68 +173,88 @@ class _CageDetailView extends ConsumerWidget {
   }
 
   Future<void> _showFeederDialog(BuildContext context, WidgetRef ref) async {
-    final controller = TextEditingController(text: cage.feederId ?? '');
+    var selected = FeederTarget.fromId(cage.feederId)?.feederId ?? '';
+    var saving = false;
+    String? error;
+    final assigned = ref
+        .read(cagesNotifierProvider)
+        .where((other) => other.id != cage.id)
+        .map((other) => FeederTarget.fromId(other.feederId)?.feederId)
+        .whereType<String>()
+        .toSet();
     await showDialog<void>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Assign Feeder'),
-        content: TextField(
-          controller: controller,
-          decoration: const InputDecoration(
-            labelText: 'Feeder ID',
-            hintText: 'e.g. feeder1',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () {
-              ref
-                  .read(cagesNotifierProvider.notifier)
-                  .updateCage(
-                    cage.copyWith(
-                      feederId: controller.text.trim().isEmpty
-                          ? null
-                          : controller.text.trim(),
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          return AlertDialog(
+            title: const Text('Assign Feeder'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DropdownButtonFormField<String>(
+                  initialValue: selected,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Feeder'),
+                  items: [
+                    const DropdownMenuItem(
+                      value: '',
+                      child: Text('Not assigned'),
                     ),
-                  );
-              Navigator.pop(dialogContext);
-            },
-            child: const Text('Save'),
-          ),
-        ],
+                    for (final target in FeederTarget.all)
+                      DropdownMenuItem(
+                        value: target.feederId,
+                        enabled: !assigned.contains(target.feederId),
+                        child: Text(
+                          '${target.label}${assigned.contains(target.feederId) ? " (assigned)" : ""}',
+                        ),
+                      ),
+                  ],
+                  onChanged: saving
+                      ? null
+                      : (value) => setDialogState(() => selected = value ?? ''),
+                ),
+                if (error != null) Text(error!),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: saving ? null : () => Navigator.pop(dialogContext),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: saving
+                    ? null
+                    : () async {
+                        setDialogState(() {
+                          saving = true;
+                          error = null;
+                        });
+                        try {
+                          await ref
+                              .read(cagesNotifierProvider.notifier)
+                              .assignFeeder(
+                                cage,
+                                selected.isEmpty ? null : selected,
+                              );
+                          if (dialogContext.mounted) {
+                            Navigator.pop(dialogContext);
+                          }
+                        } catch (_) {
+                          if (dialogContext.mounted) {
+                            setDialogState(() {
+                              saving = false;
+                              error =
+                                  'Could not save. Check your connection, permissions and feeder assignment.';
+                            });
+                          }
+                        }
+                      },
+                child: Text(saving ? 'Saving...' : 'Save'),
+              ),
+            ],
+          );
+        },
       ),
-    );
-    controller.dispose();
-  }
-
-  Future<void> _dispenseCage(
-    BuildContext context,
-    WidgetRef ref,
-    MockIotService service,
-  ) async {
-    final messenger = ScaffoldMessenger.of(context);
-    final error = await service.publishFeedCommand(
-      cageId: cage.id,
-      feederId: cage.feederId,
-    );
-    if (error != null) {
-      messenger.showSnackBar(
-        SnackBar(content: Text('Feed command failed: $error')),
-      );
-      return;
-    }
-    service.feedNow(
-      cageId: cage.id,
-      cageName: cage.name,
-      scheduleName: 'Manual Cage Feed',
-      feederId: cage.feederId,
-    );
-    messenger.showSnackBar(
-      SnackBar(content: Text('Feed command sent to ${cage.name}.')),
     );
   }
 
