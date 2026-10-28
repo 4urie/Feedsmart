@@ -5,6 +5,15 @@
 #include "tls_ca.h"
 constexpr bool CLOUD_ENABLED = true;
 
+// Change to true only while testing your phone hotspot, then upload again.
+constexpr bool USE_HOTSPOT = true; // false = saved WiFi credentials, true = HOTSPOT_SSID/HOTSPOT_PASSWORD
+#if __has_include("hotspot_secrets.h")
+#include "hotspot_secrets.h"
+#else
+constexpr char HOTSPOT_SSID[] = "";
+constexpr char HOTSPOT_PASSWORD[] = "";
+#endif
+
 constexpr char DEVICE_ID[] = "esp32_2";
 constexpr int FEEDER_NUMBER = 2;
 constexpr char DEVICE_NAME[] = "FeedSmart Feeder 2";

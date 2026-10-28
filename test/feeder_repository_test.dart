@@ -39,6 +39,16 @@ void main() {
     },
   );
 
+  test('uncalibrated Feeder 2 queues a bounded timed dispense', () async {
+    backend.assignedId = 'feeder_2';
+    backend.calibrated = false;
+    backend.mode = 'unset';
+    await repository.enqueue(cageId: 'cage', grams: 0, durationSeconds: 5);
+    expect(backend.inserts.single['grams'], 0);
+    expect(backend.inserts.single['duration_seconds'], 5);
+    expect(backend.inserts.single['device_id'], 'esp32_2');
+  });
+
   test('unknown feeder never falls back to Feeder 1', () async {
     backend.assignedId = 'misspelled-feeder';
     await expectLater(

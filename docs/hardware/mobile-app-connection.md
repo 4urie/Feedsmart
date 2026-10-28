@@ -37,6 +37,12 @@ The public `tls_ca.h` contains GTS Root R4. The project's HTTPS hostname and
 certificate chain were checked with this root. TLS verification stays enabled.
 NTP time synchronization must succeed before HTTPS requests can work.
 
+ESP32 #2 uses the ESP_SSLClient 3.1.3 Arduino library for certificate-verified
+software TLS. Install it through the Arduino Library Manager before compiling.
+Its `config.h` selects either the saved Wi-Fi profile or the phone hotspot; keep
+the currently working profile when uploading. Leave Arduino's erase-all-flash
+option disabled to preserve saved scale calibration and configuration.
+
 Serial Monitor: **115200 baud**, **Newline**. Send:
 
 ```text
@@ -48,10 +54,54 @@ If you see HTTP 400, check that the new database columns exist; 401/403 suggests
 credentials or policy setup. `status` now shows the UTC clock, Wi-Fi signal,
 free memory and Supabase DNS lookup. A heartbeat of **-103** means the clock
 has not synchronized through NTP; **-1** is an HTTPS connection failure and
-prints the underlying TLS error. **-101** means cloud setup is incomplete,
+indicates a connection failure. **-101** means cloud setup is incomplete,
 **-102** means Wi-Fi dropped, and **-104** means the URL could not be opened.
 If DNS fails, check internet access and DNS on that board's Wi-Fi network.
 Do not switch off certificate verification to hide an HTTPS error.
+
+On ESP32 #2, the startup software AES self-test must pass. To test the same
+cloud connection without running a motor, send `stop` and then `cloudcheck`.
+HTTP 200 and a JSON array indicate a successful authenticated read; heartbeat
+success is checked separately. The older `tlscheck`, `tlsprobe`, and
+`cryptocheck` commands test the original hardware-accelerated TLS path, so
+their results do not indicate whether the software TLS connection works.
+
+If ESP32 #2 repeatedly reports TLS `-30592` after stopping the motor, its
+diagnostic sketch supports `tlscheck`. Send `stop`, then `tlscheck` from the
+Serial Monitor. It tests the project with the default TLS settings, the project
+with HTTP/1.1 ALPN, and a separate Google HTTPS host using the configured CA.
+It reports the configured project hostname, core version, chip revision and
+largest free memory block; it does not send the Wi-Fi password or API key.
+The tests take up to about one minute and never operate a motor. A control host
+can change its certificate chain, so its result must be interpreted alongside
+the project tests. Keep the motor power off during troubleshooting.
+
+For a deeper TLS handshake trace on ESP32 #2, send `stop` followed by
+`tlsprobe`. This performs a separate verified handshake using the configured
+project hostname, and reports whether that hostname appears in the first
+ClientHello write. When a plaintext TLS alert is visible, it reports the alert
+level and description number. A fragmented ClientHello or encrypted alert can
+prevent capture, so absent trace details are not proof that the hostname or
+alert was missing. The probe sends no API key and does not run a motor.
+
+If the peer reports alert 20 (`bad_record_mac`), `cryptocheck` runs public
+known-answer tests for SHA-256, HMAC, AES, AES-GCM, P-256 and X25519 without
+network traffic. Each is run five times. A failure can indicate an issue in the
+test, library, board or power; a pass does not rule out an intermittent fault.
+`tlsprobe p256` performs the same verified project handshake restricted to
+P-256, so its result can be compared with the default `tlsprobe`. These commands
+require the feeder to be disarmed. They do not change calibration or credentials.
+
+To compare with a phone hotspot, set the hotspot to 2.4 GHz with mobile data
+enabled. In the ESP32 #2 sketch folder, fill in the Git-ignored
+`hotspot_secrets.h` (or copy `hotspot_secrets.example.h` if it is absent) and
+set `USE_HOTSPOT = true` in that folder's `config.h`. Do not change `secrets.h`.
+Upload to board #2, send `status`, wait for Wi-Fi and time synchronization,
+then send `stop` and `tlscheck`. Never paste hotspot credentials into chat.
+If the hotspot test succeeds and the original network fails, investigate the
+original network's path; if both fail, continue examining the board/software.
+Neither result alone proves the exact cause. After testing, set
+`USE_HOTSPOT = false` and upload again to restore the saved Wi-Fi profile.
 
 Feeding remains disarmed after every boot. If scales are mounted and calibrated,
 confirm the correct mode (`mode 2 hopper` or `mode 2 tray`, with `3` on board #3),

@@ -50,6 +50,49 @@ class SupabaseCagesRepository {
     });
   }
 
+  Future<void> assignFeeder(String cageId, String? feederId) async {
+    String? previousCageId;
+    if (feederId != null) {
+      final owners = await _client
+          .from(tableName)
+          .select('id')
+          .eq('feeder_id', feederId);
+      if (owners.isNotEmpty && owners.first['id'] != cageId) {
+        previousCageId = owners.first['id'] as String;
+        final cleared = await _client
+            .from(tableName)
+            .update({'feeder_id': null})
+            .eq('id', previousCageId)
+            .eq('feeder_id', feederId)
+            .select('id');
+        if (cleared.isEmpty) {
+          throw StateError(
+            'Could not release the feeder from its previous cage.',
+          );
+        }
+      }
+    }
+    try {
+      final rows = await _client
+          .from(tableName)
+          .update({'feeder_id': feederId})
+          .eq('id', cageId)
+          .select('id');
+      if (rows.isEmpty) {
+        throw StateError('Cage not found or assignment update was denied.');
+      }
+    } catch (_) {
+      if (previousCageId != null) {
+        await _client
+            .from(tableName)
+            .update({'feeder_id': feederId})
+            .eq('id', previousCageId)
+            .isFilter('feeder_id', null);
+      }
+      rethrow;
+    }
+  }
+
   Future<void> deleteCage(String id) async {
     await _client.from(tableName).delete().eq('id', id);
   }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../features/cages/data/cages_repository.dart';
 import '../../../features/cages/domain/cage.dart';
@@ -203,9 +204,8 @@ class _CageDetailView extends ConsumerWidget {
                     for (final target in FeederTarget.all)
                       DropdownMenuItem(
                         value: target.feederId,
-                        enabled: !assigned.contains(target.feederId),
                         child: Text(
-                          '${target.label}${assigned.contains(target.feederId) ? " (assigned)" : ""}',
+                          '${target.label}${assigned.contains(target.feederId) ? " (move from another cage)" : ""}',
                         ),
                       ),
                   ],
@@ -239,12 +239,25 @@ class _CageDetailView extends ConsumerWidget {
                           if (dialogContext.mounted) {
                             Navigator.pop(dialogContext);
                           }
-                        } catch (_) {
+                        } catch (exception) {
                           if (dialogContext.mounted) {
                             setDialogState(() {
                               saving = false;
-                              error =
-                                  'Could not save. Check your connection, permissions and feeder assignment.';
+                              if (exception is PostgrestException &&
+                                  exception.code == '23505') {
+                                error =
+                                    'This feeder is already assigned to another cage. Refresh the cages and try again.';
+                              } else if (exception is PostgrestException &&
+                                  exception.code == '42501') {
+                                error =
+                                    'Permission denied. Ask an admin to assign this feeder.';
+                              } else if (exception is StateError) {
+                                error =
+                                    'Cage not found or update denied. Refresh the cages and check your account permissions.';
+                              } else {
+                                error =
+                                    'Could not save the assignment. Check your connection and try again.';
+                              }
                             });
                           }
                         }

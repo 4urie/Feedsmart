@@ -88,10 +88,15 @@ class CagesNotifier extends StateNotifier<List<Cage>> {
       clearFeederId: feederId == null,
     );
     // Show success only after the remote assignment has actually been saved.
-    await _repository?.upsertCage(updated);
+    await _repository?.assignFeeder(cage.id, feederId);
     state = [
       for (final current in state)
-        if (current.id == cage.id) updated else current,
+        if (current.id == cage.id)
+          updated
+        else if (feederId != null && current.feederId == feederId)
+          current.copyWith(clearFeederId: true)
+        else
+          current,
     ];
   }
 

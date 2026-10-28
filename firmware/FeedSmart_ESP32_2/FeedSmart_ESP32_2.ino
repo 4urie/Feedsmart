@@ -1,5 +1,5 @@
 // ESP32-WROOM-32, Arduino ESP32 core 3.x.
-// Libraries: HX711 Arduino Library by Bogdan Necula, ArduinoJson 7.x.
+// Libraries: HX711 Arduino Library, ArduinoJson 7.x, ESP_SSLClient 3.1.3.
 #include <Arduino.h>
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
@@ -7,9 +7,14 @@
 #include <ArduinoJson.h>
 #include <Preferences.h>
 #include <HX711.h>
+#include <esp_arduino_version.h>
+#include <esp_heap_caps.h>
 #include <math.h>
 #include <time.h>
 #include "config.h"
+#include "tls_probe.h"
+#include "crypto_check.h"
+#include "software_tls_network.h"
 
 // One feeder per ESP32. Index 0 is FEEDER_NUMBER from config.h.
 // GPIO numbers, not header positions.
@@ -26,7 +31,7 @@ long offset[FEEDER_COUNT] = {0};
 bool tared[FEEDER_COUNT] = {false};
 int direction[FEEDER_COUNT] = {0}; // -1 hopper weight loss; +1 tray weight gain.
 bool pwmReady = true;
-bool armed = false; // Explicit arm after every boot; calibration first.
+bool armed = false; // Explicit arm after every boot.
 String serialLine;
 
 // No network requests run while a motor/feeding cycle is active.
@@ -35,6 +40,7 @@ Phase phase = IDLE;
 int active = -1;
 float target = 0, baseline = 0, delivered = 0, progress = 0;
 unsigned long started = 0, phaseAt = 0, pulseMs = 0, progressAt = 0;
+unsigned long timedRunMs = 0;
 unsigned long lastSampleAt = 0;
 int samples = 0;
 double total = 0;
@@ -44,6 +50,9 @@ String pendingStatus;
 bool cloudReady = false;
 bool heartbeatDirty = true;
 unsigned long lastPoll = 0, lastHeartbeat = 0, lastReconnect = 0;
+
+int request(const char* method, const String& path, const String& body,
+            String& response, const char* prefer);
 
 String key(const char* prefix, int i) { return String(prefix) + String(i); }
 
@@ -98,6 +107,26 @@ void beginFeed(int i, float grams) {
   Serial.printf("Feeder %d: target %.1f g\n", FEEDER_NUMBER, grams);
 }
 
+bool validTimedRequest(int i, float seconds) {
+  return armed && pwmReady && phase == IDLE && i >= 0 && i < FEEDER_COUNT &&
+         isfinite(seconds) && seconds >= 1 && seconds <= 30;
+}
+
+void beginTimedFeed(int i, float seconds) {
+  motorsOff();
+  active = i;
+  delivered = 0;
+  timedRunMs = static_cast<unsigned long>(seconds * 1000);
+  digitalWrite(ENABLE[i], HIGH);
+  if (!ledcWrite(RPWM[i], MOTOR_PWM)) {
+    finish(false, "PWM write failed");
+    return;
+  }
+  phase = JOG;
+  started = phaseAt = millis();
+  Serial.printf("Feeder %d: timed dispense for %lu ms (grams unmeasured)\n", FEEDER_NUMBER, timedRunMs);
+}
+
 void startPulse() {
   motorsOff();
   pulseMs = target - delivered > 100 ? 350 : 80;
@@ -114,7 +143,7 @@ void updateFeed() {
   if (phase == IDLE) return;
   const unsigned long now = millis();
   if (phase == JOG) {
-    if (now - phaseAt >= JOG_DURATION_MS) finish(true, "motor jog complete");
+    if (now - phaseAt >= timedRunMs) finish(true, "timed motor run complete");
     return;
   }
   if (now - started >= MAX_FEED_MS) { finish(false, "time limit"); return; }
@@ -182,6 +211,58 @@ bool averageRaw(int i, double& average) {
   return true;
 }
 
+String supabaseHost() {
+  String host = SUPABASE_URL;
+  host.replace("https://", "");
+  int slash = host.indexOf('/');
+  if (slash >= 0) host.remove(slash);
+  // Do not print credentials if someone has accidentally put them in the URL.
+  int at = host.lastIndexOf('@');
+  if (at >= 0) host = host.substring(at + 1);
+  return host;
+}
+
+void testTlsHost(const char* label, const char* host, bool useHttp11Alpn) {
+  static const char* protocols[] = {"http/1.1", nullptr};
+  WiFiClientSecure testClient;
+  testClient.setCACert(SUPABASE_ROOT_CA);
+  testClient.setHandshakeTimeout(12);
+  if (useHttp11Alpn) testClient.setAlpnProtocols(protocols);
+  Serial.printf("TLS test %s: connecting...\n", label);
+  if (testClient.connect(host, 443, 10000)) {
+    Serial.printf("TLS test %s: VERIFIED\n", label);
+  } else {
+    char tlsMessage[160] = {};
+    int tlsCode = testClient.lastError(tlsMessage, sizeof(tlsMessage));
+    Serial.printf("TLS test %s: FAILED; TLS %d (%s)\n", label, tlsCode, tlsMessage);
+  }
+  testClient.stop();
+}
+
+void runTlsCheck() {
+  if (armed || phase != IDLE) {
+    Serial.println("Send stop before tlscheck.");
+    return;
+  }
+  if (WiFi.status() != WL_CONNECTED || time(nullptr) < 1700000000) {
+    Serial.println("Connect Wi-Fi and wait for the clock before tlscheck.");
+    return;
+  }
+  const String host = supabaseHost();
+  Serial.printf("TLS check: project host %s; Arduino ESP32 core %s\n",
+    host.c_str(), ESP_ARDUINO_VERSION_STR);
+  Serial.printf("Chip: %s revision %u; largest free block: %u bytes\n",
+    ESP.getChipModel(), ESP.getChipRevision(),
+    static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT)));
+  testTlsHost("project default", host.c_str(), false);
+  testTlsHost("project HTTP/1.1", host.c_str(), true);
+  // The current Google chain is also trusted by the configured GTS Root R4.
+  // This control checks another HTTPS endpoint without sending any API key.
+  testTlsHost("Google default", "www.google.com", false);
+  Serial.println("TLS check finished. Normal heartbeat retry continues.");
+  heartbeatDirty = true;
+}
+
 void handleLine(String line) {
   line.trim();
   if (line == "status") {
@@ -192,18 +273,18 @@ void handleLine(String line) {
       armed ? "armed" : "disarmed",
       tared[0] && isfinite(factor[0]) && fabsf(factor[0]) > 0.001f ? "calibrated" : "uncalibrated",
       direction[0] == -1 ? "hopper" : direction[0] == 1 ? "tray" : "not set");
+    Serial.printf("WiFi profile: %s\n", USE_HOTSPOT ? "phone hotspot" : "saved WiFi");
+    Serial.println("Cloud TLS: certificate-verified software AES (TLS 1.2)");
     Serial.printf("UTC clock: %lld (%s); WiFi RSSI: %d dBm; free heap: %u bytes\n",
       static_cast<long long>(time(nullptr)),
       time(nullptr) >= 1700000000 ? "synchronized" : "waiting for NTP",
       WiFi.RSSI(), ESP.getFreeHeap());
     if (WiFi.status() == WL_CONNECTED) {
-      String host = SUPABASE_URL;
-      host.replace("https://", "");
-      int slash = host.indexOf('/');
-      if (slash >= 0) host.remove(slash);
+      String host = supabaseHost();
       IPAddress address;
       bool resolved = WiFi.hostByName(host.c_str(), address);
-      Serial.printf("Supabase DNS: %s\n", resolved ? address.toString().c_str() : "FAILED");
+      Serial.printf("Supabase host: %s; DNS: %s\n", host.c_str(),
+        resolved ? address.toString().c_str() : "FAILED");
     }
     return;
   }
@@ -216,9 +297,46 @@ void handleLine(String line) {
     return;
   }
   if (phase != IDLE) { Serial.println("Busy. Use stop."); return; }
+  if (line == "cloudcheck") {
+    if (armed) { Serial.println("Send stop before cloudcheck."); return; }
+    String response;
+    int code = request("GET", String("devices?select=device_id&device_id=eq.") + DEVICE_ID,
+      "", response, "return=representation");
+    if (code == 200) {
+      JsonDocument doc;
+      const auto error = deserializeJson(doc, response);
+      if (!error && doc.is<JsonArray>()) {
+        Serial.printf("Cloud check: GET HTTP 200, JSON array with %u device row(s).\n",
+          static_cast<unsigned>(doc.size()));
+      } else {
+        Serial.println("Cloud check: HTTP 200 but response JSON was not an array.");
+      }
+    } else {
+      Serial.printf("Cloud check: GET HTTP %d.\n", code);
+    }
+    heartbeatDirty = true;
+    return;
+  }
+  if (line == "cryptocheck") {
+    if (armed) { Serial.println("Send stop before cryptocheck."); return; }
+    runCryptoCheck();
+    return;
+  }
+  if (line == "tlscheck") { runTlsCheck(); return; }
+  if (line == "tlsprobe" || line == "tlsprobe p256") {
+    if (armed) { Serial.println("Send stop before tlsprobe."); return; }
+    if (WiFi.status() != WL_CONNECTED || time(nullptr) < 1700000000) {
+      Serial.println("Connect Wi-Fi and wait for the clock before tlsprobe.");
+      return;
+    }
+    const String host = supabaseHost();
+    runTlsProbe(host.c_str(), SUPABASE_ROOT_CA, line == "tlsprobe p256");
+    heartbeatDirty = true;
+    return;
+  }
   if (line == "arm") {
     armed = pwmReady;
-    Serial.println(armed ? "Armed. Calibrated/configured feeders can run." : "PWM fault.");
+    Serial.println(armed ? "Armed. Timed or calibrated feeding can run." : "PWM fault.");
     return;
   }
   char command[16] = {}, mode[16] = {};
@@ -241,6 +359,7 @@ void handleLine(String line) {
     if (!ledcWrite(RPWM[i], MOTOR_PWM)) { finish(false, "PWM write failed"); return; }
     phase = JOG;
     phaseAt = millis();
+    timedRunMs = JOG_DURATION_MS;
     Serial.printf("Feeder %d: jogging for %lu ms. Send stop to end early.\n", feeder, JOG_DURATION_MS);
     return;
   }
@@ -298,12 +417,11 @@ int request(const char* method, const String& path, const String& body,
   if (!cloudReady) return -101;
   if (WiFi.status() != WL_CONNECTED) return -102;
   if (time(nullptr) < 1700000000) return -103;
-  WiFiClientSecure client;
-  client.setCACert(SUPABASE_ROOT_CA);
-  client.setHandshakeTimeout(12);
+  SoftwareTlsNetworkClient client(SUPABASE_ROOT_CA);
   HTTPClient http;
-  http.setConnectTimeout(10000);
-  http.setTimeout(10000);
+  http.setConnectTimeout(20000);
+  http.setTimeout(20000);
+  http.setReuse(false);
   if (!http.begin(client, String(SUPABASE_URL) + "/rest/v1/" + path)) return -104;
   http.addHeader("apikey", SUPABASE_ANON_KEY);
   http.addHeader("Authorization", String("Bearer ") + SUPABASE_ANON_KEY);
@@ -311,10 +429,8 @@ int request(const char* method, const String& path, const String& body,
   http.addHeader("Prefer", prefer);
   int code = http.sendRequest(method, body);
   if (code < 0) {
-    char tlsMessage[160] = {};
-    int tlsCode = client.lastError(tlsMessage, sizeof(tlsMessage));
-    Serial.printf("Cloud request error %d (%s); TLS %d (%s)\n", code,
-      http.errorToString(code).c_str(), tlsCode, tlsMessage);
+    Serial.printf("Cloud request error %d (%s). Check WiFi, clock, and certificate.\n",
+      code, http.errorToString(code).c_str());
   }
   response = http.getString();
   http.end();
@@ -389,8 +505,11 @@ void serviceCloud() {
   const char* feederId = cmd["feeder_id"] | "";
   const char* action = cmd["action"] | "";
   float grams = cmd["grams"] | 0.0f;
+  float seconds = cmd["duration_seconds"] | 0.0f;
   int i = !strcmp(feederId, FEEDER_ID) ? 0 : -1;
-  bool valid = !strcmp(action, "feed") && validRequest(i, grams);
+  bool timed = grams == 0;
+  bool valid = !strcmp(action, "feed") &&
+    (timed ? validTimedRequest(i, seconds) : validRequest(i, grams));
   // Atomic pending -> processing transition; require the updated row back.
   code = request("PATCH", "feed_commands?id=eq." + idString + "&device_id=eq." + DEVICE_ID + "&status=eq.pending",
                  "{\"status\":\"processing\"}", response, "return=representation");
@@ -402,7 +521,10 @@ void serviceCloud() {
   }
   cloudId = idString;
   pendingStatus = "failed";
-  if (valid) beginFeed(i, grams);
+  if (valid) {
+    if (timed) beginTimedFeed(i, seconds);
+    else beginFeed(i, grams);
+  }
   else Serial.println("Cloud command rejected: feeder ID, amount or calibration/mode invalid.");
 }
 
@@ -426,15 +548,20 @@ void setup() {
   }
   cloudId = prefs.getString("command", "");
   pendingStatus = prefs.getString("result", "failed");
-  cloudReady = CLOUD_ENABLED && strlen(WIFI_SSID) && strlen(SUPABASE_ANON_KEY) &&
+  const char* selectedSsid = USE_HOTSPOT ? HOTSPOT_SSID : WIFI_SSID;
+  const char* selectedPassword = USE_HOTSPOT ? HOTSPOT_PASSWORD : WIFI_PASSWORD;
+  bool wifiConfigured = strlen(selectedSsid) && strcmp(selectedSsid, "YOUR_HOTSPOT_NAME") != 0;
+  bool softwareAesOk = softwareTlsAesSelfTest();
+  Serial.printf("Software AES self-test: %s\n", softwareAesOk ? "PASS" : "FAIL");
+  cloudReady = CLOUD_ENABLED && wifiConfigured && softwareAesOk && strlen(SUPABASE_ANON_KEY) &&
                strstr(SUPABASE_ROOT_CA, "BEGIN CERTIFICATE");
   if (cloudReady) {
     WiFi.mode(WIFI_STA);
-    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+    WiFi.begin(selectedSsid, selectedPassword);
     configTime(0, 0, "pool.ntp.org", "time.google.com");
     Serial.println("Connecting to WiFi and synchronizing time for HTTPS. Type status to check.");
   } else {
-    Serial.println("Cloud disabled or configuration incomplete. Check config.h and secrets.h.");
+    Serial.println("Cloud disabled or configuration incomplete. Check config.h and the selected WiFi credentials.");
   }
   Serial.printf("%s ready: Feeder %d only, DISARMED. Type help. Nothing runs on boot.\n", DEVICE_ID, FEEDER_NUMBER);
 }

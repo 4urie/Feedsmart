@@ -44,6 +44,7 @@ class _FeederControlCardState extends ConsumerState<FeederControlCard> {
     final demo = repository == null;
     final state = ref.watch(feederStatusProvider(target.number));
     final snapshot = state.valueOrNull;
+    final timed = !demo && target.number == 2 && snapshot?.calibrated != true;
     final statusError = state.hasError;
     final reason = demo
         ? null
@@ -87,7 +88,11 @@ class _FeederControlCardState extends ConsumerState<FeederControlCard> {
                 child: Text(reason),
               ),
             const SizedBox(height: 12),
-            if (target.usesWeight)
+            if (timed && !demo)
+              const Text(
+                'Scale uncalibrated: timed dispensing cannot measure grams.',
+              ),
+            if (target.usesWeight && !timed)
               TextField(
                 controller: _amount,
                 enabled: !blocked,
@@ -96,8 +101,8 @@ class _FeederControlCardState extends ConsumerState<FeederControlCard> {
                   labelText: 'Feed amount (g)',
                   helperText: '20–2000 g per portion',
                 ),
-              )
-            else ...[
+              ),
+            if (timed && !demo || !target.usesWeight) ...[
               Text('Motor duration: ${_seconds.round()} seconds'),
               Slider(
                 value: _seconds,
@@ -140,7 +145,14 @@ class _FeederControlCardState extends ConsumerState<FeederControlCard> {
 
   Future<void> _send(FeederTarget target) async {
     final grams = int.tryParse(_amount.text.trim());
-    if (target.usesWeight && (grams == null || grams < 20 || grams > 2000)) {
+    final timed =
+        ref.read(feederRepositoryProvider) != null &&
+        target.number == 2 &&
+        ref.read(feederStatusProvider(target.number)).valueOrNull?.calibrated !=
+            true;
+    if (target.usesWeight &&
+        !timed &&
+        (grams == null || grams < 20 || grams > 2000)) {
       setState(() => _message = 'Enter a whole number from 20 to 2000 grams.');
       return;
     }
@@ -164,7 +176,7 @@ class _FeederControlCardState extends ConsumerState<FeederControlCard> {
         await repository.enqueue(
           cageId: widget.cage.id,
           expectedFeederId: widget.cage.feederId,
-          grams: target.usesWeight ? grams! : 0,
+          grams: target.usesWeight && !timed ? grams! : 0,
           durationSeconds: _seconds,
         );
         if (mounted) {

@@ -11,6 +11,7 @@ It identifies as `esp32_2` / `feeder_2` and rejects Feeder 3 commands.
   stop early, or set `JOG_DURATION_MS` to `3000` and re-upload for 3 seconds.
 - `stop`, then `read 2` checks the HX711; uncalibrated output is raw counts.
 - Existing connection settings and channel-0 calibration are retained.
+- Until the load cell is calibrated, Feeder 2 can accept an armed cloud feeding command with `grams = 0` and a 1-30 second `duration_seconds`. This runs the motor for that time and does not measure feed weight. Apply `supabase/connect_three_feeders.sql` again and upload this firmware before using the app's timed control. Calibrated feeding still uses grams.
 - Cloud is enabled. Local credentials are now in Git-ignored `secrets.h`.
   Run the database migration, upload, then use `status` to check the connection.
 
