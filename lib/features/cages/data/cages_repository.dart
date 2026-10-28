@@ -7,44 +7,44 @@ import '../domain/cage.dart';
 import 'supabase_cages_repository.dart';
 
 List<Cage> _seedCages() => [
-      const Cage(
-        id: 'cage1',
-        name: 'Cage 1 - Growers',
-        feederId: 'feeder1',
-        capacity: 10,
-        assignedPigIds: ['RFID001', 'RFID003'],
-        feedConsumedGrams: 1000,
-        waterConsumedMl: 5600,
-        dailyFeedTargetGrams: 3600,
-        dailyWaterTargetMl: 8000,
-      ),
-      const Cage(
-        id: 'cage2',
-        name: 'Cage 2 - Starters',
-        capacity: 8,
-        assignedPigIds: ['RFID002', 'RFID004'],
-        feedConsumedGrams: 600,
-        waterConsumedMl: 1900,
-        dailyFeedTargetGrams: 1200,
-        dailyWaterTargetMl: 3000,
-      ),
-      const Cage(
-        id: 'cage3',
-        name: 'Cage 3 - Sows',
-        capacity: 6,
-        assignedPigIds: ['RFID005'],
-        feedConsumedGrams: 2100,
-        waterConsumedMl: 5200,
-        dailyFeedTargetGrams: 3000,
-        dailyWaterTargetMl: 7000,
-      ),
-      const Cage(
-        id: 'cage4',
-        name: 'Cage 4 - Quarantine',
-        capacity: 4,
-        assignedPigIds: [],
-      ),
-    ];
+  const Cage(
+    id: 'cage1',
+    name: 'Cage 1 - Growers',
+    feederId: 'feeder1',
+    capacity: 10,
+    assignedPigIds: ['RFID001', 'RFID003'],
+    feedConsumedGrams: 1000,
+    waterConsumedMl: 5600,
+    dailyFeedTargetGrams: 3600,
+    dailyWaterTargetMl: 8000,
+  ),
+  const Cage(
+    id: 'cage2',
+    name: 'Cage 2 - Starters',
+    capacity: 8,
+    assignedPigIds: ['RFID002', 'RFID004'],
+    feedConsumedGrams: 600,
+    waterConsumedMl: 1900,
+    dailyFeedTargetGrams: 1200,
+    dailyWaterTargetMl: 3000,
+  ),
+  const Cage(
+    id: 'cage3',
+    name: 'Cage 3 - Sows',
+    capacity: 6,
+    assignedPigIds: ['RFID005'],
+    feedConsumedGrams: 2100,
+    waterConsumedMl: 5200,
+    dailyFeedTargetGrams: 3000,
+    dailyWaterTargetMl: 7000,
+  ),
+  const Cage(
+    id: 'cage4',
+    name: 'Cage 4 - Quarantine',
+    capacity: 4,
+    assignedPigIds: [],
+  ),
+];
 
 class CagesNotifier extends StateNotifier<List<Cage>> {
   CagesNotifier(this._repository) : super(_seedCages()) {
@@ -82,6 +82,19 @@ class CagesNotifier extends StateNotifier<List<Cage>> {
     unawaited(_persistCage(updated));
   }
 
+  Future<void> assignFeeder(Cage cage, String? feederId) async {
+    final updated = cage.copyWith(
+      feederId: feederId,
+      clearFeederId: feederId == null,
+    );
+    // Show success only after the remote assignment has actually been saved.
+    await _repository?.upsertCage(updated);
+    state = [
+      for (final current in state)
+        if (current.id == cage.id) updated else current,
+    ];
+  }
+
   void deleteCage(String id) {
     state = state.where((c) => c.id != id).toList();
     unawaited(_deleteRemoteCage(id));
@@ -102,8 +115,9 @@ class CagesNotifier extends StateNotifier<List<Cage>> {
     state = [
       for (final c in state)
         c.copyWith(
-          assignedPigIds:
-              c.assignedPigIds.where((id) => id != pigRfid).toList(),
+          assignedPigIds: c.assignedPigIds
+              .where((id) => id != pigRfid)
+              .toList(),
         ),
     ];
     unawaited(_repository?.unassignPig(pigRfid));
@@ -142,14 +156,15 @@ class CagesNotifier extends StateNotifier<List<Cage>> {
   }
 }
 
-final supabaseCagesRepositoryProvider = Provider<SupabaseCagesRepository?>((ref) {
+final supabaseCagesRepositoryProvider = Provider<SupabaseCagesRepository?>((
+  ref,
+) {
   final client = SupabaseConfig.client;
   if (client == null) return null;
   return SupabaseCagesRepository(client);
 });
 
-final cagesNotifierProvider =
-    StateNotifierProvider<CagesNotifier, List<Cage>>(
+final cagesNotifierProvider = StateNotifierProvider<CagesNotifier, List<Cage>>(
   (ref) => CagesNotifier(ref.watch(supabaseCagesRepositoryProvider)),
 );
 

@@ -1,3 +1,4 @@
+import '../../feeding/presentation/feeder_control_card.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -113,6 +114,8 @@ class DashboardScreen extends ConsumerWidget {
             return ListView(
               padding: const EdgeInsets.all(16),
               children: [
+                const FeederConnectionsCard(),
+                const SizedBox(height: 12),
                 // ── KPI Summary Row ──────────────────────────────────
                 _KpiRow(
                   pigCount: pigs.length,

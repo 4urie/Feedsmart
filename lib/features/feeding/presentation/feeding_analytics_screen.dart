@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'feeder_control_card.dart';
 
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
@@ -64,12 +65,6 @@ class FeedingAnalyticsScreen extends ConsumerWidget {
     final feedCurrentAsync = ref.watch(feedCurrentProvider);
     final feedingSchedulesAsync = ref.watch(feedingSchedulesProvider);
     final feedingLogsAsync = ref.watch(feedingLogsProvider);
-    final activeCage = cages.isNotEmpty
-        ? cages.firstWhere(
-            (cage) => cage.feederId != null,
-            orElse: () => cages.first,
-          )
-        : null;
     final history = feedHistoryAsync.value?.isNotEmpty == true
         ? _dailyFromHistory(feedHistoryAsync.value!)
         : service.penConsumptionHistory;
@@ -185,18 +180,14 @@ class FeedingAnalyticsScreen extends ConsumerWidget {
           const SizedBox(height: 14),
 
           // ── Feeding control + schedule management ────────────────
-          _FeedingActionCard(
-            motorOn: service.feederMotorOn,
-            cage: activeCage,
-            onFeedNow: (durationSeconds) =>
-                _handleFeedNow(
-                  context,
-                  ref,
-                  service,
-                  durationSeconds,
-                  activeCage,
-                ),
-          ),
+          const FeederConnectionsCard(),
+          for (final cage in cages.where((cage) => cage.feederId != null))
+            FeederControlCard(
+              key: ValueKey('${cage.id}:${cage.feederId}'),
+              cage: cage,
+            ),
+          if (!cages.any((cage) => cage.feederId != null))
+            const Text('Open a cage and assign its feeder to enable feeding.'),
           const SizedBox(height: 14),
           _FeedingSchedulesCard(
             schedules: feedingSchedules,
@@ -246,56 +237,6 @@ class FeedingAnalyticsScreen extends ConsumerWidget {
         ],
       ),
     );
-  }
-
-  Future<void> _handleFeedNow(
-    BuildContext context,
-    WidgetRef ref,
-    MockIotService service,
-    double durationSeconds,
-    Cage? cage,
-  ) async {
-    final messenger = ScaffoldMessenger.of(context);
-    final error = await service.publishFeedCommand(
-      cageId: cage?.id ?? "cage1",
-      feederId: cage?.feederId,
-      durationSeconds: durationSeconds,
-    );
-    if (error == null) {
-      service.feedNow(
-        cageId: cage?.id ?? "cage1",
-        cageName: cage?.name ?? "Cage 1",
-        feederId: cage?.feederId,
-        durationSeconds: durationSeconds,
-      );
-      unawaited(
-        ref
-            .read(activityRepositoryProvider)
-            .recordAudit(
-              action: 'trigger_feeding',
-              entityType: 'feed_command',
-              entityName: cage == null ? 'Manual Feed' : '${cage.name} Feed',
-              details: {
-                'device_id': 'esp32_1',
-                'cage_id': cage?.id ?? "cage1",
-                'feeder_id': cage?.feederId,
-                'duration_seconds': durationSeconds,
-                'trigger': 'manual',
-              },
-            ),
-      );
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            'Feed command sent for ${durationSeconds.toStringAsFixed(0)} seconds.',
-          ),
-        ),
-      );
-    } else {
-      messenger.showSnackBar(
-        SnackBar(content: Text('Feed command failed: $error')),
-      );
-    }
   }
 
   BarChartData _buildBarChart(List<dynamic> history, ThemeData theme) {
@@ -652,153 +593,6 @@ class _AnomalyCard extends StatelessWidget {
   }
 }
 
-class _FeedingActionCard extends StatefulWidget {
-  final bool motorOn;
-  final Cage? cage;
-  final ValueChanged<double> onFeedNow;
-
-  const _FeedingActionCard({
-    required this.motorOn,
-    required this.cage,
-    required this.onFeedNow,
-  });
-
-  @override
-  State<_FeedingActionCard> createState() => _FeedingActionCardState();
-}
-
-class _FeedingActionCardState extends State<_FeedingActionCard> {
-  double _durationSeconds = 5;
-
-  void _adjustDuration(double delta) {
-    setState(() {
-      _durationSeconds = (_durationSeconds + delta).clamp(1, 30).toDouble();
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final color = widget.motorOn ? Colors.green.shade600 : Colors.blue.shade700;
-    final durationLabel = '${_durationSeconds.toStringAsFixed(0)}s';
-
-    return Card(
-      elevation: 0,
-      color: color.withValues(alpha: 0.08),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.settings_remote, color: color),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    'Feeder Motor',
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: color.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Text(
-                    widget.motorOn ? 'ON' : 'IDLE',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: color,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Text(
-              widget.cage == null
-                  ? 'No cage is assigned to a feeder yet.'
-                  : 'Target: ${widget.cage!.name}${widget.cage!.feederId == null ? '' : ' • ${widget.cage!.feederId}'}',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              widget.motorOn
-                  ? 'The feeder motor is currently dispensing feed.'
-                  : 'Trigger a manual feed cycle for the selected cage or let a schedule start it automatically.',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(height: 14),
-            Row(
-              children: [
-                Text(
-                  'Duration',
-                  style: theme.textTheme.labelLarge?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const Spacer(),
-                IconButton.filledTonal(
-                  tooltip: 'Decrease duration',
-                  onPressed: widget.motorOn ? null : () => _adjustDuration(-1),
-                  icon: const Icon(Icons.remove),
-                ),
-                const SizedBox(width: 8),
-                SizedBox(
-                  width: 52,
-                  child: Center(
-                    child: Text(
-                      durationLabel,
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                IconButton.filledTonal(
-                  tooltip: 'Increase duration',
-                  onPressed: widget.motorOn ? null : () => _adjustDuration(1),
-                  icon: const Icon(Icons.add),
-                ),
-              ],
-            ),
-            Slider(
-              value: _durationSeconds,
-              min: 1,
-              max: 30,
-              divisions: 29,
-              label: durationLabel,
-              onChanged: widget.motorOn
-                  ? null
-                  : (value) => setState(() => _durationSeconds = value),
-            ),
-            const SizedBox(height: 8),
-            FilledButton.icon(
-              onPressed: widget.motorOn
-                  ? null
-                  : () => widget.onFeedNow(_durationSeconds),
-              icon: const Icon(Icons.play_arrow_rounded),
-              label: Text('Feed Now ($durationLabel)'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 class _FeedingSchedulesCard extends StatelessWidget {
   final List<FeedingSchedule> schedules;
   final List<Cage> cages;
@@ -1035,21 +829,21 @@ class _FeedingLogsCard extends StatelessWidget {
                             spacing: 8,
                             runSpacing: 8,
                             children: [
-                            _MiniChip(
-                              icon: Icons.label_outline,
-                              label: log.trigger.label,
-                              color: log.trigger == FeedingTrigger.manual
-                                  ? Colors.blue.shade700
-                                  : Colors.orange.shade700,
-                            ),
-                            _MiniChip(
-                              icon: Icons.view_module_outlined,
-                              label: log.cageName,
-                              color: Colors.indigo.shade700,
-                            ),
-                            _MiniChip(
-                              icon: Icons.verified_outlined,
-                              label: log.status.label,
+                              _MiniChip(
+                                icon: Icons.label_outline,
+                                label: log.trigger.label,
+                                color: log.trigger == FeedingTrigger.manual
+                                    ? Colors.blue.shade700
+                                    : Colors.orange.shade700,
+                              ),
+                              _MiniChip(
+                                icon: Icons.view_module_outlined,
+                                label: log.cageName,
+                                color: Colors.indigo.shade700,
+                              ),
+                              _MiniChip(
+                                icon: Icons.verified_outlined,
+                                label: log.status.label,
                                 color: Colors.green.shade700,
                               ),
                               _MiniChip(
@@ -1215,17 +1009,17 @@ Future<void> _showScheduleEditor(
                               ),
                             ]
                           : cages
-                              .map(
-                                (cage) => DropdownMenuItem(
-                                  value: cage.id,
-                                  child: Text(
-                                    cage.feederId == null
-                                        ? cage.name
-                                        : '${cage.name} (${cage.feederId})',
+                                .map(
+                                  (cage) => DropdownMenuItem(
+                                    value: cage.id,
+                                    child: Text(
+                                      cage.feederId == null
+                                          ? cage.name
+                                          : '${cage.name} (${cage.feederId})',
+                                    ),
                                   ),
-                                ),
-                              )
-                              .toList(),
+                                )
+                                .toList(),
                       onChanged: (value) {
                         if (value != null) {
                           setState(() => selectedCageId = value);
@@ -1327,13 +1121,13 @@ Future<void> _showScheduleEditor(
                         entityType: 'feeding_schedule',
                         entityId: schedule.id,
                         entityName: schedule.name,
-        details: {
-          'hour': schedule.hour,
-          'minute': schedule.minute,
-          'cage_id': schedule.cageId,
-          'grams': schedule.grams,
-          'duration_seconds': schedule.durationSeconds,
-          'enabled': schedule.enabled,
+                        details: {
+                          'hour': schedule.hour,
+                          'minute': schedule.minute,
+                          'cage_id': schedule.cageId,
+                          'grams': schedule.grams,
+                          'duration_seconds': schedule.durationSeconds,
+                          'enabled': schedule.enabled,
                         },
                       ),
                     );
@@ -1348,5 +1142,3 @@ Future<void> _showScheduleEditor(
     },
   );
 }
-
-

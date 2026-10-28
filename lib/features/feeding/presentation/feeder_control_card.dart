@@ -1,0 +1,242 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../cages/domain/cage.dart';
+import '../../iot/iot_providers.dart';
+import '../data/feeder_repository.dart';
+import '../domain/feeder_target.dart';
+
+class FeederControlCard extends ConsumerStatefulWidget {
+  final Cage cage;
+  const FeederControlCard({super.key, required this.cage});
+
+  @override
+  ConsumerState<FeederControlCard> createState() => _FeederControlCardState();
+}
+
+class _FeederControlCardState extends ConsumerState<FeederControlCard> {
+  final _amount = TextEditingController(text: '50');
+  double _seconds = 5;
+  bool _sending = false;
+  String? _message;
+  bool _justQueued = false;
+
+  @override
+  void dispose() {
+    _amount.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final target = FeederTarget.fromId(widget.cage.feederId);
+    if (target == null) {
+      return const Card(
+        child: Padding(
+          padding: EdgeInsets.all(16),
+          child: Text(
+            'Assign this cage to Feeder 1, 2 or 3 to enable feeding.',
+          ),
+        ),
+      );
+    }
+    final repository = ref.watch(feederRepositoryProvider);
+    final demo = repository == null;
+    final state = ref.watch(feederStatusProvider(target.number));
+    final snapshot = state.valueOrNull;
+    final statusError = state.hasError;
+    final reason = demo
+        ? null
+        : statusError
+        ? 'Unable to check this feeder. Check your connection and retry.'
+        : snapshot == null
+        ? 'Checking feeder…'
+        : snapshot.unavailableReason(target);
+    final demoBusy = demo && ref.watch(mockIotServiceProvider).feederMotorOn;
+    final blocked =
+        _sending ||
+        reason != null ||
+        demoBusy ||
+        (!demo && _justQueued && state.isLoading);
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '${target.label} · ${widget.cage.name}',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: 6),
+            Text(
+              demo
+                  ? 'Demo mode — no hardware connected'
+                  : snapshot?.isOnline == true
+                  ? 'Online'
+                  : 'Offline / connecting',
+            ),
+            if (!demo) ...[
+              const SizedBox(height: 6),
+              Text(snapshot?.commandLabel ?? 'Checking feeding status…'),
+            ],
+            if (reason != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(reason),
+              ),
+            const SizedBox(height: 12),
+            if (target.usesWeight)
+              TextField(
+                controller: _amount,
+                enabled: !blocked,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Feed amount (g)',
+                  helperText: '20–2000 g per portion',
+                ),
+              )
+            else ...[
+              Text('Motor duration: ${_seconds.round()} seconds'),
+              Slider(
+                value: _seconds,
+                min: 1,
+                max: 30,
+                divisions: 29,
+                onChanged: blocked ? null : (v) => setState(() => _seconds = v),
+              ),
+            ],
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              onPressed: blocked ? null : () => _send(target),
+              icon: const Icon(Icons.play_arrow),
+              label: Text(
+                _sending
+                    ? 'Sending…'
+                    : demo
+                    ? 'Simulate feeding'
+                    : 'Dispense feed',
+              ),
+            ),
+            if (_message != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(_message!),
+              ),
+            if (!demo)
+              TextButton.icon(
+                onPressed: _sending
+                    ? null
+                    : () => ref.invalidate(feederStatusProvider(target.number)),
+                icon: const Icon(Icons.refresh),
+                label: const Text('Refresh status'),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _send(FeederTarget target) async {
+    final grams = int.tryParse(_amount.text.trim());
+    if (target.usesWeight && (grams == null || grams < 20 || grams > 2000)) {
+      setState(() => _message = 'Enter a whole number from 20 to 2000 grams.');
+      return;
+    }
+    setState(() {
+      _sending = true;
+      _message = null;
+    });
+    final repository = ref.read(feederRepositoryProvider);
+    try {
+      if (repository == null) {
+        ref
+            .read(mockIotServiceProvider)
+            .feedNow(
+              cageId: widget.cage.id,
+              cageName: widget.cage.name,
+              feederId: widget.cage.feederId,
+              grams: grams ?? 50,
+              durationSeconds: _seconds,
+            );
+      } else {
+        await repository.enqueue(
+          cageId: widget.cage.id,
+          expectedFeederId: widget.cage.feederId,
+          grams: target.usesWeight ? grams! : 0,
+          durationSeconds: _seconds,
+        );
+        if (mounted) {
+          _justQueued = true;
+          ref.invalidate(feederStatusProvider(target.number));
+        }
+      }
+      if (mounted) {
+        setState(
+          () => _message = repository == null
+              ? 'Demo feeding started.'
+              : 'Command sent. Follow its status above.',
+        );
+      }
+    } on FormatException catch (e) {
+      if (mounted) setState(() => _message = e.message);
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _message =
+              'Could not confirm the command. Refresh status before trying again.',
+        );
+        ref.invalidate(feederStatusProvider(target.number));
+      }
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+}
+
+class FeederConnectionsCard extends ConsumerWidget {
+  const FeederConnectionsCard({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final demo = ref.watch(feederRepositoryProvider) == null;
+    return Card(
+      child: Column(
+        children: [
+          for (final target in FeederTarget.all)
+            Builder(
+              builder: (context) {
+                final state = ref.watch(feederStatusProvider(target.number));
+                final online = state.valueOrNull?.isOnline == true;
+                return ListTile(
+                  leading: Icon(
+                    Icons.settings_remote,
+                    color: online ? Colors.green : Colors.grey,
+                  ),
+                  title: Text(target.label),
+                  subtitle: Text(
+                    demo
+                        ? 'Demo mode'
+                        : state.hasError
+                        ? 'Status unavailable'
+                        : state.isLoading
+                        ? 'Connecting…'
+                        : online
+                        ? 'Online'
+                        : 'Offline',
+                  ),
+                  trailing: IconButton(
+                    tooltip: 'Refresh ${target.label}',
+                    icon: const Icon(Icons.refresh),
+                    onPressed: () =>
+                        ref.invalidate(feederStatusProvider(target.number)),
+                  ),
+                );
+              },
+            ),
+        ],
+      ),
+    );
+  }
+}
