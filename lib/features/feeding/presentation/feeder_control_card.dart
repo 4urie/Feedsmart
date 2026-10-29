@@ -74,9 +74,13 @@ class _FeederControlCardState extends ConsumerState<FeederControlCard> {
             Text(
               demo
                   ? 'Demo mode — no hardware connected'
-                  : snapshot?.isOnline == true
+                  : statusError
+                  ? 'Status unavailable'
+                  : snapshot == null
+                  ? 'Checking status…'
+                  : snapshot.isOnline
                   ? 'Online'
-                  : 'Offline / connecting',
+                  : 'Offline',
             ),
             if (!demo) ...[
               const SizedBox(height: 6),

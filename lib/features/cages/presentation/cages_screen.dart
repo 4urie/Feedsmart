@@ -12,15 +12,39 @@ class CagesScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final cages = ref.watch(cagesNotifierProvider);
+    final cagesNotifier = ref.read(cagesNotifierProvider.notifier);
     final sensorAsync = ref.watch(sensorReadingProvider);
 
     return Scaffold(
       appBar: AppBar(title: const Text('Cage Management')),
       body: cages.isEmpty
-          ? const EmptyState(
-              icon: Icons.grid_view_rounded,
-              title: 'No cages found',
-            )
+          ? !cagesNotifier.remoteLoadComplete &&
+                    ref.read(supabaseCagesRepositoryProvider) != null
+                ? const Center(child: CircularProgressIndicator())
+                : cagesNotifier.lastSyncError != null
+                ? Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text('Could not load cages from Supabase.'),
+                        Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Text(
+                            cagesNotifier.lastSyncError.toString(),
+                            textAlign: TextAlign.center,
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: cagesNotifier.loadRemoteCages,
+                          child: const Text('Retry'),
+                        ),
+                      ],
+                    ),
+                  )
+                : const EmptyState(
+                    icon: Icons.grid_view_rounded,
+                    title: 'No cages found',
+                  )
           : sensorAsync.when(
               loading: () => const Center(child: CircularProgressIndicator()),
               error: (e, _) => Center(child: Text('$e')),

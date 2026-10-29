@@ -1,4 +1,6 @@
 #include <WiFi.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
 #include <HTTPClient.h>
 #include <ArduinoJson.h>
 #include <SPI.h>
@@ -48,7 +50,7 @@ const char* supabaseUrl = "https://luhfobvydecwvgleqnpm.supabase.co"; // no trai
 const char* supabaseAnonKey = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imx1aGZvYnZ5ZGVjd3ZnbGVxbnBtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzg5MTYxMzMsImV4cCI6MjA5NDQ5MjEzM30.pRdQ6Riio8kuRi1rBuaSO8djc-N-dhtS3uEAkeQxonc"; // rotate this key after testing
 const char* deviceId = "esp32_1";
 const char* deviceName = "FeedSmart Feeder 1";
-const char* firmwareVersion = "feedsmart-ap-1.0.0";
+const char* firmwareVersion = "feedsmart-ap-1.1.0";
 
 // ===== DC Motor Driver =====
 const int MOTOR_RPWM = 27;
@@ -103,8 +105,7 @@ const double minFeedDeltaKg = 1.0;
 // Live updates
 const unsigned long currentInterval = 30UL * 1000UL;
 unsigned long lastCurrentAt = 0;
-const unsigned long heartbeatInterval = 30UL * 1000UL;
-unsigned long lastHeartbeatAt = 0;
+const unsigned long heartbeatInterval = 10UL * 1000UL;
 
 void startConfigPortal() {
   Serial.println("Starting AP Mode");
@@ -280,11 +281,13 @@ void postRfidScan(const String& uid) {
 }
 
 void sendHeartbeat() {
-  if (WiFi.status() != WL_CONNECTED) return;
+  if (WiFi.status() != WL_CONNECTED || time(nullptr) < 1700000000) return;
 
   String url = String(supabaseUrl) + "/rest/v1/devices?on_conflict=device_id";
 
   HTTPClient http;
+  http.setConnectTimeout(5000);
+  http.setTimeout(5000);
   http.begin(url);
   http.addHeader("apikey", supabaseAnonKey);
   http.addHeader("Authorization", String("Bearer ") + supabaseAnonKey);
@@ -304,6 +307,15 @@ void sendHeartbeat() {
   Serial.println(code);
 
   http.end();
+}
+
+void heartbeatTask(void*) {
+  for (;;) {
+    const unsigned long started = millis();
+    sendHeartbeat();
+    const unsigned long elapsed = millis() - started;
+    vTaskDelay(pdMS_TO_TICKS(elapsed < heartbeatInterval ? heartbeatInterval - elapsed : 1000));
+  }
 }
 
 void upsertCurrent(double ambientC, double objectC, double feedKg) {
@@ -410,7 +422,11 @@ stopMotor();
 
   configTime(0, 0, "pool.ntp.org", "time.nist.gov");
   waitForClock();
-  sendHeartbeat();
+  if (xTaskCreatePinnedToCore(heartbeatTask, "heartbeat", 12288, nullptr,
+                              1, nullptr, 0) != pdPASS) {
+    Serial.println("Heartbeat task failed; restart before using this controller.");
+    while (true) delay(1000);
+  }
 
   Serial.println("Ready");
 }
@@ -423,12 +439,6 @@ void loop() {
       millis() - lastWifiAttempt >= wifiRetryInterval) {
     lastWifiAttempt = millis();
     connectWiFi();
-  }
-
-  if (WiFi.status() == WL_CONNECTED &&
-      millis() - lastHeartbeatAt >= heartbeatInterval) {
-    lastHeartbeatAt = millis();
-    sendHeartbeat();
   }
 
   String uid = readUid();

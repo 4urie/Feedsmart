@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/supabase_config.dart';
 import '../domain/cage.dart';
@@ -47,12 +49,18 @@ List<Cage> _seedCages() => [
 ];
 
 class CagesNotifier extends StateNotifier<List<Cage>> {
-  CagesNotifier(this._repository) : super(_seedCages()) {
-    unawaited(loadRemoteCages());
+  CagesNotifier(this._repository)
+    : super(_repository == null ? _seedCages() : []) {
+    _initialLoad = _repository == null
+        ? _loadLocalAssignments()
+        : loadRemoteCages();
   }
 
+  static const _localAssignmentsKey = 'feedsmart_cage_feeder_assignments';
   final SupabaseCagesRepository? _repository;
+  late final Future<void> _initialLoad;
   Object? lastSyncError;
+  bool remoteLoadComplete = false;
 
   Future<void> loadRemoteCages() async {
     final repository = _repository;
@@ -60,12 +68,13 @@ class CagesNotifier extends StateNotifier<List<Cage>> {
 
     try {
       final remoteCages = await repository.fetchCages();
-      if (remoteCages.isNotEmpty) {
-        state = remoteCages;
-      }
       lastSyncError = null;
+      remoteLoadComplete = true;
+      if (mounted) state = remoteCages;
     } catch (error) {
       lastSyncError = error;
+      remoteLoadComplete = true;
+      if (mounted) state = [];
     }
   }
 
@@ -83,13 +92,17 @@ class CagesNotifier extends StateNotifier<List<Cage>> {
   }
 
   Future<void> assignFeeder(Cage cage, String? feederId) async {
-    final updated = cage.copyWith(
+    await _initialLoad;
+    final currentCage = findById(cage.id) ?? cage;
+    final updated = currentCage.copyWith(
       feederId: feederId,
       clearFeederId: feederId == null,
     );
     // Show success only after the remote assignment has actually been saved.
-    await _repository?.assignFeeder(cage.id, feederId);
-    state = [
+    if (_repository != null) {
+      await _repository.assignFeeder(cage.id, feederId);
+    }
+    final updatedCages = [
       for (final current in state)
         if (current.id == cage.id)
           updated
@@ -98,6 +111,43 @@ class CagesNotifier extends StateNotifier<List<Cage>> {
         else
           current,
     ];
+    if (_repository == null) {
+      final preferences = await SharedPreferences.getInstance();
+      final saved = await preferences.setString(
+        _localAssignmentsKey,
+        jsonEncode({
+          for (final current in updatedCages) current.id: current.feederId,
+        }),
+      );
+      if (!saved) {
+        throw StateError('Could not save feeder assignments locally.');
+      }
+    }
+    state = updatedCages;
+  }
+
+  Future<void> _loadLocalAssignments() async {
+    final preferences = await SharedPreferences.getInstance();
+    final saved = preferences.getString(_localAssignmentsKey);
+    if (saved == null) return;
+    try {
+      final assignments = jsonDecode(saved) as Map<String, dynamic>;
+      if (!mounted) return;
+      state = [
+        for (final cage in state)
+          if (assignments.containsKey(cage.id))
+            cage.copyWith(
+              feederId: assignments[cage.id] as String?,
+              clearFeederId: assignments[cage.id] == null,
+            )
+          else
+            cage,
+      ];
+    } on FormatException {
+      // Keep demo defaults if locally saved data is corrupt.
+    } on TypeError {
+      // Keep demo defaults if locally saved data has an unexpected shape.
+    }
   }
 
   void deleteCage(String id) {

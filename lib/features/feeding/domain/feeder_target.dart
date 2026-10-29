@@ -26,6 +26,10 @@ class FeederTarget {
 }
 
 class FeederSnapshot {
+  static const offlineAfter = Duration(seconds: 30);
+  final DateTime? evaluatedAt;
+  final String? deviceName;
+  final int? wifiRssi;
   final DateTime? lastSeenAt;
   final bool? armed;
   final bool? calibrated;
@@ -34,6 +38,9 @@ class FeederSnapshot {
   final DateTime? commandAt;
 
   const FeederSnapshot({
+    this.evaluatedAt,
+    this.deviceName,
+    this.wifiRssi,
     this.lastSeenAt,
     this.armed,
     this.calibrated,
@@ -42,10 +49,26 @@ class FeederSnapshot {
     this.commandAt,
   });
 
-  // Firmware may spend up to 90 seconds feeding without a network request.
-  bool get isOnline =>
-      lastSeenAt != null &&
-      DateTime.now().difference(lastSeenAt!) <= const Duration(seconds: 120);
+  bool get isOnline => isOnlineAt(evaluatedAt ?? DateTime.now());
+
+  FeederSnapshot atTime(DateTime now) => FeederSnapshot(
+    evaluatedAt: now,
+    deviceName: deviceName,
+    wifiRssi: wifiRssi,
+    lastSeenAt: lastSeenAt,
+    armed: armed,
+    calibrated: calibrated,
+    scaleMode: scaleMode,
+    commandStatus: commandStatus,
+    commandAt: commandAt,
+  );
+
+  bool isOnlineAt(DateTime now) {
+    final seen = lastSeenAt;
+    if (seen == null) return false;
+    return now.difference(seen) < offlineAfter;
+  }
+
   bool get isBusy =>
       commandStatus == 'pending' || commandStatus == 'processing';
 

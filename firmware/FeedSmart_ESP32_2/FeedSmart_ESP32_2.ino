@@ -1,6 +1,10 @@
 // ESP32-WROOM-32, Arduino ESP32 core 3.x.
 // Libraries: HX711 Arduino Library, ArduinoJson 7.x, ESP_SSLClient 3.1.3.
 #include <Arduino.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
+#include <freertos/queue.h>
+#include <freertos/semphr.h>
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
@@ -34,7 +38,7 @@ bool pwmReady = true;
 bool armed = false; // Explicit arm after every boot.
 String serialLine;
 
-// No network requests run while a motor/feeding cycle is active.
+// The motor loop never waits on heartbeat HTTPS; a background task owns it.
 enum Phase { IDLE, BASELINE, PULSE, SETTLING, MEASURE, JOG };
 Phase phase = IDLE;
 int active = -1;
@@ -48,8 +52,16 @@ float lowest = 0, highest = 0;
 String cloudId;
 String pendingStatus;
 bool cloudReady = false;
-bool heartbeatDirty = true;
-unsigned long lastPoll = 0, lastHeartbeat = 0, lastReconnect = 0;
+unsigned long lastPoll = 0, lastReconnect = 0;
+struct HeartbeatState { bool armed; bool calibrated; int direction; };
+QueueHandle_t heartbeatStateQueue = nullptr;
+SemaphoreHandle_t cloudRequestMutex = nullptr;
+// Serialize TLS allocations while keeping all motor control on the loop task.
+class CloudRequestLock {
+ public:
+  CloudRequestLock() { xSemaphoreTake(cloudRequestMutex, portMAX_DELAY); }
+  ~CloudRequestLock() { xSemaphoreGive(cloudRequestMutex); }
+};
 
 int request(const char* method, const String& path, const String& body,
             String& response, const char* prefer);
@@ -83,7 +95,6 @@ void finish(bool success, const char* reason) {
                 FEEDER_NUMBER, success ? "DONE" : "FAILED", delivered, reason);
   phase = IDLE;
   active = -1;
-  heartbeatDirty = true;
   if (cloudId.length()) {
     pendingStatus = success ? "done" : "failed";
     prefs.putString("result", pendingStatus);
@@ -260,7 +271,6 @@ void runTlsCheck() {
   // This control checks another HTTPS endpoint without sending any API key.
   testTlsHost("Google default", "www.google.com", false);
   Serial.println("TLS check finished. Normal heartbeat retry continues.");
-  heartbeatDirty = true;
 }
 
 void handleLine(String line) {
@@ -288,7 +298,6 @@ void handleLine(String line) {
     }
     return;
   }
-  heartbeatDirty = true;
   if (line == "stop") {
     armed = false;
     if (phase != IDLE) finish(false, "operator stop");
@@ -314,8 +323,7 @@ void handleLine(String line) {
     } else {
       Serial.printf("Cloud check: GET HTTP %d.\n", code);
     }
-    heartbeatDirty = true;
-    return;
+      return;
   }
   if (line == "cryptocheck") {
     if (armed) { Serial.println("Send stop before cryptocheck."); return; }
@@ -331,8 +339,7 @@ void handleLine(String line) {
     }
     const String host = supabaseHost();
     runTlsProbe(host.c_str(), SUPABASE_ROOT_CA, line == "tlsprobe p256");
-    heartbeatDirty = true;
-    return;
+      return;
   }
   if (line == "arm") {
     armed = pwmReady;
@@ -414,13 +421,14 @@ void serviceSerial() {
 
 int request(const char* method, const String& path, const String& body,
             String& response, const char* prefer) {
-  if (!cloudReady) return -101;
+  if (!cloudReady || !cloudRequestMutex) return -101;
+  CloudRequestLock lock;
   if (WiFi.status() != WL_CONNECTED) return -102;
   if (time(nullptr) < 1700000000) return -103;
   SoftwareTlsNetworkClient client(SUPABASE_ROOT_CA);
   HTTPClient http;
-  http.setConnectTimeout(20000);
-  http.setTimeout(20000);
+  http.setConnectTimeout(5000);
+  http.setTimeout(5000);
   http.setReuse(false);
   if (!http.begin(client, String(SUPABASE_URL) + "/rest/v1/" + path)) return -104;
   http.addHeader("apikey", SUPABASE_ANON_KEY);
@@ -444,6 +452,50 @@ String utcNow() {
   char out[25];
   strftime(out, sizeof(out), "%Y-%m-%dT%H:%M:%SZ", &tm);
   return String(out);
+}
+
+void publishHeartbeatState() {
+  if (!heartbeatStateQueue) return;
+  HeartbeatState state = {armed,
+    tared[0] && isfinite(factor[0]) && fabsf(factor[0]) > 0.001f, direction[0]};
+  xQueueOverwrite(heartbeatStateQueue, &state);
+}
+
+void heartbeatTask(void*) {
+  unsigned long lastAttempt = millis() - 10000UL;
+  for (;;) {
+    vTaskDelay(pdMS_TO_TICKS(100));
+    if (millis() - lastAttempt < 10000UL) continue;
+    lastAttempt = millis();
+    HeartbeatState state;
+    if (xQueuePeek(heartbeatStateQueue, &state, 0) != pdTRUE) continue;
+    String response;
+    JsonDocument body;
+    body["device_id"] = DEVICE_ID;
+    body["name"] = DEVICE_NAME;
+    body["last_seen_at"] = utcNow();
+    body["online"] = true;
+    body["wifi_rssi"] = WiFi.RSSI();
+    body["armed"] = state.armed;
+    body["calibrated"] = state.calibrated;
+    body["scale_mode"] = state.direction == -1 ? "hopper" : state.direction == 1 ? "tray" : "unset";
+    body["firmware_version"] = "single-feeder-cloud-1.2";
+    String payload;
+    serializeJson(body, payload);
+    int heartbeatCode = request("POST", "devices?on_conflict=device_id", payload, response,
+            "resolution=merge-duplicates,return=minimal");
+    Serial.printf("Cloud heartbeat HTTP %d (200/201/204 = OK).\n", heartbeatCode);
+  }
+}
+
+bool startHeartbeatTask() {
+  cloudRequestMutex = xSemaphoreCreateMutex();
+  heartbeatStateQueue = xQueueCreate(1, sizeof(HeartbeatState));
+  if (!cloudRequestMutex || !heartbeatStateQueue) return false;
+  publishHeartbeatState();
+  // The Arduino motor loop runs on core 1; networking stays on core 0.
+  return xTaskCreatePinnedToCore(heartbeatTask, "heartbeat", 16384, nullptr,
+                                1, nullptr, 0) == pdPASS;
 }
 
 void serviceCloud() {
@@ -471,26 +523,6 @@ void serviceCloud() {
       cloudId = "";
       pendingStatus = "";
     }
-    return;
-  }
-  if (heartbeatDirty || millis() - lastHeartbeat >= 30000) {
-    lastHeartbeat = millis();
-    JsonDocument body;
-    body["device_id"] = DEVICE_ID;
-    body["name"] = DEVICE_NAME;
-    body["last_seen_at"] = utcNow();
-    body["online"] = true;
-    body["wifi_rssi"] = WiFi.RSSI();
-    body["armed"] = armed;
-    body["calibrated"] = tared[0] && isfinite(factor[0]) && fabsf(factor[0]) > 0.001f;
-    body["scale_mode"] = direction[0] == -1 ? "hopper" : direction[0] == 1 ? "tray" : "unset";
-    body["firmware_version"] = "single-feeder-cloud-1.1";
-    String payload;
-    serializeJson(body, payload);
-    int heartbeatCode = request("POST", "devices?on_conflict=device_id", payload, response,
-            "resolution=merge-duplicates,return=minimal");
-    heartbeatDirty = false; // Retry at the next interval if the request failed.
-    Serial.printf("Cloud heartbeat HTTP %d (200/201/204 = OK).\n", heartbeatCode);
     return;
   }
   if (!armed) return;
@@ -563,12 +595,17 @@ void setup() {
   } else {
     Serial.println("Cloud disabled or configuration incomplete. Check config.h and the selected WiFi credentials.");
   }
+  if (cloudReady && !startHeartbeatTask()) {
+    cloudReady = false;
+    Serial.println("Heartbeat task unavailable; cloud feeding disabled.");
+  }
   Serial.printf("%s ready: Feeder %d only, DISARMED. Type help. Nothing runs on boot.\n", DEVICE_ID, FEEDER_NUMBER);
 }
 
 void loop() {
   serviceSerial();
   updateFeed();
+  publishHeartbeatState();
   serviceCloud();
   delay(1);
 }

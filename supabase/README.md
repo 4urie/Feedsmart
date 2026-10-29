@@ -1,7 +1,7 @@
 # FeedSmart Supabase Setup
 
 For the three-controller mobile connection, run `add_device_heartbeat.sql`,
-then `connect_three_feeders.sql` on the existing database. Follow
+then `connect_three_feeders.sql`, then `enable_feeder_realtime.sql` on the existing database. Follow
 [the mobile connection guide](../docs/hardware/mobile-app-connection.md).
 The new script adds readiness fields, command-result visibility and a guard
 against mismatched or duplicate active feeder requests. It sends no feed commands.
@@ -68,9 +68,19 @@ Tables created:
 
 ESP32 heartbeat:
 
-Upsert `public.devices` every 15-30 seconds so the app can show whether the IoT
-device is online. The dashboard treats the device as offline if `last_seen_at`
-is older than 60 seconds.
+The updated firmware upserts `public.devices` every 10 seconds from a background
+heartbeat task, including during feeding. Apply `enable_feeder_realtime.sql` to
+publish `devices` and `feed_commands` changes under the existing RLS policies.
+The app subscribes per feeder, reads the current state on reconnect, and retains
+a 10-second HTTP fallback if Realtime is unavailable. A local one-second timer
+marks a heartbeat offline at 30 seconds without needing a new database event.
+The dashboard uses the same Feeder 1 status source as the feeder controls.
+
+Update all controller firmware before using the new timeout: old 30-second
+heartbeat firmware may appear offline intermittently. `processing` no longer
+extends online status. Expect approximately 20?31 seconds to detect idle power
+loss with healthy networking; request latency and app suspension can add delay.
+These are timing targets, not a guarantee or live hardware test result.
 
 ```json
 {

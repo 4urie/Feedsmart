@@ -20,6 +20,9 @@ class _WidgetRepository extends FeederRepository {
   _WidgetRepository() : super(_UnusedClient());
 
   @override
+  Stream<void> watchChanges(FeederTarget target) => const Stream.empty();
+
+  @override
   Future<FeederSnapshot> fetchStatus(FeederTarget target) async {
     if (failStatus) throw StateError('Network unavailable');
     return FeederSnapshot(

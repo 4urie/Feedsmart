@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -5,8 +7,112 @@ import '../../../core/supabase_config.dart';
 import '../domain/feeder_target.dart';
 
 class FeederRepository {
+  static int _nextSubscription = 0;
   final SupabaseClient client;
   FeederRepository(this.client);
+
+  /// Notifications trigger a fresh read, including command readiness checks.
+  Stream<void> watchChanges(FeederTarget target) {
+    late StreamController<void> events;
+    RealtimeChannel? channel;
+    events = StreamController<void>(
+      onListen: () {
+        channel = client.channel(
+          'feeder-status-${target.deviceId}-${_nextSubscription++}',
+        );
+        for (final table in ['devices', 'feed_commands']) {
+          channel!.onPostgresChanges(
+            event: PostgresChangeEvent.all,
+            schema: 'public',
+            table: table,
+            filter: PostgresChangeFilter(
+              type: PostgresChangeFilterType.eq,
+              column: 'device_id',
+              value: target.deviceId,
+            ),
+            callback: (_) {
+              if (!events.isClosed) events.add(null);
+            },
+          );
+        }
+        channel!.subscribe((status, error) {
+          // Resync after joining/rejoining; fallback reads cover socket outages.
+          if (!events.isClosed) events.add(null);
+        });
+      },
+      onCancel: () async {
+        if (channel != null) await client.removeChannel(channel!);
+      },
+    );
+    return events.stream;
+  }
+
+  Stream<FeederSnapshot> watchStatus(
+    FeederTarget target, {
+    DateTime Function()? now,
+  }) {
+    final currentTime = now ?? DateTime.now;
+    late StreamController<FeederSnapshot> output;
+    StreamSubscription<void>? changes;
+    Timer? clock;
+    Timer? fallback;
+    FeederSnapshot? latest;
+    var stopped = false;
+    var fetching = false;
+    var dirty = false;
+    var failed = false;
+
+    void publish() {
+      if (!stopped && !failed && latest != null) {
+        output.add(latest!.atTime(currentTime()));
+      }
+    }
+
+    Future<void> refresh() async {
+      if (stopped) return;
+      if (fetching) {
+        dirty = true;
+        return;
+      }
+      fetching = true;
+      do {
+        dirty = false;
+        try {
+          latest = await fetchStatus(
+            target,
+          ).timeout(const Duration(seconds: 10));
+          failed = false;
+          publish();
+        } catch (error, stack) {
+          failed = true;
+          if (!stopped) output.addError(error, stack);
+        }
+      } while (dirty && !stopped);
+      fetching = false;
+    }
+
+    output = StreamController<FeederSnapshot>(
+      onListen: () {
+        changes = watchChanges(target).listen(
+          (_) => unawaited(refresh()),
+          onError: (Object _) => unawaited(refresh()),
+        );
+        clock = Timer.periodic(const Duration(seconds: 1), (_) => publish());
+        fallback = Timer.periodic(
+          const Duration(seconds: 10),
+          (_) => unawaited(refresh()),
+        );
+        unawaited(refresh());
+      },
+      onCancel: () async {
+        stopped = true;
+        clock?.cancel();
+        fallback?.cancel();
+        await changes?.cancel();
+      },
+    );
+    return output.stream;
+  }
 
   Future<FeederSnapshot> fetchStatus(FeederTarget target) async {
     final device = await client
@@ -43,6 +149,8 @@ class FeederRepository {
       lastSeenAt = DateTime.tryParse(sensor?['updated_at']?.toString() ?? '');
     }
     return FeederSnapshot(
+      deviceName: device?['name'] as String?,
+      wifiRssi: (device?['wifi_rssi'] as num?)?.toInt(),
       lastSeenAt: lastSeenAt,
       armed: device?['armed'] as bool?,
       calibrated: device?['calibrated'] as bool?,
@@ -119,8 +227,5 @@ final feederStatusProvider = StreamProvider.autoDispose
       final target = FeederTarget.all.firstWhere(
         (item) => item.number == number,
       );
-      yield await repository.fetchStatus(target);
-      yield* Stream.periodic(
-        const Duration(seconds: 5),
-      ).asyncMap((_) => repository.fetchStatus(target));
+      yield* repository.watchStatus(target);
     });

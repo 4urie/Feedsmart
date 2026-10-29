@@ -1,12 +1,64 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:feedsmart/features/cages/data/cages_repository.dart';
 import 'package:feedsmart/features/cages/data/supabase_cages_repository.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 void main() {
+  test('loads cages and pig assignments without a database relationship', () async {
+    final client = SupabaseClient(
+      'https://test.invalid',
+      'test-anon',
+      httpClient: MockClient((request) async {
+        final isCages = request.url.path.endsWith('/cages');
+        expect(
+          request.url.queryParameters['select'],
+          isCages ? '*' : 'rfid,cage_id',
+        );
+        return http.Response(
+          isCages
+              ? '[{"id":"cage1","name":"Cage 1","feeder_id":"feeder1","capacity":4},{"id":"cage2","name":"Cage 2","feeder_id":"feeder_2","capacity":4}]'
+              : '[{"rfid":"pig1","cage_id":"cage2"},{"rfid":"pig2","cage_id":null}]',
+          200,
+          request: request,
+          headers: {'content-type': 'application/json'},
+        );
+      }),
+    );
+    addTearDown(client.dispose);
+    final cages = await SupabaseCagesRepository(client).fetchCages();
+    expect(cages.first.feederId, 'feeder1');
+    expect(cages.first.assignedPigIds, isEmpty);
+    expect(cages.last.feederId, 'feeder_2');
+    expect(cages.last.assignedPigIds, ['pig1']);
+  });
+
+  test(
+    'configured startup does not replace empty cloud data with demo cages',
+    () async {
+      final client = SupabaseClient(
+        'https://test.invalid',
+        'test-anon',
+        httpClient: MockClient(
+          (request) async => http.Response(
+            '[]',
+            200,
+            request: request,
+            headers: {'content-type': 'application/json'},
+          ),
+        ),
+      );
+      addTearDown(client.dispose);
+      final notifier = CagesNotifier(SupabaseCagesRepository(client));
+      addTearDown(notifier.dispose);
+      await notifier.loadRemoteCages();
+      expect(notifier.state, isEmpty);
+    },
+  );
+
   test('moves a feeder from its previous cage', () async {
     final requests = <http.Request>[];
     final client = SupabaseClient(
@@ -17,7 +69,7 @@ void main() {
         final body = switch (requests.length) {
           1 => '[{"id":"cage1"}]',
           2 => '[{"id":"cage1"}]',
-          _ => '[{"id":"cage2"}]',
+          _ => '[{"id":"cage2","feeder_id":"feeder1"}]',
         };
         return http.Response(
           body,
@@ -52,7 +104,7 @@ void main() {
         httpClient: MockClient((request) async {
           captured = request;
           return http.Response(
-            '[{"id":"cage2"}]',
+            '[{"id":"cage2","feeder_id":"feeder_2"}]',
             200,
             request: request,
             headers: {'content-type': 'application/json'},
@@ -74,6 +126,26 @@ void main() {
       httpClient: MockClient(
         (request) async => http.Response(
           '[]',
+          200,
+          request: request,
+          headers: {'content-type': 'application/json'},
+        ),
+      ),
+    );
+    addTearDown(client.dispose);
+    await expectLater(
+      SupabaseCagesRepository(client).assignFeeder('cage2', 'feeder_2'),
+      throwsStateError,
+    );
+  });
+
+  test('a mismatched saved feeder is not reported as success', () async {
+    final client = SupabaseClient(
+      'https://test.invalid',
+      'test-anon',
+      httpClient: MockClient(
+        (request) async => http.Response(
+          request.method == 'GET' ? '[]' : '[{"id":"cage2","feeder_id":null}]',
           200,
           request: request,
           headers: {'content-type': 'application/json'},

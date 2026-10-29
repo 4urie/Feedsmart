@@ -12,23 +12,30 @@ class SupabaseCagesRepository {
   Future<List<Cage>> fetchCages() async {
     final rows = await _client
         .from(tableName)
-        .select('*, pigs(rfid)')
+        .select()
         .order('name', ascending: true);
+    if (rows.isEmpty) return [];
+
+    final pigRows = await _client.from('pigs').select('rfid, cage_id');
+    final pigIdsByCage = <String, List<String>>{};
+    for (final pig in pigRows) {
+      final cageId = pig['cage_id'];
+      final rfid = pig['rfid'];
+      if (cageId is String && rfid is String) {
+        pigIdsByCage.putIfAbsent(cageId, () => []).add(rfid);
+      }
+    }
 
     return rows.map<Cage>((row) {
       final data = Map<String, dynamic>.from(row);
-      final pigs = data['pigs'] as List<dynamic>? ?? const [];
+      final cageId = data['id'] as String;
 
       return Cage(
-        id: data['id'] as String,
+        id: cageId,
         name: data['name'] as String? ?? '',
         feederId: data['feeder_id'] as String?,
         capacity: data['capacity'] as int? ?? 0,
-        assignedPigIds: pigs
-            .whereType<Map>()
-            .map((pig) => pig['rfid'] as String?)
-            .whereType<String>()
-            .toList(),
+        assignedPigIds: pigIdsByCage[cageId] ?? const [],
         feedConsumedGrams: data['feed_consumed_grams'] as int? ?? 0,
         waterConsumedMl: data['water_consumed_ml'] as int? ?? 0,
         dailyFeedTargetGrams: data['daily_feed_target_grams'] as int? ?? 0,
@@ -77,9 +84,14 @@ class SupabaseCagesRepository {
           .from(tableName)
           .update({'feeder_id': feederId})
           .eq('id', cageId)
-          .select('id');
+          .select('id, feeder_id');
       if (rows.isEmpty) {
         throw StateError('Cage not found or assignment update was denied.');
+      }
+      if (rows.first['feeder_id'] != feederId) {
+        throw StateError(
+          'The saved feeder assignment did not match the request.',
+        );
       }
     } catch (_) {
       if (previousCageId != null) {

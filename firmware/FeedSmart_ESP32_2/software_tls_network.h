@@ -4,6 +4,17 @@
 #include <ESP_SSLClient.h>
 #include <time.h>
 
+// ESP_SSLClient 3.1.3 polls available() in a tight TLS handshake loop.
+// Yield a full scheduler tick so the idle task can run while waiting for data.
+class CooperativeTlsTransport : public WiFiClient {
+ public:
+  int available() override {
+    int count = WiFiClient::available();
+    if (count <= 0) vTaskDelay(1);
+    return count;
+  }
+};
+
 // HTTPClient in Arduino ESP32 3.x expects NetworkClient. This adapter forwards
 // its I/O to BearSSL, which uses software AES and verifies the configured CA.
 class SoftwareTlsNetworkClient : public NetworkClient {
@@ -66,7 +77,7 @@ class SoftwareTlsNetworkClient : public NetworkClient {
   }
 
  private:
-  WiFiClient transport_;
+  CooperativeTlsTransport transport_;
   ESP_SSLClient tls_;
 };
 

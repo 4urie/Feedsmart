@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../models/sensor_reading.dart';
 import '../../models/power_status.dart';
@@ -11,6 +12,8 @@ import '../../models/feed_weight.dart';
 import '../../models/alert_item.dart';
 import '../../core/supabase_config.dart';
 import '../pigs/domain/feeding_log_entry.dart';
+import '../feeding/domain/feeder_target.dart';
+import '../feeding/data/feeder_repository.dart';
 
 class AirQualityReading {
   final double value;
@@ -25,7 +28,7 @@ class AirQualityReading {
 }
 
 class DeviceConnectionStatus {
-  static const offlineAfter = Duration(seconds: 120);
+  static const offlineAfter = FeederSnapshot.offlineAfter;
 
   final String deviceName;
   final DateTime? lastSeenAt;
@@ -90,97 +93,26 @@ final powerStatusProvider = StreamProvider<PowerStatus>((ref) {
 
 DateTime? _lastOfflineAlertInsertedAt;
 
-/// ESP32 cloud connection freshness based on Supabase timestamps.
-///
-/// The dedicated devices heartbeat is the primary source. If it is not
-/// available yet, sensor_current or power_statuses can still prove the ESP32
-/// is alive. After 60 seconds without an update, the app reports
-/// Offline / Autonomous Mode and records a reassuring alert.
+/// Dashboard and feeder controls share the same heartbeat and local expiry.
 final deviceConnectionStatusProvider =
-    StreamProvider.autoDispose<DeviceConnectionStatus>((ref) {
-      return _pollDeviceConnectionStatus();
-    });
-
-Stream<DeviceConnectionStatus> _pollDeviceConnectionStatus() async* {
-  yield await _fetchDeviceConnectionStatus();
-  yield* Stream.periodic(
-    const Duration(seconds: 10),
-  ).asyncMap((_) => _fetchDeviceConnectionStatus());
-}
-
-Future<DeviceConnectionStatus> _fetchDeviceConnectionStatus() async {
-  final client = SupabaseConfig.client;
-  if (client == null) {
-    return const DeviceConnectionStatus(lastSeenAt: null, hasLiveSource: false);
-  }
-
-  DateTime? latest;
-  String deviceName = 'FeedSmart Feeder 1';
-  int? wifiRssi;
-
-  try {
-    final List<dynamic> deviceRows = await client
-        .from('devices')
-        .select('name, last_seen_at, wifi_rssi')
-        .eq('device_id', 'esp32_1')
-        .limit(1);
-
-    if (deviceRows.isNotEmpty) {
-      final row = Map<String, dynamic>.from(deviceRows.first as Map);
-      final name = row['name']?.toString().trim();
-      if (name != null && name.isNotEmpty) {
-        deviceName = name;
+    Provider.autoDispose<AsyncValue<DeviceConnectionStatus>>((ref) {
+      final live = ref.watch(feederRepositoryProvider) != null;
+      final state = ref
+          .watch(feederStatusProvider(1))
+          .whenData(
+            (snapshot) => DeviceConnectionStatus(
+              deviceName: snapshot.deviceName ?? 'FeedSmart Feeder 1',
+              lastSeenAt: snapshot.lastSeenAt,
+              wifiRssi: snapshot.wifiRssi,
+              hasLiveSource: live,
+            ),
+          );
+      final status = state.valueOrNull;
+      if (!state.hasError && status != null && live && !status.isOnline) {
+        unawaited(_insertOfflineAlertIfNeeded(status));
       }
-      latest = _parseDate(row['last_seen_at']);
-      wifiRssi = _toInt(row['wifi_rssi']);
-    }
-  } catch (_) {
-    // Fall back to sensor/power freshness for older schemas.
-  }
-
-  try {
-    final List<dynamic> sensorRows = await client
-        .from('sensor_current')
-        .select('updated_at')
-        .eq('device_id', 'esp32_1')
-        .limit(1);
-
-    if (sensorRows.isNotEmpty) {
-      final row = Map<String, dynamic>.from(sensorRows.first as Map);
-      latest = _latestDate(latest, _parseDate(row['updated_at']));
-    }
-  } catch (_) {
-    // Fall back to power status below.
-  }
-
-  try {
-    final List<dynamic> powerRows = await client
-        .from('power_statuses')
-        .select('timestamp')
-        .order('timestamp', ascending: false)
-        .limit(1);
-
-    if (powerRows.isNotEmpty) {
-      final row = Map<String, dynamic>.from(powerRows.first as Map);
-      latest = _latestDate(latest, _parseDate(row['timestamp']));
-    }
-  } catch (_) {
-    // The newest available timestamp remains the source of truth.
-  }
-
-  final status = DeviceConnectionStatus(
-    deviceName: deviceName,
-    lastSeenAt: latest,
-    wifiRssi: wifiRssi,
-    hasLiveSource: latest != null,
-  );
-
-  if (!status.isOnline) {
-    await _insertOfflineAlertIfNeeded(status);
-  }
-
-  return status;
-}
+      return state;
+    });
 
 Future<void> _insertOfflineAlertIfNeeded(DeviceConnectionStatus status) async {
   final now = DateTime.now();
@@ -192,6 +124,7 @@ Future<void> _insertOfflineAlertIfNeeded(DeviceConnectionStatus status) async {
   final client = SupabaseConfig.client;
   if (client == null) return;
 
+  _lastOfflineAlertInsertedAt = now;
   try {
     await client.from('alerts').insert({
       'type': AlertType.offlineAutonomous.key,
@@ -523,23 +456,10 @@ double _toDouble(dynamic value) {
   return 0;
 }
 
-int? _toInt(dynamic value) {
-  if (value is int) return value;
-  if (value is num) return value.toInt();
-  if (value is String) return int.tryParse(value);
-  return null;
-}
-
 DateTime? _parseDate(dynamic value) {
   final raw = value?.toString();
   if (raw == null || raw.isEmpty) return null;
   return DateTime.tryParse(raw)?.toLocal();
-}
-
-DateTime? _latestDate(DateTime? current, DateTime? candidate) {
-  if (candidate == null) return current;
-  if (current == null || candidate.isAfter(current)) return candidate;
-  return current;
 }
 
 AlertType _alertTypeFromKey(String? key) {

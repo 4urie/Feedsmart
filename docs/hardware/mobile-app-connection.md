@@ -11,6 +11,7 @@ in this order (copy their contents into the editor):
 
 1. `supabase/add_device_heartbeat.sql`
 2. `supabase/connect_three_feeders.sql`
+3. `supabase/enable_feeder_realtime.sql`
 
 These scripts do not send a feeding command. The second adds readiness fields,
 allows signed-in users to read command results, and validates feeder routing.
@@ -120,9 +121,9 @@ updated app using your usual Flutter workflow. A previously installed APK does
 not automatically receive these source-code changes.
 
 Sign into your existing FeedSmart account. The dashboard now lists connection
-status for all three feeders. Heartbeats can take around 30 seconds to appear;
-use the refresh button if needed. Connection freshness allows for a 90-second
-feeding cycle that temporarily pauses networking.
+status for all three feeders. Heartbeats normally arrive every 10 seconds after Wi-Fi and time sync;
+status updates automatically, including during feeding. Missing heartbeats
+expire after 30 seconds; the refresh button remains available for troubleshooting.
 
 ## 4. Assign each feeder to a cage
 
@@ -183,3 +184,35 @@ amount; reported completion does not prove consumption by an animal.
 - [Supabase row-level security](https://supabase.com/docs/guides/database/postgres/row-level-security)
 - [ESP32 module Wi-Fi specifications](https://www.espressif.com/en/products/modules/esp32)
 - [Google Trust Services root certificate](https://pki.goog/repo/certs/gtsr4.pem)
+
+## Fast online/offline status (10-second heartbeat)
+
+Deploy the migration above and install the updated app together with firmware
+`single-feeder-cloud-1.2` on controllers 2/3 and `feedsmart-ap-1.1.0` from
+`FeedSmart_AP_Mode_Template.ino` on controller 1. Preserve local secrets,
+calibration, and the existing Wi-Fi configuration. Do not erase flash.
+
+Heartbeat HTTPS now runs on a background FreeRTOS task. Controllers 2/3 copy
+readiness into a queue; the heartbeat task never reads the scales, writes motor
+pins, or changes feeding state. TLS requests are serialized to limit memory
+pressure. The main loop still controls all motor timing and command execution.
+Controller 1 also sends heartbeats independently of its timed feeding delay.
+
+Supabase Realtime updates the app after a device or command change. The local
+clock marks the feeder offline once its last heartbeat is 30 seconds old,
+including during feeding. A 10-second fallback read recovers missing events.
+No paid-plan feature is required, but normal Supabase quotas still apply.
+
+Deployment/live validation is NOT RUN by the coding change. Before using feed:
+- With motors disarmed, confirm heartbeat HTTP success roughly every 10 seconds.
+- Confirm all three feeders become online and the displayed identities match.
+- Unplug an idle controller and check that only that feeder goes offline around
+  20?31 seconds later; reconnect and check automatic recovery.
+- In a supervised, separately authorized feeding test, verify heartbeats continue
+  while motor timing and scale cutoff remain correct. Check free heap and resets,
+  particularly on controller 2 with software TLS.
+- Disconnect the phone network and reconnect; verify status recovers and cached
+  online status does not remain indefinitely. Repeat after backgrounding the app.
+
+The migration and firmware sources are prepared locally; they are not applied
+or uploaded automatically. Old firmware is incompatible with the shorter timeout.
