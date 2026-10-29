@@ -3,6 +3,12 @@
 update public.feed_commands set status = 'failed', handled_at = clock_timestamp(),
   updated_at = clock_timestamp() where status in ('pending', 'processing');
 update public.feeding_schedules set enabled = false, updated_at = clock_timestamp();
+do $$ begin
+  if to_regclass('public.feeder_control_requests') is not null then
+    update public.feeder_control_requests set status = 'failed', handled_at = clock_timestamp()
+      where status in ('pending', 'claimed');
+  end if;
+end $$;
 
 -- Supabase CLI schema dumps omit custom triggers on managed auth tables.
 drop trigger if exists on_auth_user_created on auth.users;
@@ -31,8 +37,8 @@ begin
   if not exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
     create publication supabase_realtime;
   end if;
-  foreach source_name in array array['devices', 'feed_commands'] loop
-    if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime'
+  foreach source_name in array array['devices', 'feed_commands', 'feeder_control_requests'] loop
+    if to_regclass('public.' || source_name) is not null and not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime'
         and schemaname = 'public' and tablename = source_name) then
       execute format('alter publication supabase_realtime add table public.%I', source_name);
     end if;

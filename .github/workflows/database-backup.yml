@@ -19,8 +19,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
-      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
-      BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
       BACKUP_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -38,8 +36,13 @@ jobs:
           tar -xzf "$RUNNER_TEMP/supabase.tar.gz" -C "$RUNNER_TEMP" supabase
           sudo install "$RUNNER_TEMP/supabase" /usr/local/bin/supabase
       - name: Record backup start
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
         run: python3 scripts/backup_database.py status running
       - name: Export, encrypt and verify
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
         run: python3 scripts/backup_database.py backup --output "$RUNNER_TEMP/feedsmart-backup"
       - name: Upload encrypted backup
         id: upload
@@ -51,12 +54,16 @@ jobs:
           compression-level: 0
           if-no-files-found: error
       - name: Record successful off-site upload
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
         run: >-
           python3 scripts/backup_database.py status completed
           --artifact "feedsmart-database-$BACKUP_RUN_ID"
           --folder "$RUNNER_TEMP/feedsmart-backup"
       - name: Record failure
         if: failure()
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
         run: python3 scripts/backup_database.py status failed
       - name: Remove encrypted staging files
         if: always()

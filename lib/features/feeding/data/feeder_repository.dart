@@ -15,6 +15,7 @@ class FeederRepository {
   Stream<void> watchChanges(FeederTarget target) {
     late StreamController<void> events;
     RealtimeChannel? channel;
+    RealtimeChannel? controlChannel;
     events = StreamController<void>(
       onListen: () {
         channel = client.channel(
@@ -39,9 +40,31 @@ class FeederRepository {
           // Resync after joining/rejoining; fallback reads cover socket outages.
           if (!events.isClosed) events.add(null);
         });
+        if (target.usesWeight) {
+          // A missing optional control migration must not break heartbeat updates.
+          controlChannel = client.channel(
+            'feeder-control-${target.deviceId}-${_nextSubscription++}',
+          );
+          controlChannel!.onPostgresChanges(
+            event: PostgresChangeEvent.all,
+            schema: 'public',
+            table: 'feeder_control_requests',
+            filter: PostgresChangeFilter(
+              type: PostgresChangeFilterType.eq,
+              column: 'device_id',
+              value: target.deviceId,
+            ),
+            callback: (_) {
+              if (!events.isClosed) events.add(null);
+            },
+          ).subscribe((status, error) {
+            if (!events.isClosed) events.add(null);
+          });
+        }
       },
       onCancel: () async {
         if (channel != null) await client.removeChannel(channel!);
+        if (controlChannel != null) await client.removeChannel(controlChannel!);
       },
     );
     return events.stream;
@@ -148,6 +171,18 @@ class FeederRepository {
           .maybeSingle();
       lastSeenAt = DateTime.tryParse(sensor?['updated_at']?.toString() ?? '');
     }
+    final bootId = device?['control_boot_id'] as String?;
+    Map<String, dynamic>? control;
+    if (target.usesWeight && bootId != null) {
+      final controls = await client
+          .from('feeder_control_requests')
+          .select('status, enabled, expires_at')
+          .eq('device_id', target.deviceId)
+          .eq('boot_id', bootId)
+          .order('created_at', ascending: false)
+          .limit(1);
+      if (controls.isNotEmpty) control = controls.first;
+    }
     return FeederSnapshot(
       deviceName: device?['name'] as String?,
       wifiRssi: (device?['wifi_rssi'] as num?)?.toInt(),
@@ -157,6 +192,30 @@ class FeederRepository {
       scaleMode: device?['scale_mode'] as String?,
       commandStatus: command?['status'] as String?,
       commandAt: DateTime.tryParse(command?['created_at']?.toString() ?? ''),
+      controlBootId: bootId,
+      controlStatus: control?['status'] as String?,
+      requestedEnabled: control?['enabled'] as bool?,
+      controlExpiresAt: DateTime.tryParse(
+        control?['expires_at']?.toString() ?? '',
+      ),
+    );
+  }
+
+  Future<void> setEnabled({
+    required String cageId,
+    required FeederTarget target,
+    required bool enabled,
+  }) async {
+    if (client.auth.currentUser == null) {
+      throw const FormatException('Sign in before changing feeder state.');
+    }
+    await client.rpc(
+      'request_feeder_control',
+      params: {
+        'p_cage_id': cageId,
+        'p_device_id': target.deviceId,
+        'p_enabled': enabled,
+      },
     );
   }
 

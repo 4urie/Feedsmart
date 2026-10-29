@@ -1,6 +1,7 @@
 // ESP32-WROOM-32, Arduino ESP32 core 3.x.
 // Libraries: HX711 Arduino Library by Bogdan Necula, ArduinoJson 7.x.
 #include <Arduino.h>
+#include <esp_system.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <freertos/queue.h>
@@ -47,6 +48,7 @@ float lowest = 0, highest = 0;
 String cloudId;
 String pendingStatus;
 bool cloudReady = false;
+String controlBootId;
 unsigned long lastPoll = 0, lastReconnect = 0;
 struct HeartbeatState { bool armed; bool calibrated; int direction; };
 QueueHandle_t heartbeatStateQueue = nullptr;
@@ -381,6 +383,7 @@ void heartbeatTask(void*) {
     String response;
     JsonDocument body;
     body["device_id"] = DEVICE_ID;
+    body["control_boot_id"] = controlBootId;
     body["name"] = DEVICE_NAME;
     body["last_seen_at"] = utcNow();
     body["online"] = true;
@@ -405,6 +408,47 @@ bool startHeartbeatTask() {
   // The Arduino motor loop runs on core 1; networking stays on core 0.
   return xTaskCreatePinnedToCore(heartbeatTask, "heartbeat", 16384, nullptr,
                                 1, nullptr, 0) == pdPASS;
+}
+
+// Executed only when idle; a state change never starts a motor.
+bool serviceControlRequest() {
+  String response;
+  int code = request("GET", String("feeder_control_requests?device_id=eq.") + DEVICE_ID +
+      "&boot_id=eq." + controlBootId + "&status=eq.pending&order=created_at.desc&limit=1",
+      "", response, "return=representation");
+  JsonDocument list;
+  if (code != 200 || deserializeJson(list, response) || !list.is<JsonArray>() || list.size() != 1) return false;
+  int64_t id = list[0]["id"] | int64_t(0);
+  if (id <= 0) return true;
+  JsonDocument claimBody;
+  claimBody["p_id"] = id;
+  claimBody["p_device_id"] = DEVICE_ID;
+  claimBody["p_boot_id"] = controlBootId;
+  String payload;
+  serializeJson(claimBody, payload);
+  code = request("POST", "rpc/claim_feeder_control", payload, response, "return=representation");
+  JsonDocument claim;
+  if (code != 200 || deserializeJson(claim, response) || !claim.is<JsonObject>() ||
+      !claim["enabled"].is<bool>()) return true;
+  int64_t expiry = claim["expires_at_epoch"] | int64_t(0);
+  bool wanted = claim["enabled"].as<bool>();
+  bool valid = time(nullptr) >= 1700000000 && time(nullptr) < expiry && phase == IDLE;
+  bool success = valid && (!wanted || pwmReady);
+  if (success) {
+    armed = wanted;
+    if (!armed) motorsOff();
+    publishHeartbeatState();
+    Serial.println(armed ? "Cloud: feeding enabled." : "Cloud: feeding disabled.");
+  }
+  JsonDocument result;
+  result["p_id"] = id;
+  result["p_device_id"] = DEVICE_ID;
+  result["p_boot_id"] = controlBootId;
+  result["p_success"] = success;
+  payload = "";
+  serializeJson(result, payload);
+  request("POST", "rpc/finish_feeder_control", payload, response, "return=representation");
+  return true;
 }
 
 void serviceCloud() {
@@ -434,6 +478,7 @@ void serviceCloud() {
     }
     return;
   }
+  if (serviceControlRequest()) return;
   if (!armed) return;
   int code = request("GET", String("feed_commands?device_id=eq.") + DEVICE_ID +
       "&status=eq.pending&order=created_at.asc&limit=1", "", response, "return=representation");
@@ -499,6 +544,10 @@ void setup() {
   } else {
     Serial.println("Cloud disabled or configuration incomplete. Check config.h and secrets.h.");
   }
+  char bootToken[17];
+  snprintf(bootToken, sizeof(bootToken), "%08lx%08lx",
+           static_cast<unsigned long>(esp_random()), static_cast<unsigned long>(esp_random()));
+  controlBootId = bootToken;
   if (cloudReady && !startHeartbeatTask()) {
     cloudReady = false;
     Serial.println("Heartbeat task unavailable; cloud feeding disabled.");

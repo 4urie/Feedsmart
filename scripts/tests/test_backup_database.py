@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import backup_database as backup
+import restore_database as recovery
 
 
 class BackupTests(unittest.TestCase):
@@ -80,6 +81,24 @@ class BackupTests(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     backup.unpack_verified(encrypted, self.folder / 'wrong-key')
         self.assertFalse((self.folder / 'wrong-key').exists())
+
+    def test_restore_refuses_source_database_before_any_sql(self):
+        url = 'postgresql://postgres:test@example.invalid:5432/postgres?sslmode=require'
+        with patch.dict(os.environ, {'RESTORE_DB_URL': url}), \
+             patch.object(recovery, 'unpack_verified', return_value={'source_identity': backup.database_identity(url)}), \
+             patch.object(recovery, 'run') as command:
+            with self.assertRaisesRegex(ValueError, 'source database'):
+                recovery.restore('test.gpg')
+            command.assert_not_called()
+
+    def test_restore_refuses_populated_destination(self):
+        url = 'postgresql://postgres:test@new.invalid:5432/postgres?sslmode=require'
+        with patch.dict(os.environ, {'RESTORE_DB_URL': url}), \
+             patch.object(recovery, 'unpack_verified', return_value={'source_identity': 'different-source'}), \
+             patch.object(recovery, 'run', return_value=b't\n') as command:
+            with self.assertRaisesRegex(ValueError, 'new Supabase project'):
+                recovery.restore('test.gpg')
+            self.assertEqual(command.call_count, 1)  # Only the read-only preflight.
 
 
 if __name__ == '__main__':

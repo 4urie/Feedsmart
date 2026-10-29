@@ -26,4 +26,35 @@ void main() {
     expect(snapshot.isOnlineAt(seen.add(const Duration(seconds: 29))), isTrue);
     expect(snapshot.isOnlineAt(seen.add(const Duration(seconds: 30))), isFalse);
   });
+
+  test(
+    'control remains blocked until heartbeat confirms or request expires',
+    () {
+      final now = DateTime.now();
+      final pending = FeederSnapshot(
+        lastSeenAt: now,
+        armed: false,
+        controlStatus: 'done',
+        requestedEnabled: true,
+        controlExpiresAt: now.add(const Duration(seconds: 45)),
+      );
+      expect(pending.controlPending, isTrue);
+      expect(
+        pending.unavailableReason(FeederTarget.all[1]),
+        contains('state change'),
+      );
+      expect(
+        pending.atTime(now.add(const Duration(seconds: 46))).controlTimedOut,
+        isTrue,
+      );
+      final confirmed = FeederSnapshot(
+        lastSeenAt: now,
+        armed: true,
+        controlStatus: 'done',
+        requestedEnabled: true,
+        controlExpiresAt: now.add(const Duration(seconds: 45)),
+      );
+      expect(confirmed.controlPending, isFalse);
+    },
+  );
 }

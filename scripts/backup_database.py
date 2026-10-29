@@ -211,9 +211,9 @@ def record_status(status, artifact=None, folder=None):
     if not re.fullmatch(r'[a-zA-Z0-9_-]{1,100}', run_id):
         raise ValueError('Set a valid BACKUP_RUN_ID.')
     env = dict(os.environ, PGDATABASE=url)
-    command = ['psql', '-X', '-q', '-v', 'ON_ERROR_STOP=1', '-v', f'run_id={run_id}']
+    command = ['psql', '-X', '-q', '-At', '-v', 'ON_ERROR_STOP=1', '-v', f'run_id={run_id}']
     if status == 'running':
-        sql = "INSERT INTO public.backup_runs(id, status) VALUES (:'run_id', 'running');"
+        sql = "INSERT INTO public.backup_runs(id, status) VALUES (:'run_id', 'running') RETURNING id;"
     elif status == 'failed':
         sql = "UPDATE public.backup_runs SET status='failed', completed_at=clock_timestamp() WHERE id=:'run_id' AND status <> 'completed';"
     else:
@@ -225,8 +225,10 @@ def record_status(status, artifact=None, folder=None):
         sql = """UPDATE public.backup_runs SET status='completed', completed_at=clock_timestamp(),
           expires_at=clock_timestamp()+interval '7 days', artifact_name=:'artifact',
           archive_sha256=:'hash', archive_bytes=:'bytes'::bigint
-          WHERE id=:'run_id' AND status='running';"""
-    run(command, label='Backup status recording', input_data=sql.encode(), env=env, timeout=60)
+          WHERE id=:'run_id' AND status='running' RETURNING id;"""
+    result = run(command, label='Backup status recording', input_data=sql.encode(), env=env, timeout=60)
+    if status != 'failed' and result.strip() != run_id.encode():
+        raise RuntimeError('Backup status was not saved. Check the backup_runs migration and run identifier.')
 
 
 def main():

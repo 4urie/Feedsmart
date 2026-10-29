@@ -12,6 +12,7 @@ in this order (copy their contents into the editor):
 1. `supabase/add_device_heartbeat.sql`
 2. `supabase/connect_three_feeders.sql`
 3. `supabase/enable_feeder_realtime.sql`
+4. `supabase/feeder_enable_control.sql`
 
 These scripts do not send a feeding command. The second adds readiness fields,
 allows signed-in users to read command results, and validates feeder routing.
@@ -104,10 +105,30 @@ original network's path; if both fail, continue examining the board/software.
 Neither result alone proves the exact cause. After testing, set
 `USE_HOTSPOT = false` and upload again to restore the saved Wi-Fi profile.
 
-Feeding remains disarmed after every boot. If scales are mounted and calibrated,
-confirm the correct mode (`mode 2 hopper` or `mode 2 tray`, with `3` on board #3),
-then send `arm`. Configuration commands require `stop` first. `status` displays
+Feeders 2 and 3 remain disarmed after every boot. After applying the fourth SQL
+script, uploading the new sketches and installing the app, open the assigned
+cage or Feeding page and select **Enable feeding** or **Disable feeding**.
+The app shows the state only after the controller heartbeat confirms it. The
+button requests a state change; it does not dispense feed. A request expires in
+45 seconds and is tied to the current boot, so an old request cannot arm a
+restarted board. Changes are allowed only while no feeding command is pending
+or processing. Disable is not an emergency stop: use the physical/Serial stop
+procedure for an active motor. The controller continues to require explicit
+enable after reboot. Feeder 1 uses its existing firmware without an arm control.
+
+If scales are mounted and calibrated, confirm the correct mode (`mode 2 hopper`
+or `mode 2 tray`, with `3` on board #3). Configuration commands require `stop`
+first. Serial `arm` remains available as a local alternative. `status` displays
 calibration, mode and arm state. Heartbeats publish these to the app.
+
+For an idle, disarmed bench test with the motor power off, confirm that each
+button changes only its assigned board's reported armed state, then reboot and
+check that it returns to disarmed. Check a request while offline expires rather
+than enabling later. A supervised motor test must be separately authorized.
+This is NOT RUN on hardware by the code change. The existing fleet uses a shared
+Supabase anon credential, not per-device authentication; protect database access
+and replace it with per-device credentials before treating command acknowledgements
+as proof of device identity.
 
 Calibration remains through Serial in this version. If you only checked raw
 load-cell output, complete mounted calibration before attempting a portion.

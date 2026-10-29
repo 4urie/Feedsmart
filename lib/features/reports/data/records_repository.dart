@@ -83,6 +83,7 @@ class BackupRun {
       completedAt != null &&
       expiresAt != null &&
       expiresAt!.isAfter(now) &&
+      !completedAt!.isAfter(now) &&
       now.difference(completedAt!) <= const Duration(hours: 26);
 }
 
@@ -94,6 +95,8 @@ class RecordsRepository {
     var query = client.from('metric_history').select();
     if (kind == 'feeding') {
       query = query.inFilter('source_table', ['feeding_logs', 'feed_commands']);
+    } else if (kind == 'pigs') {
+      query = query.inFilter('source_table', ['pigs', 'cages']);
     } else if (kind == 'sensors') {
       query = query.inFilter('source_table', [
         'sensor_current',

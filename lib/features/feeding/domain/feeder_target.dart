@@ -36,6 +36,10 @@ class FeederSnapshot {
   final String? scaleMode;
   final String? commandStatus;
   final DateTime? commandAt;
+  final String? controlBootId;
+  final String? controlStatus;
+  final bool? requestedEnabled;
+  final DateTime? controlExpiresAt;
 
   const FeederSnapshot({
     this.evaluatedAt,
@@ -47,6 +51,10 @@ class FeederSnapshot {
     this.scaleMode,
     this.commandStatus,
     this.commandAt,
+    this.controlBootId,
+    this.controlStatus,
+    this.requestedEnabled,
+    this.controlExpiresAt,
   });
 
   bool get isOnline => isOnlineAt(evaluatedAt ?? DateTime.now());
@@ -61,6 +69,10 @@ class FeederSnapshot {
     scaleMode: scaleMode,
     commandStatus: commandStatus,
     commandAt: commandAt,
+    controlBootId: controlBootId,
+    controlStatus: controlStatus,
+    requestedEnabled: requestedEnabled,
+    controlExpiresAt: controlExpiresAt,
   );
 
   bool isOnlineAt(DateTime now) {
@@ -72,7 +84,22 @@ class FeederSnapshot {
   bool get isBusy =>
       commandStatus == 'pending' || commandStatus == 'processing';
 
+  bool get controlPending =>
+      (controlStatus == 'pending' ||
+          controlStatus == 'claimed' ||
+          (controlStatus == 'done' && requestedEnabled != armed)) &&
+      controlExpiresAt != null &&
+      controlExpiresAt!.isAfter(evaluatedAt ?? DateTime.now());
+
+  bool get controlTimedOut =>
+      (controlStatus == 'pending' ||
+          controlStatus == 'claimed' ||
+          (controlStatus == 'done' && requestedEnabled != armed)) &&
+      controlExpiresAt != null &&
+      !controlPending;
+
   String? unavailableReason(FeederTarget target) {
+    if (controlPending) return 'Waiting for the feeder state change.';
     if (isBusy) return 'A feeding is already waiting or running.';
     if (!isOnline) return 'Feeder offline. Check its power and Wi-Fi.';
     if (target.usesWeight) {

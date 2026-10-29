@@ -63,7 +63,10 @@ class ReportsScreen extends ConsumerWidget {
             history.where((e) => e.type == HistoryType.sensorReading).toList(),
           ),
         ),
-      _PigActivityLog(service: service),
+      if (cloudHistory)
+        const SavedMetricHistoryTab(kind: 'pigs')
+      else
+        _PigActivityLog(service: service),
       const _HandoverLogTab(),
       if (isAdmin) const _ActivityHistoryTab(),
       if (isAdmin) const BackupRecoveryTab(),

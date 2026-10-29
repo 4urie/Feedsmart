@@ -45,7 +45,7 @@ class SavedMetricHistoryTab extends ConsumerWidget {
                               await Clipboard.setData(
                                 ClipboardData(text: metricsCsv(rows)),
                               );
-                              if (context.mounted)
+                              if (context.mounted) {
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   const SnackBar(
                                     content: Text(
@@ -53,6 +53,7 @@ class SavedMetricHistoryTab extends ConsumerWidget {
                                     ),
                                   ),
                                 );
+                              }
                             },
                       icon: const Icon(Icons.copy),
                       label: const Text('Export displayed'),

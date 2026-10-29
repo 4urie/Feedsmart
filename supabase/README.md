@@ -1,7 +1,14 @@
 # FeedSmart Supabase Setup
 
+For immutable metric history and daily encrypted backups, apply
+`data_integrity_recovery.sql` after the base/feeder migrations, then follow the
+[data integrity and recovery guide](../docs/data-integrity-recovery.md).
+Use `verify_data_integrity.sql` for read-only checks. The scheduled workflow
+requires private GitHub Actions secrets and is not activated by applying SQL alone.
+
 For the three-controller mobile connection, run `add_device_heartbeat.sql`,
-then `connect_three_feeders.sql`, then `enable_feeder_realtime.sql` on the existing database. Follow
+then `connect_three_feeders.sql`, `enable_feeder_realtime.sql`, and
+`feeder_enable_control.sql` on the existing database. Follow
 [the mobile connection guide](../docs/hardware/mobile-app-connection.md).
 The new script adds readiness fields, command-result visibility and a guard
 against mismatched or duplicate active feeder requests. It sends no feed commands.

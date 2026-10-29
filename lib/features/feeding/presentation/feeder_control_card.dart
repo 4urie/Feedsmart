@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../cages/domain/cage.dart';
 import '../../iot/iot_providers.dart';
+import '../../auth/domain/user_permission.dart';
+import '../../auth/presentation/auth_providers.dart';
 import '../data/feeder_repository.dart';
 import '../domain/feeder_target.dart';
 
@@ -46,6 +48,9 @@ class _FeederControlCardState extends ConsumerState<FeederControlCard> {
     final snapshot = state.valueOrNull;
     final timed = !demo && target.usesWeight && snapshot?.calibrated != true;
     final statusError = state.hasError;
+    final canManage =
+        ref.watch(currentUserProvider)?.can(UserPermission.manageFeeding) ==
+        true;
     final reason = demo
         ? null
         : statusError
@@ -85,6 +90,65 @@ class _FeederControlCardState extends ConsumerState<FeederControlCard> {
             if (!demo) ...[
               const SizedBox(height: 6),
               Text(snapshot?.commandLabel ?? 'Checking feeding status…'),
+            ],
+            if (!demo && !target.usesWeight)
+              const Padding(
+                padding: EdgeInsets.only(top: 8),
+                child: Text('Feeder 1 does not use the arm control.'),
+              ),
+            if (!demo && target.usesWeight) ...[
+              const SizedBox(height: 8),
+              Text(
+                snapshot?.armed == null
+                    ? 'Feeder state unknown'
+                    : snapshot!.armed!
+                    ? 'Feeding enabled'
+                    : 'Feeding disabled',
+              ),
+              if (snapshot?.controlPending == true)
+                const Text(
+                  'Waiting for the controller to confirm the state change.',
+                )
+              else if (snapshot?.controlTimedOut == true)
+                const Text(
+                  'State request expired. Check the feeder and try again.',
+                )
+              else if (snapshot?.controlStatus == 'failed')
+                const Text('The feeder rejected the state change.'),
+              if (snapshot?.controlBootId == null && snapshot != null)
+                const Text(
+                  'Update this controller firmware to enable app control.',
+                ),
+              if (!canManage)
+                const Text('Your account cannot change feeder state.'),
+              OutlinedButton.icon(
+                onPressed:
+                    !canManage ||
+                        _sending ||
+                        statusError ||
+                        snapshot == null ||
+                        !snapshot.isOnline ||
+                        snapshot.controlBootId == null ||
+                        snapshot.armed == null ||
+                        snapshot.isBusy ||
+                        snapshot.controlPending ||
+                        state.isLoading
+                    ? null
+                    : () => _setEnabled(target, !snapshot.armed!),
+                icon: Icon(
+                  snapshot?.armed == true
+                      ? Icons.lock_outline
+                      : Icons.lock_open,
+                ),
+                label: Text(
+                  snapshot?.armed == true
+                      ? 'Disable feeding'
+                      : 'Enable feeding',
+                ),
+              ),
+              const Text(
+                'Changes apply when the feeder is idle. This is not an emergency stop.',
+              ),
             ],
             if (reason != null)
               Padding(
@@ -145,6 +209,36 @@ class _FeederControlCardState extends ConsumerState<FeederControlCard> {
         ),
       ),
     );
+  }
+
+  Future<void> _setEnabled(FeederTarget target, bool enabled) async {
+    final repository = ref.read(feederRepositoryProvider);
+    if (repository == null) return;
+    setState(() {
+      _sending = true;
+      _message = null;
+    });
+    try {
+      await repository.setEnabled(
+        cageId: widget.cage.id,
+        target: target,
+        enabled: enabled,
+      );
+      if (!mounted) return;
+      ref.invalidate(feederStatusProvider(target.number));
+      setState(
+        () => _message = 'Request sent. Waiting for the feeder to confirm.',
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ref.invalidate(feederStatusProvider(target.number));
+      setState(
+        () => _message =
+            'Could not confirm the request. Refresh status before trying again.',
+      );
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
   }
 
   Future<void> _send(FeederTarget target) async {

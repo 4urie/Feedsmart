@@ -79,5 +79,26 @@ await db.exec("UPDATE devices SET last_seen_at = clock_timestamp() + interval '1
 assert.equal((await rows('SELECT count(*)::int AS n FROM metric_history'))[0].n, deviceCount);
 await db.exec('UPDATE devices SET battery_percent = 79');
 assert.equal((await rows('SELECT count(*)::int AS n FROM metric_history'))[0].n, deviceCount + 1);
+// Exercise the post-restore safeguards without a live database or hardware.
+await db.exec(`
+  CREATE TABLE auth.users(id uuid PRIMARY KEY);
+  INSERT INTO auth.users SELECT id FROM profiles;
+  ALTER TABLE pigs ADD COLUMN cage_id text;
+  CREATE TABLE feeding_schedules(id text, cage_id text, enabled boolean, updated_at timestamptz);
+  INSERT INTO feeding_schedules VALUES ('daily', NULL, true, now());
+  ALTER TABLE feed_commands ADD COLUMN handled_at timestamptz, ADD COLUMN updated_at timestamptz;
+  INSERT INTO feed_commands(id, status, created_at) VALUES ('old', 'pending', now());
+  CREATE TABLE feeder_control_requests(id bigint, status text, handled_at timestamptz);
+  INSERT INTO feeder_control_requests VALUES (1, 'pending', NULL), (2, 'claimed', NULL);
+  CREATE FUNCTION public.handle_new_user() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END; $$;
+  SET session_replication_role = replica;
+`);
+const beforeRestore = (await rows('SELECT count(*)::int AS n FROM metric_history'))[0].n;
+await db.exec(await readFile(new URL('../../../supabase/after_database_restore.sql', import.meta.url), 'utf8'));
+assert.equal((await rows("SELECT status FROM feed_commands WHERE id = 'old'"))[0].status, 'failed');
+assert.equal((await rows('SELECT enabled FROM feeding_schedules'))[0].enabled, false);
+assert.equal((await rows("SELECT count(*)::int AS n FROM feeder_control_requests WHERE status = 'failed'"))[0].n, 2);
+assert.equal((await rows('SELECT count(*)::int AS n FROM metric_history'))[0].n, beforeRestore);
+await assert.rejects(db.exec('DELETE FROM metric_history'), /append-only/);
 await db.close();
-console.log('PASS: timestamps, immutable history, corrections, baseline rerun, clock flags, and access policies.');
+console.log('PASS: timestamps, immutable history, corrections, baseline rerun, clock flags, access policies, and restore safeguards.');
