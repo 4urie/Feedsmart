@@ -81,8 +81,8 @@ class HealthReminder {
     'reminder_date': _dateOnlyString(reminderDate),
     'status': status.name,
     'notes': notes,
-    'completed_at': completedAt?.toIso8601String(),
-    'created_at': createdAt.toIso8601String(),
+    'completed_at': completedAt?.toUtc().toIso8601String(),
+    'created_at': createdAt.toUtc().toIso8601String(),
   };
 
   HealthReminderDisplayStatus get displayStatus {
@@ -130,7 +130,7 @@ class HealthReminder {
   }
 
   static DateTime? _dateTimeOrNull(Object? value) {
-    if (value is String && value.isNotEmpty) return DateTime.tryParse(value);
+    if (value is String && value.isNotEmpty) return DateTime.tryParse(value)?.toLocal();
     return null;
   }
 }

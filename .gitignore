@@ -5,6 +5,13 @@
 *.swp
 .DS_Store
 .env
+.env.*
+!.env.example
+/backups/
+/recovery-output/
+*.gpg
+*.dump
+scripts/tests/sql/node_modules/
 .atom/
 .build/
 .buildlog/

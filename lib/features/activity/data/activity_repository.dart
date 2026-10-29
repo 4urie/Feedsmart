@@ -37,7 +37,7 @@ class HandoverLog {
       createdByUsername: json['created_by_username'] as String?,
       createdByRole: json['created_by_role'] as String?,
       createdAt:
-          DateTime.tryParse((json['created_at'] ?? '').toString()) ??
+          DateTime.tryParse((json['created_at'] ?? '').toString())?.toLocal() ??
           DateTime.now(),
     );
   }
@@ -49,7 +49,7 @@ class HandoverLog {
     'pig_rfid': pigRfid,
     'created_by_username': createdByUsername,
     'created_by_role': createdByRole,
-    'created_at': createdAt.toIso8601String(),
+    'created_at': createdAt.toUtc().toIso8601String(),
   };
 }
 
@@ -87,7 +87,7 @@ class ActivityLog {
       actorRole: json['actor_role'] as String?,
       details: Map<String, dynamic>.from((json['details'] as Map?) ?? {}),
       createdAt:
-          DateTime.tryParse((json['created_at'] ?? '').toString()) ??
+          DateTime.tryParse((json['created_at'] ?? '').toString())?.toLocal() ??
           DateTime.now(),
     );
   }
@@ -101,7 +101,7 @@ class ActivityLog {
     'actor_username': actorUsername,
     'actor_role': actorRole,
     'details': details,
-    'created_at': createdAt.toIso8601String(),
+    'created_at': createdAt.toUtc().toIso8601String(),
   };
 }
 

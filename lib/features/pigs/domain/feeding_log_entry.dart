@@ -48,7 +48,7 @@ class FeedingLogEntry {
 
   Map<String, dynamic> toJson() => {
         'id': id,
-        'timestamp': timestamp.toIso8601String(),
+        'timestamp': timestamp.toUtc().toIso8601String(),
         'cageId': cageId,
         'cageName': cageName,
         'scheduleName': scheduleName,
@@ -63,7 +63,7 @@ class FeedingLogEntry {
   factory FeedingLogEntry.fromJson(Map<String, dynamic> json) {
     return FeedingLogEntry(
       id: json['id'] as String,
-      timestamp: DateTime.parse(json['timestamp'] as String),
+      timestamp: DateTime.parse(json['timestamp'] as String).toLocal(),
       cageId: json['cageId'] as String? ?? 'cage1',
       cageName: json['cageName'] as String? ?? 'Cage 1',
       scheduleName: json['scheduleName'] as String? ?? 'Feeding',

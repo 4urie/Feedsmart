@@ -130,7 +130,7 @@ Future<void> _insertOfflineAlertIfNeeded(DeviceConnectionStatus status) async {
       'type': AlertType.offlineAutonomous.key,
       'message': status.offlineMessage,
       'severity': AlertSeverity.warning.key,
-      'timestamp': now.toIso8601String(),
+      'timestamp': now.toUtc().toIso8601String(),
     });
     _lastOfflineAlertInsertedAt = now;
   } catch (_) {

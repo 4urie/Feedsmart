@@ -6,6 +6,8 @@ import '../../../features/auth/domain/user_role.dart';
 import '../../../features/auth/presentation/auth_providers.dart';
 import '../../../features/iot/iot_providers.dart';
 import '../../../models/history_entry.dart';
+import '../data/records_repository.dart';
+import 'saved_records_tabs.dart';
 
 class ReportsScreen extends ConsumerWidget {
   const ReportsScreen({super.key});
@@ -16,6 +18,7 @@ class ReportsScreen extends ConsumerWidget {
     final history = service.history;
     final user = ref.watch(currentUserProvider);
     final isAdmin = user?.role == UserRole.admin;
+    final cloudHistory = ref.watch(recordsRepositoryProvider) != null;
     final tabs = [
       const Tab(text: 'All Logs'),
       const Tab(text: 'Feeding'),
@@ -23,36 +26,47 @@ class ReportsScreen extends ConsumerWidget {
       const Tab(text: 'Pig Records'),
       const Tab(text: 'Handover'),
       if (isAdmin) const Tab(text: 'Activity'),
+      if (isAdmin) const Tab(text: 'Recovery'),
     ];
     final views = [
-      _LogList(
-        entries: history,
-        type: null,
-        onExport: () => _export(context, history),
-      ),
-      _LogList(
-        entries: history
-            .where((e) => e.type == HistoryType.feedingLog)
-            .toList(),
-        type: HistoryType.feedingLog,
-        onExport: () => _export(
-          context,
-          history.where((e) => e.type == HistoryType.feedingLog).toList(),
+      if (cloudHistory)
+        const SavedMetricHistoryTab(kind: 'all')
+      else
+        _LogList(
+          entries: history,
+          type: null,
+          onExport: () => _export(context, history),
         ),
-      ),
-      _LogList(
-        entries: history
-            .where((e) => e.type == HistoryType.sensorReading)
-            .toList(),
-        type: HistoryType.sensorReading,
-        onExport: () => _export(
-          context,
-          history.where((e) => e.type == HistoryType.sensorReading).toList(),
+      if (cloudHistory)
+        const SavedMetricHistoryTab(kind: 'feeding')
+      else
+        _LogList(
+          entries: history
+              .where((e) => e.type == HistoryType.feedingLog)
+              .toList(),
+          type: HistoryType.feedingLog,
+          onExport: () => _export(
+            context,
+            history.where((e) => e.type == HistoryType.feedingLog).toList(),
+          ),
         ),
-      ),
+      if (cloudHistory)
+        const SavedMetricHistoryTab(kind: 'sensors')
+      else
+        _LogList(
+          entries: history
+              .where((e) => e.type == HistoryType.sensorReading)
+              .toList(),
+          type: HistoryType.sensorReading,
+          onExport: () => _export(
+            context,
+            history.where((e) => e.type == HistoryType.sensorReading).toList(),
+          ),
+        ),
       _PigActivityLog(service: service),
       const _HandoverLogTab(),
       if (isAdmin) const _ActivityHistoryTab(),
+      if (isAdmin) const BackupRecoveryTab(),
     ];
 
     return DefaultTabController(

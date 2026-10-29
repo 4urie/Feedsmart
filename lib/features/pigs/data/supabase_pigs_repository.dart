@@ -84,7 +84,7 @@ class SupabasePigsRepository {
               })
           .toList(),
       'notes': pig.notes,
-      'last_fed_at': pig.lastFedAt?.toIso8601String(),
+      'last_fed_at': pig.lastFedAt?.toUtc().toIso8601String(),
       'hours_until_next_feeding': pig.hoursUntilNextFeeding,
     };
   }

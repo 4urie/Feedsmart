@@ -1,0 +1,64 @@
+name: Daily database backup
+
+on:
+  schedule:
+    # 02:17 Asia/Singapore (UTC+08:00), every day.
+    - cron: '17 18 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: feedsmart-database-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    if: github.event.repository.private == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+      BACKUP_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Install pinned Supabase CLI and backup tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends postgresql-client gnupg
+          curl --fail --location --retry 3 -o "$RUNNER_TEMP/supabase.tar.gz" \
+            https://github.com/supabase/cli/releases/download/v2.122.0/supabase_linux_amd64.tar.gz
+          printf '%s  %s\n' 59ed066847b98d7461c60e9109d40cab6b9756177ce06ebb05b51338519f5136 "$RUNNER_TEMP/supabase.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/supabase.tar.gz" -C "$RUNNER_TEMP" supabase
+          sudo install "$RUNNER_TEMP/supabase" /usr/local/bin/supabase
+      - name: Record backup start
+        run: python3 scripts/backup_database.py status running
+      - name: Export, encrypt and verify
+        run: python3 scripts/backup_database.py backup --output "$RUNNER_TEMP/feedsmart-backup"
+      - name: Upload encrypted backup
+        id: upload
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: feedsmart-database-${{ env.BACKUP_RUN_ID }}
+          path: ${{ runner.temp }}/feedsmart-backup/
+          retention-days: 7
+          compression-level: 0
+          if-no-files-found: error
+      - name: Record successful off-site upload
+        run: >-
+          python3 scripts/backup_database.py status completed
+          --artifact "feedsmart-database-$BACKUP_RUN_ID"
+          --folder "$RUNNER_TEMP/feedsmart-backup"
+      - name: Record failure
+        if: failure()
+        run: python3 scripts/backup_database.py status failed
+      - name: Remove encrypted staging files
+        if: always()
+        shell: bash
+        run: rm -rf -- "$RUNNER_TEMP/feedsmart-backup"
