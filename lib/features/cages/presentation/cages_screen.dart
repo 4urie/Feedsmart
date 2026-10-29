@@ -5,6 +5,7 @@ import '../../../features/cages/data/cages_repository.dart';
 import '../../../features/cages/domain/cage.dart';
 import '../../../features/iot/iot_providers.dart';
 import '../../../shared/widgets/empty_state.dart';
+import '../../sensors/presentation/shared_water_card.dart';
 
 class CagesScreen extends ConsumerWidget {
   const CagesScreen({super.key});
@@ -50,13 +51,15 @@ class CagesScreen extends ConsumerWidget {
               error: (e, _) => Center(child: Text('$e')),
               data: (reading) => ListView.builder(
                 padding: const EdgeInsets.all(16),
-                itemCount: cages.length,
-                itemBuilder: (_, i) => _CageCard(
-                  cage: cages[i],
-                  feedLevel: reading.feedLevel,
-                  waterLevel: reading.waterLevel,
-                  onTap: () => context.push('/app/cages/${cages[i].id}'),
-                ),
+                itemCount: cages.length + 1,
+                itemBuilder: (_, i) => i == 0
+                    ? const SharedWaterCard()
+                    : _CageCard(
+                        cage: cages[i - 1],
+                        feedLevel: reading.feedLevel,
+                        onTap: () =>
+                            context.push('/app/cages/${cages[i - 1].id}'),
+                      ),
               ),
             ),
     );
@@ -66,13 +69,11 @@ class CagesScreen extends ConsumerWidget {
 class _CageCard extends StatelessWidget {
   final Cage cage;
   final double feedLevel;
-  final double waterLevel;
   final VoidCallback onTap;
 
   const _CageCard({
     required this.cage,
     required this.feedLevel,
-    required this.waterLevel,
     required this.onTap,
   });
 
@@ -184,15 +185,6 @@ class _CageCard extends StatelessWidget {
                         : Colors.green.shade600,
                     label: 'Feed',
                     value: '${feedLevel.toStringAsFixed(0)}%',
-                  ),
-                  const SizedBox(width: 10),
-                  _MiniStat(
-                    icon: Icons.water_drop,
-                    color: waterLevel < 25
-                        ? Colors.red.shade600
-                        : Colors.blue.shade600,
-                    label: 'Water',
-                    value: '${waterLevel.toStringAsFixed(0)}%',
                   ),
                 ],
               ),

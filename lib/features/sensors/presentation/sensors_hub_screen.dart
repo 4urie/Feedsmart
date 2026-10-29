@@ -10,6 +10,8 @@ class SensorsHubScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final sensorAsync = ref.watch(sensorReadingProvider);
+    final water = ref.watch(sharedWaterLevelProvider).valueOrNull;
+    final waterDemo = ref.watch(sharedWaterDemoModeProvider);
     final feedCurrentAsync = ref.watch(feedCurrentProvider);
     final farmTempAsync = ref.watch(farmTemperatureProvider);
 
@@ -38,7 +40,7 @@ class SensorsHubScreen extends ConsumerWidget {
                 padding: const EdgeInsets.all(16),
                 mainAxisSpacing: 12,
                 crossAxisSpacing: 12,
-                childAspectRatio: isCompact ? 0.86 : 0.92,
+                childAspectRatio: isCompact ? 0.68 : 0.82,
                 children: [
                   _SensorTile(
                     icon: Icons.grass_rounded,
@@ -59,17 +61,25 @@ class SensorsHubScreen extends ConsumerWidget {
                   ),
                   _SensorTile(
                     icon: Icons.water_drop_outlined,
-                    color: reading.waterLevel < 25
+                    color: water == null
+                        ? Colors.grey
+                        : water < 25
                         ? Colors.red.shade600
                         : Colors.blue.shade600,
-                    label: 'Water Level',
-                    value: '${reading.waterLevel.toStringAsFixed(0)}%',
-                    sub: reading.waterLevel < 10
+                    label: waterDemo ? 'Shared Water (Demo)' : 'Shared Water',
+                    value: water == null
+                        ? 'Unavailable'
+                        : '${water.toStringAsFixed(0)}%',
+                    sub: water == null
+                        ? 'No live data'
+                        : water < 10
                         ? 'Critically Low'
-                        : reading.waterLevel < 25
+                        : water < 25
                         ? 'Running Low'
                         : 'Normal',
-                    statusLevel: reading.waterLevel < 25
+                    statusLevel: water == null
+                        ? StatusLevel.info
+                        : water < 25
                         ? StatusLevel.warning
                         : StatusLevel.safe,
                     onTap: () => context.push('/app/sensors/water'),
@@ -159,21 +169,33 @@ class _SensorTile extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 12),
-              Text(
-                label,
-                style: theme.textTheme.labelMedium?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  label,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
                 ),
               ),
               const SizedBox(height: 4),
-              Text(
-                value,
-                style: theme.textTheme.headlineSmall?.copyWith(
-                  fontWeight: FontWeight.w800,
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  value,
+                  style: theme.textTheme.headlineSmall?.copyWith(
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
               ),
               const SizedBox(height: 8),
-              StatusBadge(label: sub, level: statusLevel),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: StatusBadge(label: sub, level: statusLevel),
+              ),
             ],
           ),
         ),

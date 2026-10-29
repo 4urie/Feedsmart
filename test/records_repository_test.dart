@@ -15,6 +15,7 @@ void main() {
         'clock_warning': false,
         'payload': {
           'ambient_c': 25,
+          'water_level': 0,
           'note': 'contains "quotes", comma\nand newline',
         },
       });
@@ -25,6 +26,8 @@ void main() {
       expect(csv, contains("'=formula"));
       expect(csv, contains('""ambient_c""'));
       expect(row.summary, contains('25'));
+      expect(row.summary, isNot(contains('Water %')));
+      expect(csv, contains('water_level'));
     },
   );
 

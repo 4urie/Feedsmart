@@ -24,8 +24,11 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     final service = ref.watch(mockIotServiceProvider);
     final connection = ref.watch(deviceConnectionStatusProvider).value;
     final supabaseAlerts = ref.watch(alertsProvider).value ?? const [];
+    final waterDemo = ref.watch(sharedWaterDemoModeProvider);
     final allAlerts = _activeAlerts(
-      mockAlerts: service.alerts,
+      mockAlerts: waterDemo
+          ? service.alerts
+          : service.alerts.where((a) => a.type != AlertType.waterLow).toList(),
       supabaseAlerts: supabaseAlerts,
       connection: connection,
     );

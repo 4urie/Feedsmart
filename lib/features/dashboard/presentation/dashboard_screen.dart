@@ -24,6 +24,8 @@ class DashboardScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(currentUserProvider);
     final sensorAsync = ref.watch(sensorReadingProvider);
+    final waterLevel = ref.watch(sharedWaterLevelProvider).valueOrNull;
+    final waterDemo = ref.watch(sharedWaterDemoModeProvider);
     final farmTempAsync = ref.watch(farmTemperatureProvider);
     final feedCurrentAsync = ref.watch(feedCurrentProvider);
     final powerAsync = ref.watch(powerStatusProvider);
@@ -103,13 +105,14 @@ class DashboardScreen extends ConsumerWidget {
             final analysis = AnalysisResult.analyze(
               SensorReading(
                 feedLevel: reading.feedLevel,
-                waterLevel: reading.waterLevel,
+                waterLevel: waterLevel ?? reading.waterLevel,
                 temperature: ambientTemp,
                 objectTemperature: reading.objectTemperature,
                 humidity: 0,
                 airQualityPpm: 0,
                 timestamp: reading.timestamp,
               ),
+              includeWater: waterLevel != null,
             );
             return ListView(
               padding: const EdgeInsets.all(16),
@@ -121,7 +124,8 @@ class DashboardScreen extends ConsumerWidget {
                   pigCount: pigs.length,
                   activeCages: activeCages,
                   feedLevel: feedLevel,
-                  waterLevel: reading.waterLevel,
+                  waterLevel: waterLevel,
+                  waterDemo: waterDemo,
                 ),
                 const SizedBox(height: 14),
 
@@ -169,7 +173,11 @@ class DashboardScreen extends ConsumerWidget {
                   ),
                 ),
                 ..._activeAlerts(
-                  mockAlerts: service.alerts,
+                  mockAlerts: waterDemo
+                      ? service.alerts
+                      : service.alerts
+                            .where((a) => a.type != AlertType.waterLow)
+                            .toList(),
                   supabaseAlerts: supabaseAlertsAsync.value ?? const [],
                   connection: connectionAsync.value,
                 ).take(3).map((a) => _AlertTile(alert: a)),
@@ -236,13 +244,15 @@ class _KpiRow extends StatelessWidget {
   final int pigCount;
   final int activeCages;
   final double feedLevel;
-  final double waterLevel;
+  final double? waterLevel;
+  final bool waterDemo;
 
   const _KpiRow({
     required this.pigCount,
     required this.activeCages,
     required this.feedLevel,
     required this.waterLevel,
+    required this.waterDemo,
   });
 
   @override
@@ -283,10 +293,14 @@ class _KpiRow extends StatelessWidget {
               onTap: () => GoRouter.of(context).go('/app/sensors/feed'),
             ),
             KpiCard(
-              label: 'Water Level',
-              value: '${waterLevel.toStringAsFixed(0)}%',
+              label: waterDemo ? 'Shared Water (Demo)' : 'Shared Water',
+              value: waterLevel == null
+                  ? 'Unavailable'
+                  : '${waterLevel!.toStringAsFixed(0)}%',
               icon: Icons.water_drop_outlined,
-              color: waterLevel < 25
+              color: waterLevel == null
+                  ? Colors.grey
+                  : waterLevel! < 25
                   ? Colors.red.shade600
                   : Colors.blue.shade600,
               onTap: () => GoRouter.of(context).go('/app/sensors/water'),

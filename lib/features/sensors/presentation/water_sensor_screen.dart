@@ -9,11 +9,21 @@ class WaterSensorScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final demo = ref.watch(sharedWaterDemoModeProvider);
+    if (!demo) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Shared Water Container')),
+        body: const Center(child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Text('One water container supplies all cages. Live water level and consumption data are not available yet.', textAlign: TextAlign.center),
+        )),
+      );
+    }
     final sensorAsync = ref.watch(sensorReadingProvider);
     final service = ref.watch(mockIotServiceProvider);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Water Level Monitor')),
+      appBar: AppBar(title: const Text('Shared Water Container')),
       body: sensorAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => Center(child: Text('$e')),
@@ -44,6 +54,8 @@ class WaterSensorScreen extends ConsumerWidget {
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [
+              const Text('Demo values and estimates for the container shared by all cages.'),
+              const SizedBox(height: 12),
               // ── Big gauge ────────────────────────────────────────
               Card(
                 color: waterColor.withValues(alpha: 0.08),

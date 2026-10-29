@@ -639,7 +639,7 @@ class MockIotService extends ChangeNotifier {
       HistoryEntry(
         type: HistoryType.sensorReading,
         message:
-            'Feed 82% | Water 74% | Temp 27.4°C | Humidity 62% | Air Quality 210',
+            'Feed 82% | Shared water 74% | Temp 27.4°C | Humidity 62% | Air Quality 210',
         timestamp: now.subtract(const Duration(minutes: 5)),
       ),
       HistoryEntry(
@@ -649,7 +649,7 @@ class MockIotService extends ChangeNotifier {
       ),
       HistoryEntry(
         type: HistoryType.sensorReading,
-        message: 'Cage 1 consumption: feed -220g, water -680mL',
+        message: 'Cage 1 feed consumption: 220g',
         timestamp: now.subtract(const Duration(minutes: 10)),
       ),
       HistoryEntry(
@@ -659,13 +659,13 @@ class MockIotService extends ChangeNotifier {
       ),
       HistoryEntry(
         type: HistoryType.sensorReading,
-        message: 'Cage 2 consumption: feed -180g, water -540mL',
+        message: 'Cage 2 feed consumption: 180g',
         timestamp: now.subtract(const Duration(minutes: 20)),
       ),
       HistoryEntry(
         type: HistoryType.sensorReading,
         message:
-            'Feed 90% | Water 82% | Temp 26.1°C | Humidity 58% | Air Quality 82',
+            'Feed 90% | Shared water 82% | Temp 26.1°C | Humidity 58% | Air Quality 82',
         timestamp: now.subtract(const Duration(hours: 2)),
       ),
       HistoryEntry(

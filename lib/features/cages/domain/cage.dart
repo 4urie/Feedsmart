@@ -13,13 +13,13 @@ class Cage {
   /// Feed measured by the cage dispenser/load cell today.
   final int feedConsumedGrams;
 
-  /// Water measured at cage level today.
+  /// Legacy field retained for existing stored cage records; not displayed.
   final int waterConsumedMl;
 
   /// Cage-level daily feed target.
   final int dailyFeedTargetGrams;
 
-  /// Cage-level daily water target.
+  /// Legacy field retained for existing stored cage records; not displayed.
   final int dailyWaterTargetMl;
 
   const Cage({

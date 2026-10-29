@@ -28,7 +28,7 @@ class AnalysisResult {
     required this.reasons,
   });
 
-  static AnalysisResult analyze(SensorReading r) {
+  static AnalysisResult analyze(SensorReading r, {bool includeWater = true}) {
     final reasons = <String>[];
     var condition = PenCondition.normal;
 
@@ -41,10 +41,10 @@ class AnalysisResult {
       reasons.add('Feed running low (${r.feedLevel.toStringAsFixed(0)}%)');
     }
 
-    if (r.waterLevel < 10) {
+    if (includeWater && r.waterLevel < 10) {
       condition = PenCondition.depleted;
       reasons.add('Water critically low (${r.waterLevel.toStringAsFixed(0)}%)');
-    } else if (r.waterLevel < 25) {
+    } else if (includeWater && r.waterLevel < 25) {
       if (condition == PenCondition.normal) condition = PenCondition.warning;
       reasons.add('Water running low (${r.waterLevel.toStringAsFixed(0)}%)');
     }
@@ -60,7 +60,13 @@ class AnalysisResult {
     // Cooling need: heat-stress envelope for swine.
     final cooling = r.temperature > 30;
 
-    if (reasons.isEmpty) reasons.add('All readings within safe range');
+    if (reasons.isEmpty) {
+      reasons.add(
+        includeWater
+            ? 'All readings within safe range'
+            : 'Available readings within safe range; water level unavailable',
+      );
+    }
     return AnalysisResult(
       condition: condition,
       coolingNeeded: cooling,

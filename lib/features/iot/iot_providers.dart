@@ -86,6 +86,18 @@ final sensorReadingProvider = StreamProvider<SensorReading>((ref) {
   return ref.watch(mockIotServiceProvider).readings;
 });
 
+/// Water comes from one shared container. No live water source is wired yet.
+final sharedWaterDemoModeProvider = Provider<bool>(
+  (ref) => SupabaseConfig.client == null,
+);
+
+final sharedWaterLevelProvider = Provider<AsyncValue<double?>>((ref) {
+  if (!ref.watch(sharedWaterDemoModeProvider)) {
+    return const AsyncValue.data(null);
+  }
+  return ref.watch(sensorReadingProvider).whenData((reading) => reading.waterLevel);
+});
+
 /// Power status stream (battery, grid, online flag).
 final powerStatusProvider = StreamProvider<PowerStatus>((ref) {
   return ref.watch(mockIotServiceProvider).power;

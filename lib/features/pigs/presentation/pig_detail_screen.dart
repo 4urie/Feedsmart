@@ -219,7 +219,7 @@ class _PigDetailView extends ConsumerWidget {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'This QR ID identifies the pig and links it to a cage. Feed and water consumption are measured only at cage level.',
+                    'This QR ID identifies the pig and links it to a cage. Water comes from one container shared by all cages.',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
