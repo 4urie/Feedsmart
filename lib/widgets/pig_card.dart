@@ -1,3 +1,4 @@
+import 'package:feedsmart/shared/widgets/farm_art.dart';
 import 'package:flutter/material.dart';
 
 import '../models/pig.dart';
@@ -60,14 +61,7 @@ class PigCard extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  CircleAvatar(
-                    radius: 26,
-                    backgroundColor: theme.colorScheme.primaryContainer,
-                    child: Icon(
-                      Icons.pets,
-                      color: theme.colorScheme.onPrimaryContainer,
-                    ),
-                  ),
+                  const FarmArt(FarmAsset.pig, width: 64, height: 64),
                   const SizedBox(width: 14),
                   Expanded(
                     child: Column(

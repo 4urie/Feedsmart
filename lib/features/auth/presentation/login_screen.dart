@@ -1,3 +1,4 @@
+import 'package:feedsmart/shared/widgets/farm_art.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -71,18 +72,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     // ── Brand header ──────────────────────────────────────
-                    Center(
-                      child: Container(
-                        padding: const EdgeInsets.all(20),
-                        decoration: BoxDecoration(
-                          color: cs.primaryContainer,
-                          shape: BoxShape.circle,
-                        ),
-                        child: Icon(
-                          Icons.agriculture,
-                          size: 52,
-                          color: cs.onPrimaryContainer,
-                        ),
+                    const Center(
+                      child: FarmArt(
+                        FarmAsset.primaryLogo,
+                        width: 300,
+                        height: 210,
+                        semanticLabel: 'FeedSmart logo',
                       ),
                     ),
                     const SizedBox(height: 20),

@@ -1,3 +1,4 @@
+import 'package:feedsmart/shared/widgets/farm_art.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -158,7 +159,7 @@ class _SensorTile extends StatelessWidget {
                       color: color.withValues(alpha: 0.15),
                       borderRadius: BorderRadius.circular(10),
                     ),
-                    child: Icon(icon, color: color, size: 22),
+                    child: FarmCategoryIcon(icon, color: color, size: 38),
                   ),
                   const Spacer(),
                   const Icon(

@@ -1,3 +1,4 @@
+import 'package:feedsmart/shared/widgets/farm_art.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -102,17 +103,7 @@ class _CageCard extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: cs.primaryContainer,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Icon(
-                      Icons.grid_view_rounded,
-                      color: cs.onPrimaryContainer,
-                    ),
-                  ),
+                  const FarmArt(FarmAsset.cage, width: 76, height: 76),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(

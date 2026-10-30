@@ -1,3 +1,4 @@
+import 'package:feedsmart/shared/widgets/farm_art.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -287,7 +288,7 @@ class _CageDetailView extends ConsumerWidget {
             itemBuilder: (ctx, i) {
               final p = unassigned[i];
               return ListTile(
-                leading: const Icon(Icons.pets),
+                leading: const FarmArt(FarmAsset.pig, width: 40, height: 40),
                 title: Text(p.name),
                 subtitle: Text('QR ID: ${p.rfid}'),
                 trailing: StageChip(stage: p.stage),
@@ -403,7 +404,7 @@ class _PigListTile extends StatelessWidget {
       color: theme.colorScheme.surfaceContainerHighest,
       margin: const EdgeInsets.only(bottom: 8),
       child: ListTile(
-        leading: const CircleAvatar(child: Icon(Icons.pets, size: 18)),
+        leading: const FarmArt(FarmAsset.pig, width: 40, height: 40),
         title: Text(
           pig.name,
           style: theme.textTheme.bodyMedium?.copyWith(

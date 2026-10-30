@@ -1,3 +1,4 @@
+import 'package:feedsmart/shared/widgets/farm_art.dart';
 import 'dart:async';
 import 'feeder_control_card.dart';
 
@@ -622,6 +623,8 @@ class _FeedingSchedulesCard extends StatelessWidget {
           children: [
             Row(
               children: [
+                const FarmArt(FarmAsset.schedule, width: 36, height: 36),
+                const SizedBox(width: 10),
                 Expanded(
                   child: Text(
                     'Feeding Schedules',

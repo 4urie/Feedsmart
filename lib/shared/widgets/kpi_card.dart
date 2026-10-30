@@ -1,3 +1,4 @@
+import 'package:feedsmart/shared/widgets/farm_art.dart';
 import 'package:flutter/material.dart';
 
 /// Compact KPI summary card used in the Dashboard header row.
@@ -46,7 +47,7 @@ class KpiCard extends StatelessWidget {
                       color: color.withValues(alpha: 0.20),
                       borderRadius: BorderRadius.circular(8),
                     ),
-                    child: Icon(icon, color: color, size: iconSize),
+                    child: FarmCategoryIcon(icon, color: color, size: iconSize),
                   ),
                   SizedBox(height: compact ? 6 : 10),
                   FittedBox(

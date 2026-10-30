@@ -1,3 +1,4 @@
+import 'package:feedsmart/shared/widgets/farm_art.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,10 +14,22 @@ class WaterSensorScreen extends ConsumerWidget {
     if (!demo) {
       return Scaffold(
         appBar: AppBar(title: const Text('Shared Water Container')),
-        body: const Center(child: Padding(
-          padding: EdgeInsets.all(24),
-          child: Text('One water container supplies all cages. Live water level and consumption data are not available yet.', textAlign: TextAlign.center),
-        )),
+        body: const Center(
+          child: SingleChildScrollView(
+            padding: EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                FarmArt(FarmAsset.waterContainer, width: 200, height: 200),
+                SizedBox(height: 20),
+                Text(
+                  'One water container supplies all cages. Live water level and consumption data are not available yet.',
+                  textAlign: TextAlign.center,
+                ),
+              ],
+            ),
+          ),
+        ),
       );
     }
     final sensorAsync = ref.watch(sensorReadingProvider);
@@ -63,8 +76,11 @@ class WaterSensorScreen extends ConsumerWidget {
                   padding: const EdgeInsets.all(20),
                   child: Column(
                     children: [
-                      Icon(Icons.water_drop_outlined,
-                          size: 40, color: waterColor),
+                      const FarmArt(
+                        FarmAsset.waterContainer,
+                        width: 170,
+                        height: 150,
+                      ),
                       const SizedBox(height: 8),
                       Text(
                         '${waterPct.toStringAsFixed(1)}%',

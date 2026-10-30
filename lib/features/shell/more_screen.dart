@@ -1,3 +1,4 @@
+import 'package:feedsmart/shared/widgets/farm_art.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -125,7 +126,7 @@ class _MoreTile extends StatelessWidget {
                   color: item.color.withValues(alpha: 0.13),
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: Icon(item.icon, color: item.color, size: 24),
+                child: FarmCategoryIcon(item.icon, color: item.color, size: 36),
               ),
               const SizedBox(width: 14),
               Expanded(

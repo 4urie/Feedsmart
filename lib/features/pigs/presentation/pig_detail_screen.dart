@@ -1,3 +1,4 @@
+import 'package:feedsmart/shared/widgets/farm_art.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -93,17 +94,7 @@ class _PigDetailView extends ConsumerWidget {
               padding: const EdgeInsets.all(16),
               child: Row(
                 children: [
-                  CircleAvatar(
-                    radius: 32,
-                    backgroundColor: cs.onPrimaryContainer.withValues(
-                      alpha: 0.15,
-                    ),
-                    child: Icon(
-                      Icons.pets,
-                      color: cs.onPrimaryContainer,
-                      size: 30,
-                    ),
-                  ),
+                  const FarmArt(FarmAsset.pig, width: 64, height: 64),
                   const SizedBox(width: 14),
                   Expanded(
                     child: Column(

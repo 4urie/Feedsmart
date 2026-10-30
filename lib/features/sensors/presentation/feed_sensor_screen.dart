@@ -1,3 +1,4 @@
+import 'package:feedsmart/shared/widgets/farm_art.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -57,8 +58,7 @@ class FeedSensorScreen extends ConsumerWidget {
                   padding: const EdgeInsets.all(20),
                   child: Column(
                     children: [
-                      Icon(Icons.grass_rounded,
-                          size: 40, color: feedColor),
+                      const FarmArt(FarmAsset.feeder, width: 170, height: 150),
                       const SizedBox(height: 8),
                       Text(
                         '${feedPct.toStringAsFixed(1)}%',

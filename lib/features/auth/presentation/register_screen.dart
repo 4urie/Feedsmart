@@ -1,3 +1,4 @@
+import 'package:feedsmart/shared/widgets/farm_art.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -68,15 +69,12 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Center(
-                      child: Container(
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: cs.primaryContainer,
-                          shape: BoxShape.circle,
-                        ),
-                        child: Icon(Icons.person_add_outlined,
-                            size: 40, color: cs.onPrimaryContainer),
+                    const Center(
+                      child: FarmArt(
+                        FarmAsset.horizontalLogo,
+                        width: 300,
+                        height: 126,
+                        semanticLabel: 'FeedSmart logo',
                       ),
                     ),
                     const SizedBox(height: 16),

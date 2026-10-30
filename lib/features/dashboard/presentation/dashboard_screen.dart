@@ -1,3 +1,4 @@
+import 'package:feedsmart/shared/widgets/farm_art.dart';
 import '../../feeding/presentation/feeder_control_card.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -117,6 +118,16 @@ class DashboardScreen extends ConsumerWidget {
             return ListView(
               padding: const EdgeInsets.all(16),
               children: [
+                const Align(
+                  alignment: Alignment.centerLeft,
+                  child: FarmArt(
+                    FarmAsset.horizontalLogo,
+                    width: 270,
+                    height: 108,
+                    semanticLabel: 'FeedSmart logo',
+                  ),
+                ),
+                const SizedBox(height: 12),
                 const FeederConnectionsCard(),
                 const SizedBox(height: 12),
                 // ── KPI Summary Row ──────────────────────────────────

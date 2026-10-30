@@ -1,3 +1,4 @@
+import 'package:feedsmart/shared/widgets/farm_art.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -19,10 +20,7 @@ class SharedWaterCard extends ConsumerWidget {
         : '${level.toStringAsFixed(0)}%${demo ? ' (demo)' : ''}';
     return Card(
       child: ListTile(
-        leading: Icon(
-          Icons.water_drop_outlined,
-          color: Theme.of(context).colorScheme.primary,
-        ),
+        leading: const FarmArt(FarmAsset.waterContainer, width: 48, height: 56),
         title: const Text('Shared water container'),
         subtitle: Text(
           'One container supplies all cages. Per-cage water use is not measured.\n$status',

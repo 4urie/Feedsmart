@@ -1,3 +1,4 @@
+import 'package:feedsmart/shared/widgets/farm_art.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -53,6 +54,16 @@ class TemperatureScreen extends ConsumerWidget {
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [
+              const Center(
+                child: FarmArt(
+                  FarmAsset.temperatureMonitor,
+                  width: 92,
+                  height: 124,
+                ),
+              ),
+              const SizedBox(height: 4),
+              const Text('Monitor illustration', textAlign: TextAlign.center),
+              const SizedBox(height: 12),
               // ── Temperature hero ────────────────────────────────
               Card(
                 color: tempColor.withValues(alpha: 0.08),

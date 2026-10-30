@@ -68,6 +68,7 @@ flutter:
 
   assets:
     - .env
+    - assets/image/FeedSmart Swine Farm Asset Sheet.png
 
   # To add assets to your application, add an assets section, like this:
   # assets:

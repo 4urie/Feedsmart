@@ -1,3 +1,4 @@
+import 'package:feedsmart/shared/widgets/farm_art.dart';
 import 'package:flutter/material.dart';
 import '../../../api_service.dart';
 
@@ -80,7 +81,7 @@ class _WifiSetupPageState extends State<WifiSetupPage> {
                 children: [
                   Row(
                     children: [
-                      Icon(Icons.wifi_tethering, color: cs.onPrimaryContainer),
+                      const FarmArt(FarmAsset.wifi, width: 40, height: 40),
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(

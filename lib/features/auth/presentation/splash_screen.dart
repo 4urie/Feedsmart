@@ -1,3 +1,4 @@
+import 'package:feedsmart/shared/widgets/farm_art.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'auth_providers.dart';
@@ -19,17 +20,11 @@ class SplashScreen extends ConsumerWidget {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Container(
-                padding: const EdgeInsets.all(24),
-                decoration: BoxDecoration(
-                  color: cs.onPrimary.withValues(alpha: 0.15),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  Icons.agriculture,
-                  size: 72,
-                  color: cs.onPrimary,
-                ),
+              const FarmArt(
+                FarmAsset.primaryLogo,
+                width: 280,
+                height: 200,
+                semanticLabel: 'FeedSmart logo',
               ),
               const SizedBox(height: 28),
               Text(
