@@ -210,7 +210,7 @@ amount; reported completion does not prove consumption by an animal.
 
 Deploy the migration above and install the updated app together with firmware
 `single-feeder-cloud-1.2` on controllers 2/3 and `feedsmart-ap-1.1.0` from
-`FeedSmart_AP_Mode_Template.ino` on controller 1. Preserve local secrets,
+`firmware/FeedSmart_ESP32_1/FeedSmart_ESP32_1.ino` on controller 1. Preserve local secrets,
 calibration, and the existing Wi-Fi configuration. Do not erase flash.
 
 Heartbeat HTTPS now runs on a background FreeRTOS task. Controllers 2/3 copy

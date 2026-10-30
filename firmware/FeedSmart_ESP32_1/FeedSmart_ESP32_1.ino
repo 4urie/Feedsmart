@@ -1,3 +1,4 @@
+#include "secrets.h"
 #include <WiFi.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -38,16 +39,14 @@ void saveWiFiCredentials(String ssid, String password) {
 // ===== End WiFi Provisioning =====
 
 
-//const char* ssid = "COVID-19";
-//const char* password = "MFK23bCn";
 
 
 // Filled from saved credentials in setup()
 String ssid = "";
 String password = "";
 
-const char* supabaseUrl = "https://luhfobvydecwvgleqnpm.supabase.co"; // no trailing slash
-const char* supabaseAnonKey = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imx1aGZvYnZ5ZGVjd3ZnbGVxbnBtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzg5MTYxMzMsImV4cCI6MjA5NDQ5MjEzM30.pRdQ6Riio8kuRi1rBuaSO8djc-N-dhtS3uEAkeQxonc"; // rotate this key after testing
+const char* supabaseUrl = SUPABASE_URL; // no trailing slash
+const char* supabaseAnonKey = SUPABASE_ANON_KEY;
 const char* deviceId = "esp32_1";
 const char* deviceName = "FeedSmart Feeder 1";
 const char* firmwareVersion = "feedsmart-ap-1.1.0";
@@ -112,7 +111,7 @@ void startConfigPortal() {
 
   WiFi.mode(WIFI_AP);
 
-  WiFi.softAP("FeedSmart_Setup", "12345678");
+  WiFi.softAP(SETUP_AP_SSID, SETUP_AP_PASSWORD);
 
   Serial.print("AP IP: ");
   Serial.println(WiFi.softAPIP());

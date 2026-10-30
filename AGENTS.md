@@ -28,7 +28,7 @@ FeedSmart is a Flutter capstone app for pig-farm feeding and monitoring. The app
 - `lib/services/mock_iot_service.dart` provides local demo sensor, power, alert, pig, and feed data.
 - `supabase/schema.sql` and `supabase/*.sql` define database tables, RLS-related setup, RPCs, migrations, and seed data.
 - `supabase/README.md` documents Supabase setup and the ESP32 heartbeat contract.
-- `FeedSmart_AP_Mode_Template.ino` is the ESP32 setup/firmware template.
+- `firmware/FeedSmart_ESP32_1/FeedSmart_ESP32_1.ino` is the ESP32 setup/firmware template.
 - `test/widget_test.dart` contains current Flutter widget tests.
 - `.agents/skills/` contains project-specific custom Codex skills for this activity.
 - `docs/agent-skills/` contains demonstration outputs and the activity report.
