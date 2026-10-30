@@ -7,6 +7,8 @@
 #include <freertos/queue.h>
 #include <freertos/semphr.h>
 #include <WiFi.h>
+#include "wifi_fallback.h"
+WifiFallback wifiFallback;
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
 #include <ArduinoJson.h>
@@ -49,7 +51,7 @@ String cloudId;
 String pendingStatus;
 bool cloudReady = false;
 String controlBootId;
-unsigned long lastPoll = 0, lastReconnect = 0;
+unsigned long lastPoll = 0;
 struct HeartbeatState { bool armed; bool calibrated; int direction; };
 QueueHandle_t heartbeatStateQueue = nullptr;
 SemaphoreHandle_t cloudRequestMutex = nullptr;
@@ -453,8 +455,8 @@ bool serviceControlRequest() {
 
 void serviceCloud() {
   if (!cloudReady || phase != IDLE) return;
+  wifiFallback.tick();
   if (WiFi.status() != WL_CONNECTED) {
-    if (millis() - lastReconnect > 15000) { lastReconnect = millis(); WiFi.reconnect(); }
     return;
   }
   if (millis() - lastPoll < 3000) return;
@@ -534,11 +536,10 @@ void setup() {
   }
   cloudId = prefs.getString("command", "");
   pendingStatus = prefs.getString("result", "failed");
-  cloudReady = CLOUD_ENABLED && strlen(WIFI_SSID) && strlen(SUPABASE_ANON_KEY) &&
+  cloudReady = CLOUD_ENABLED && wifiFallback.available(WIFI_SSID, HOTSPOT_SSID) && strlen(SUPABASE_ANON_KEY) &&
                strstr(SUPABASE_ROOT_CA, "BEGIN CERTIFICATE");
   if (cloudReady) {
-    WiFi.mode(WIFI_STA);
-    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+    wifiFallback.begin(WIFI_SSID, WIFI_PASSWORD, HOTSPOT_SSID, HOTSPOT_PASSWORD);
     configTime(0, 0, "pool.ntp.org", "time.google.com");
     Serial.println("Connecting to WiFi and synchronizing time for HTTPS. Type status to check.");
   } else {

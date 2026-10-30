@@ -1,7 +1,8 @@
 # Temporary software TLS test for ESP32 #2
 
 This diagnostic uses ESP_SSLClient 3.1.3 and its BearSSL software TLS engine.
-It uses the ESP32 #2 folder's current Wi-Fi profile and Supabase root CA. Keep
+It uses ESP32 #2's credentials and root CA. Its own `USE_HOTSPOT` flag selects
+the diagnostic network; production feeders switch automatically. Keep
 both folders in their existing locations; `hotspot_secrets.h` and `secrets.h`
 are private, Git-ignored files.
 

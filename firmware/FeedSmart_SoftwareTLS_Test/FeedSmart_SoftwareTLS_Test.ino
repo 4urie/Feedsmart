@@ -6,6 +6,8 @@
 #include <time.h>
 #include "../FeedSmart_ESP32_2/config.h"
 #include "wrong_ca.h"
+// Diagnostic-only selection; production feeders now switch automatically.
+constexpr bool USE_HOTSPOT = true;
 
 String projectHost() {
   String host = SUPABASE_URL;

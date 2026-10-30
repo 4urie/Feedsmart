@@ -17,3 +17,11 @@ It identifies as `esp32_2` / `feeder_2` and rejects Feeder 3 commands.
 
 Follow the [complete wiring, upload and calibration guide](../SINGLE_FEEDER_SETUP.md).
 For mobile control, follow the [connection guide](../../docs/hardware/mobile-app-connection.md).
+
+## Automatic Wi-Fi fallback
+
+Regular Wi-Fi is tried first, then the phone hotspot after 15 seconds. Set the
+hotspot in this folder's ignored `hotspot_secrets.h` (copy the example if needed).
+Upload the updated sketch once. A working connection is retained; offline
+attempts alternate until a network returns. The hotspot needs 2.4 GHz and mobile
+data for app control. See the [connection guide](../../docs/hardware/mobile-app-connection.md).

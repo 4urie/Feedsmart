@@ -5,8 +5,7 @@
 #include "tls_ca.h"
 constexpr bool CLOUD_ENABLED = true;
 
-// Change to true only while testing your phone hotspot, then upload again.
-constexpr bool USE_HOTSPOT = true; // false = saved WiFi credentials, true = HOTSPOT_SSID/HOTSPOT_PASSWORD
+// Optional fallback profile; regular WiFi is always tried first.
 #if __has_include("hotspot_secrets.h")
 #include "hotspot_secrets.h"
 #else

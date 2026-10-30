@@ -1,5 +1,14 @@
 #include "secrets.h"
+#if __has_include("hotspot_secrets.h")
+#include "hotspot_secrets.h"
+#else
+constexpr char HOTSPOT_SSID[] = "";
+constexpr char HOTSPOT_PASSWORD[] = "";
+#endif
+
 #include <WiFi.h>
+#include "wifi_fallback.h"
+WifiFallback wifiFallback;
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <HTTPClient.h>
@@ -145,30 +154,7 @@ void startConfigPortal() {
 
 
 void connectWiFi() {
-  Serial.print("Connecting to WiFi ");
-  Serial.println(ssid);
-
-  // Re-begin only from a clean state so repeated calls
-  // don't trigger "sta is connecting, cannot set config"
-  WiFi.disconnect();
-  delay(100);
-  WiFi.begin(ssid, password);
-
-  unsigned long start = millis();
-  while (WiFi.status() != WL_CONNECTED) {
-    delay(250);
-    Serial.print('.');
-    if (millis() - start > 15000) break;
-  }
-
-  if (WiFi.status() == WL_CONNECTED) {
-    Serial.println();
-    Serial.print("WiFi connected, IP: ");
-    Serial.println(WiFi.localIP());
-  } else {
-    Serial.println();
-    Serial.println("WiFi connection failed, retrying in loop.");
-  }
+  wifiFallback.begin(ssid.c_str(), password.c_str(), HOTSPOT_SSID, HOTSPOT_PASSWORD);
 }
 
 // ===== DC Motor Control =====
@@ -412,7 +398,10 @@ stopMotor();
     password = wifiPassword;
     Serial.print("Loaded saved WiFi credentials: ");
     Serial.println(ssid);
-  } else {
+  } else if (wifiFallback.configured(WIFI_SSID)) {
+    ssid = WIFI_SSID;
+    password = WIFI_PASSWORD;
+  } else if (!wifiFallback.configured(HOTSPOT_SSID)) {
     Serial.println("No saved WiFi credentials - starting config portal.");
     startConfigPortal();  // blocks until creds are saved, then restarts
   }
@@ -430,15 +419,8 @@ stopMotor();
   Serial.println("Ready");
 }
 
-unsigned long lastWifiAttempt = 0;
-const unsigned long wifiRetryInterval = 30000UL;
-
 void loop() {
-  if (WiFi.status() != WL_CONNECTED &&
-      millis() - lastWifiAttempt >= wifiRetryInterval) {
-    lastWifiAttempt = millis();
-    connectWiFi();
-  }
+  wifiFallback.tick();
 
   String uid = readUid();
   if (uid.length() > 0) {

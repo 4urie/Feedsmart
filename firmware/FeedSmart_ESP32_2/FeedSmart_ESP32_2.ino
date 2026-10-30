@@ -7,6 +7,8 @@
 #include <freertos/queue.h>
 #include <freertos/semphr.h>
 #include <WiFi.h>
+#include "wifi_fallback.h"
+WifiFallback wifiFallback;
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
 #include <ArduinoJson.h>
@@ -54,7 +56,7 @@ String cloudId;
 String pendingStatus;
 bool cloudReady = false;
 String controlBootId;
-unsigned long lastPoll = 0, lastReconnect = 0;
+unsigned long lastPoll = 0;
 struct HeartbeatState { bool armed; bool calibrated; int direction; };
 QueueHandle_t heartbeatStateQueue = nullptr;
 SemaphoreHandle_t cloudRequestMutex = nullptr;
@@ -285,7 +287,7 @@ void handleLine(String line) {
       armed ? "armed" : "disarmed",
       tared[0] && isfinite(factor[0]) && fabsf(factor[0]) > 0.001f ? "calibrated" : "uncalibrated",
       direction[0] == -1 ? "hopper" : direction[0] == 1 ? "tray" : "not set");
-    Serial.printf("WiFi profile: %s\n", USE_HOTSPOT ? "phone hotspot" : "saved WiFi");
+    Serial.printf("WiFi profile: %s\n", wifiFallback.profile());
     Serial.println("Cloud TLS: certificate-verified software AES (TLS 1.2)");
     Serial.printf("UTC clock: %lld (%s); WiFi RSSI: %d dBm; free heap: %u bytes\n",
       static_cast<long long>(time(nullptr)),
@@ -544,8 +546,8 @@ bool serviceControlRequest() {
 
 void serviceCloud() {
   if (!cloudReady || phase != IDLE) return;
+  wifiFallback.tick();
   if (WiFi.status() != WL_CONNECTED) {
-    if (millis() - lastReconnect > 15000) { lastReconnect = millis(); WiFi.reconnect(); }
     return;
   }
   if (millis() - lastPoll < 3000) return;
@@ -625,16 +627,13 @@ void setup() {
   }
   cloudId = prefs.getString("command", "");
   pendingStatus = prefs.getString("result", "failed");
-  const char* selectedSsid = USE_HOTSPOT ? HOTSPOT_SSID : WIFI_SSID;
-  const char* selectedPassword = USE_HOTSPOT ? HOTSPOT_PASSWORD : WIFI_PASSWORD;
-  bool wifiConfigured = strlen(selectedSsid) && strcmp(selectedSsid, "YOUR_HOTSPOT_NAME") != 0;
+  bool wifiConfigured = wifiFallback.available(WIFI_SSID, HOTSPOT_SSID);
   bool softwareAesOk = softwareTlsAesSelfTest();
   Serial.printf("Software AES self-test: %s\n", softwareAesOk ? "PASS" : "FAIL");
   cloudReady = CLOUD_ENABLED && wifiConfigured && softwareAesOk && strlen(SUPABASE_ANON_KEY) &&
                strstr(SUPABASE_ROOT_CA, "BEGIN CERTIFICATE");
   if (cloudReady) {
-    WiFi.mode(WIFI_STA);
-    WiFi.begin(selectedSsid, selectedPassword);
+    wifiFallback.begin(WIFI_SSID, WIFI_PASSWORD, HOTSPOT_SSID, HOTSPOT_PASSWORD);
     configTime(0, 0, "pool.ntp.org", "time.google.com");
     Serial.println("Connecting to WiFi and synchronizing time for HTTPS. Type status to check.");
   } else {

@@ -41,8 +41,8 @@ NTP time synchronization must succeed before HTTPS requests can work.
 
 ESP32 #2 uses the ESP_SSLClient 3.1.3 Arduino library for certificate-verified
 software TLS. Install it through the Arduino Library Manager before compiling.
-Its `config.h` selects either the saved Wi-Fi profile or the phone hotspot; keep
-the currently working profile when uploading. Leave Arduino's erase-all-flash
+All three feeders try regular Wi-Fi first, then the phone hotspot automatically.
+Configure the profiles using the instructions below. Leave Arduino's erase-all-flash
 option disabled to preserve saved scale calibration and configuration.
 
 Serial Monitor: **115200 baud**, **Newline**. Send:
@@ -94,16 +94,41 @@ test, library, board or power; a pass does not rule out an intermittent fault.
 P-256, so its result can be compared with the default `tlsprobe`. These commands
 require the feeder to be disarmed. They do not change calibration or credentials.
 
-To compare with a phone hotspot, set the hotspot to 2.4 GHz with mobile data
-enabled. In the ESP32 #2 sketch folder, fill in the Git-ignored
-`hotspot_secrets.h` (or copy `hotspot_secrets.example.h` if it is absent) and
-set `USE_HOTSPOT = true` in that folder's `config.h`. Do not change `secrets.h`.
-Upload to board #2, send `status`, wait for Wi-Fi and time synchronization,
-then send `stop` and `tlscheck`. Never paste hotspot credentials into chat.
-If the hotspot test succeeds and the original network fails, investigate the
-original network's path; if both fail, continue examining the board/software.
-Neither result alone proves the exact cause. After testing, set
-`USE_HOTSPOT = false` and upload again to restore the saved Wi-Fi profile.
+## Automatic hotspot fallback (all three feeders)
+
+Each sketch folder uses private, Git-ignored `secrets.h` for regular Wi-Fi and
+Supabase, plus `hotspot_secrets.h` for `HOTSPOT_SSID` and `HOTSPOT_PASSWORD`.
+Copy the corresponding example headers if the private files are absent. Use the
+same hotspot profile in all three folders. Never paste credentials into chat.
+Feeder 1 prefers Wi-Fi saved through the app; its optional `WIFI_SSID` and
+`WIFI_PASSWORD` in `secrets.h` are used if no saved profile exists. Its setup
+portal opens if neither a regular profile nor a hotspot is configured.
+
+Upload each updated sketch once to its matching ESP32, keeping all-flash erase
+disabled. After that, network switching requires no flag changes or re-upload.
+Enable a 2.4 GHz phone hotspot with mobile data before powering the feeders.
+Each tries regular Wi-Fi for 15 seconds, then the hotspot for 15 seconds, and
+repeats while offline. Empty or example SSIDs are skipped. A connected network
+is retained until it disconnects; reboot to prefer regular Wi-Fi again.
+Feeder 2 and 3 retry network connections only while their motor state is idle.
+
+Fallback detects Wi-Fi disconnection, not loss of internet on a connected
+network. If a router remains connected but has no internet, turn that router
+off or take the feeders out of its range so they can use the hotspot.
+The app and feeders still need internet access to Supabase.
+
+Serial Monitor at 115200 shows the attempted and connected profile without
+printing passwords. Confirm all three appear online in the app. Feeders 2 and 3
+require Enable feeding again after reboot.
+
+Build verification (2026-10-30): all three sketches compiled successfully with
+Arduino CLI, ESP32 core 3.3.8, and `esp32:esp32:esp32` (ESP32 Dev Module).
+Program storage: Feeder 1 87%, Feeder 2 91%, Feeder 3 84%.
+
+Verification on hardware: **NOT RUN**. Before the defense, with motor power off,
+check regular Wi-Fi startup, hotspot-only startup, loss of regular Wi-Fi, loss
+of both networks followed by hotspot restoration, and successful heartbeats
+from all three devices. Also verify Feeder 1's saved Wi-Fi and first-time setup.
 
 Feeders 2 and 3 remain disarmed after every boot. After applying the fourth SQL
 script, uploading the new sketches and installing the app, open the assigned

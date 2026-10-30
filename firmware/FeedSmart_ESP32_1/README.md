@@ -11,10 +11,10 @@ Supabase URL (without a trailing slash), anon key, and setup hotspot settings.
 `secrets.h` is ignored by `firmware/.gitignore`; never commit it.
 Existing local credentials were retained during the move.
 
-Home WiFi credentials are supplied through the app's WiFi setup flow and saved
-in ESP32 Preferences. They do not need to be compiled into the sketch.
-On first setup, join the configured hotspot and use the app to submit WiFi
-credentials. Keep `FeedSmart_Setup` as the hotspot name for the existing app
+Regular WiFi credentials saved through the app in ESP32 Preferences take
+precedence over the optional WIFI_SSID/WIFI_PASSWORD in secrets.h.
+If neither regular WiFi nor a fallback hotspot is configured, join the setup
+hotspot and use the app to submit WiFi credentials. Keep `FeedSmart_Setup` as the hotspot name for the existing app
 instructions. Use a hotspot password of 8-63 characters.
 
 ## Build and wiring
@@ -30,3 +30,11 @@ and HX711. Serial baud rate: 115200.
 
 The existing sensor, heartbeat, provisioning, and timed feeding behavior is
 preserved. See the [mobile connection guide](../../docs/hardware/mobile-app-connection.md).
+
+## Automatic Wi-Fi fallback
+
+Regular Wi-Fi is tried first, then the phone hotspot after 15 seconds. Set the
+hotspot in this folder's ignored `hotspot_secrets.h` (copy the example if needed).
+Upload the updated sketch once. A working connection is retained; offline
+attempts alternate until a network returns. The hotspot needs 2.4 GHz and mobile
+data for app control. See the [connection guide](../../docs/hardware/mobile-app-connection.md).

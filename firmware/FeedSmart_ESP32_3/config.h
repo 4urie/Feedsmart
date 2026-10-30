@@ -2,6 +2,13 @@
 
 // Cloud is configured locally; motors still require an explicit arm after boot.
 #include "secrets.h"
+#if __has_include("hotspot_secrets.h")
+#include "hotspot_secrets.h"
+#else
+constexpr char HOTSPOT_SSID[] = "";
+constexpr char HOTSPOT_PASSWORD[] = "";
+#endif
+
 #include "tls_ca.h"
 constexpr bool CLOUD_ENABLED = true;
 
