@@ -1,10 +1,16 @@
 import 'package:flutter/material.dart';
 
 class WaterTankCard extends StatelessWidget {
-  const WaterTankCard({super.key, required this.level, required this.demo});
+  const WaterTankCard({
+    super.key,
+    required this.level,
+    required this.demo,
+    this.loading = false,
+  });
 
   final double? level;
   final bool demo;
+  final bool loading;
 
   @override
   Widget build(BuildContext context) {
@@ -16,7 +22,7 @@ class WaterTankCard extends StatelessWidget {
     final low = value != null && value < 25;
     final waterColor = low ? const Color(0xFFD58027) : const Color(0xFF1684B5);
     final status = value == null
-        ? 'No reading'
+        ? (loading ? 'Loading' : 'No reading')
         : low
         ? 'Low level'
         : 'Normal';
@@ -54,9 +60,7 @@ class WaterTankCard extends StatelessWidget {
                         ),
                       ),
                       Text(
-                        demo
-                            ? 'All cages Â· Demo'
-                            : 'One container for all cages',
+                        'One container for all cages',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: cs.onSurfaceVariant,
                         ),
@@ -87,7 +91,7 @@ class WaterTankCard extends StatelessWidget {
                       const SizedBox(height: 4),
                       Text(
                         value == null
-                            ? 'Unavailable'
+                            ? (loading ? 'Loading...' : 'Unavailable')
                             : '${value.toStringAsFixed(0)}%',
                         style: theme.textTheme.headlineMedium?.copyWith(
                           fontWeight: FontWeight.w800,
@@ -97,7 +101,9 @@ class WaterTankCard extends StatelessWidget {
                       const SizedBox(height: 4),
                       Text(
                         value == null
-                            ? 'Waiting for sensor data'
+                            ? (loading
+                                  ? 'Checking sensor'
+                                  : 'Waiting for sensor data')
                             : 'Estimated ${(value * 0.6).toStringAsFixed(1)} / 60 L',
                         style: theme.textTheme.bodyMedium?.copyWith(
                           color: cs.onSurfaceVariant,
@@ -145,61 +151,107 @@ class _TankGauge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
     return Semantics(
       label: value == null
           ? 'Water level unavailable'
           : 'Water tank ${value!.toStringAsFixed(0)} percent full',
-      child: Column(
-        children: [
-          Container(
-            width: 48,
-            height: 6,
-            decoration: BoxDecoration(
-              color: cs.outlineVariant,
-              borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(4),
-              ),
-            ),
-          ),
-          Container(
-            width: 82,
-            height: 116,
-            clipBehavior: Clip.antiAlias,
-            decoration: BoxDecoration(
-              color: cs.surfaceContainerHighest.withValues(alpha: 0.55),
-              border: Border.all(color: cs.outlineVariant, width: 2),
-              borderRadius: BorderRadius.circular(14),
-            ),
+      child: SizedBox(
+        width: 110,
+        child: AspectRatio(
+          aspectRatio: 1,
+          child: ClipRect(
             child: Stack(
               fit: StackFit.expand,
               children: [
-                Align(
-                  alignment: Alignment.bottomCenter,
-                  child: FractionallySizedBox(
-                    widthFactor: 1,
-                    heightFactor: (value ?? 0) / 100,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [color.withValues(alpha: 0.65), color],
+                const ColoredBox(color: Colors.white),
+                if (value != null)
+                  ClipPath(
+                    clipper: _DrumInterior(),
+                    child: TweenAnimationBuilder<double>(
+                      key: const ValueKey('water-fill'),
+                      tween: Tween<double>(end: value! / 100),
+                      duration: const Duration(milliseconds: 900),
+                      curve: Curves.easeInOut,
+                      builder: (context, fill, child) => Align(
+                        alignment: Alignment.bottomCenter,
+                        child: FractionallySizedBox(
+                          widthFactor: 1,
+                          heightFactor: 0.84 * fill,
+                          child: const DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: [Color(0xff40c1ed), Color(0xff0066b0)],
+                              ),
+                            ),
+                          ),
                         ),
                       ),
                     ),
                   ),
+                Opacity(
+                  opacity: value == null ? 1 : 0.68,
+                  child: Image.asset(
+                    'assets/image/water container/Transparent Blue Drum with Black Lid.png',
+                    fit: BoxFit.contain,
+                  ),
                 ),
                 if (value == null)
-                  Icon(
-                    Icons.water_drop_outlined,
-                    color: cs.onSurfaceVariant.withValues(alpha: 0.6),
+                  Center(
+                    child: Icon(
+                      Icons.sensors_off,
+                      size: 26,
+                      color: Colors.blueGrey.shade800,
+                    ),
                   ),
               ],
             ),
           ),
-        ],
+        ),
       ),
     );
   }
+}
+
+class _DrumInterior extends CustomClipper<Path> {
+  @override
+  Path getClip(Size size) => Path()
+    ..moveTo(size.width * .215, size.height * .14)
+    ..quadraticBezierTo(
+      size.width * .155,
+      size.height * .23,
+      size.width * .16,
+      size.height * .38,
+    )
+    ..lineTo(size.width * .16, size.height * .65)
+    ..quadraticBezierTo(
+      size.width * .17,
+      size.height * .83,
+      size.width * .26,
+      size.height * .94,
+    )
+    ..quadraticBezierTo(
+      size.width * .5,
+      size.height * .995,
+      size.width * .68,
+      size.height * .94,
+    )
+    ..quadraticBezierTo(
+      size.width * .76,
+      size.height * .86,
+      size.width * .76,
+      size.height * .65,
+    )
+    ..lineTo(size.width * .76, size.height * .38)
+    ..quadraticBezierTo(
+      size.width * .75,
+      size.height * .23,
+      size.width * .70,
+      size.height * .14,
+    )
+    ..close();
+
+  @override
+  bool shouldReclip(covariant CustomClipper<Path> oldClipper) => false;
 }

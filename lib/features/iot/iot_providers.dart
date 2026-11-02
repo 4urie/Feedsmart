@@ -102,15 +102,19 @@ final _liveWaterLevelProvider = StreamProvider.autoDispose<double?>((
           .from('sensor_current')
           .select('water_level, updated_at')
           .eq('device_id', 'esp32_1')
-          .limit(1);
+          .limit(1)
+          .timeout(const Duration(seconds: 5));
       if (rows.isEmpty) return null;
       final row = rows.first;
       final timestamp = DateTime.tryParse(row['updated_at']?.toString() ?? '');
-      final level = _toDouble(row['water_level']);
+      final rawLevel = row['water_level'];
+      final level = rawLevel is num
+          ? rawLevel.toDouble()
+          : double.tryParse(rawLevel?.toString() ?? '');
       if (timestamp == null ||
           DateTime.now().difference(timestamp).abs() >
               const Duration(seconds: 60) ||
-          row['water_level'] == null ||
+          level == null ||
           !level.isFinite ||
           level < 0 ||
           level > 100) {
@@ -127,11 +131,6 @@ final _liveWaterLevelProvider = StreamProvider.autoDispose<double?>((
 });
 
 final sharedWaterLevelProvider = Provider<AsyncValue<double?>>((ref) {
-  if (ref.watch(sharedWaterDemoModeProvider)) {
-    return ref
-        .watch(sensorReadingProvider)
-        .whenData((reading) => reading.waterLevel);
-  }
   return ref.watch(_liveWaterLevelProvider);
 });
 

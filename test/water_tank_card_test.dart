@@ -22,4 +22,22 @@ void main() {
     expect(find.text('Unavailable'), findsOneWidget);
     expect(find.text('0%'), findsNothing);
   });
+  testWidgets('water fill animates when the reading changes', (tester) async {
+    Widget card(double level) => MaterialApp(
+      home: Scaffold(body: WaterTankCard(level: level, demo: false)),
+    );
+    await tester.pumpWidget(card(25));
+    await tester.pumpAndSettle();
+    double fill() => tester
+        .widget<FractionallySizedBox>(find.byType(FractionallySizedBox))
+        .heightFactor!;
+    final before = fill();
+    await tester.pumpWidget(card(75));
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(fill(), greaterThan(before));
+    expect(fill(), lessThan(0.84 * 0.75));
+    await tester.pumpAndSettle();
+    expect(fill(), closeTo(0.84 * 0.75, 0.001));
+    expect(find.text('75%'), findsOneWidget);
+  });
 }

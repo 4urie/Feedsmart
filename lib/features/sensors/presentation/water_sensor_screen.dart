@@ -15,7 +15,11 @@ class WaterSensorScreen extends ConsumerWidget {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          WaterTankCard(level: water.valueOrNull, demo: demo),
+          WaterTankCard(
+            level: water.valueOrNull,
+            demo: demo,
+            loading: water.isLoading,
+          ),
           const SizedBox(height: 12),
           const Text(
             'One 60 L container supplies all cages. Volume is estimated from the water level and assumes a constant container cross-section.',

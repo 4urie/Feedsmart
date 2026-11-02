@@ -26,7 +26,8 @@ class DashboardScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(currentUserProvider);
     final sensorAsync = ref.watch(sensorReadingProvider);
-    final waterLevel = ref.watch(sharedWaterLevelProvider).valueOrNull;
+    final waterState = ref.watch(sharedWaterLevelProvider);
+    final waterLevel = waterState.valueOrNull;
     final waterDemo = ref.watch(sharedWaterDemoModeProvider);
     final farmTempAsync = ref.watch(farmTemperatureProvider);
     final feedCurrentAsync = ref.watch(feedCurrentProvider);
@@ -140,7 +141,11 @@ class DashboardScreen extends ConsumerWidget {
                   waterDemo: waterDemo,
                 ),
                 const SizedBox(height: 14),
-                WaterTankCard(level: waterLevel, demo: waterDemo),
+                WaterTankCard(
+                  level: waterLevel,
+                  demo: waterDemo,
+                  loading: waterState.isLoading,
+                ),
                 const SizedBox(height: 14),
 
                 // ── Power status banner ──────────────────────────────
@@ -187,11 +192,9 @@ class DashboardScreen extends ConsumerWidget {
                   ),
                 ),
                 ..._activeAlerts(
-                  mockAlerts: waterDemo
-                      ? service.alerts
-                      : service.alerts
-                            .where((a) => a.type != AlertType.waterLow)
-                            .toList(),
+                  mockAlerts: service.alerts
+                      .where((a) => a.type != AlertType.waterLow)
+                      .toList(),
                   supabaseAlerts: supabaseAlertsAsync.value ?? const [],
                   connection: connectionAsync.value,
                 ).take(3).map((a) => _AlertTile(alert: a)),
