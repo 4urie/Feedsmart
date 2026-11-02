@@ -111,7 +111,7 @@ double lastFeedKg = NAN;
 const double minFeedDeltaKg = 1.0;
 
 // Live updates
-const unsigned long currentInterval = 30UL * 1000UL;
+const unsigned long currentInterval = 5UL * 1000UL;
 unsigned long lastCurrentAt = 0;
 const unsigned long heartbeatInterval = 10UL * 1000UL;
 
@@ -318,9 +318,9 @@ void upsertCurrent(double ambientC, double objectC, double feedKg) {
 
   String body = String("{\"device_id\":\"") + deviceId +
                 "\",\"ambient_c\":" + String(ambientC, 2) +
-                ",\"object_c\":" + String(objectC, 2) +
-                ",\"feed_weight_kg\":" + String(feedKg, 2) +
-                ",\"updated_at\":\"" + isoNow() + "\"}";
+                ",\"object_c\":" + String(objectC, 2);
+  if (!isnan(feedKg)) body += ",\"feed_weight_kg\":" + String(feedKg, 2);
+  body += ",\"updated_at\":\"" + isoNow() + "\"}";
 
   int code = http.POST(body);
 
@@ -348,7 +348,7 @@ void postHistory(double ambientC, double objectC, double feedKg) {
   String body = String("{\"device_id\":\"") + deviceId +
                 "\",\"ambient_c\":" + String(ambientC, 2) +
                 ",\"object_c\":" + String(objectC, 2) +
-                ",\"feed_weight_kg\":" + String(feedKg, 2) +
+                (isnan(feedKg) ? String("") : ",\"feed_weight_kg\":" + String(feedKg, 2)) +
                 ",\"created_at\":\"" + isoNow() + "\"}";
 
   int code = http.POST(body);
@@ -389,8 +389,13 @@ stopMotor();
   }
 
   scale.begin(HX711_DOUT, HX711_SCK);
+  pinMode(HX711_DOUT, INPUT_PULLUP);
   scale.set_scale(loadCellCalFactor);
-  scale.tare();
+  if (scale.wait_ready_timeout(1000)) {
+    scale.tare();
+  } else {
+    Serial.println("HX711 not found; feed weight unavailable.");
+  }
 
   // ===== WiFi: use saved credentials, or open the setup portal =====
   if (loadWiFiCredentials()) {
@@ -442,9 +447,9 @@ void loop() {
 
     double ambientC = mlx.readAmbientTempC();
     double objectC  = mlx.readObjectTempC();
-    double feedKg = scale.get_units(10) / 1000.0;
+    double feedKg = scale.is_ready() ? scale.get_units(1) / 1000.0 : NAN;
 
-    if (isnan(ambientC) || isnan(objectC) || isnan(feedKg)) {
+    if (isnan(ambientC) || isnan(objectC)) {
       Serial.println("Sensor read invalid");
       return;
     }
@@ -465,8 +470,8 @@ void loop() {
                        fabs(ambientC - lastAmbient) >= minTempDelta ||
                        fabs(objectC - lastObject) >= minTempDelta;
 
-    bool feedChanged = isnan(lastFeedKg) ||
-                       fabs(feedKg - lastFeedKg) >= minFeedDeltaKg;
+    bool feedChanged = !isnan(feedKg) && (isnan(lastFeedKg) ||
+                       fabs(feedKg - lastFeedKg) >= minFeedDeltaKg);
 
     bool timePassed = (millis() - lastTempHistoryAt) >= historyInterval;
 
