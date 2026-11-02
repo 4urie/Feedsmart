@@ -27,6 +27,9 @@ and HX711. Serial baud rate: 115200.
 - HX711: DOUT 4, SCK 15.
 - RFID: SDA/SS 5, RST 22; uses the default SPI bus.
 - MLX90614: SDA 21, SCL 26.
+- JSN-SR04T: TRIG 32, ECHO 34 through a 5 V-to-3.3 V divider; common ground.
+
+For water level, set `WATER_EMPTY_CM` and `WATER_FULL_CM` in the sketch to the measured probe-to-surface distances in cm. Empty must be farther than full. The percentage assumes a constant tank cross-section; the app estimates volume using 60 L capacity. Apply `supabase/add_current_water_level.sql` first. Uncalibrated or missing echoes show as unavailable.
 
 The existing sensor, heartbeat, provisioning, and timed feeding behavior is
 preserved. See the [mobile connection guide](../../docs/hardware/mobile-app-connection.md).

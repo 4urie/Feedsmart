@@ -10,7 +10,6 @@ import '../../../features/pigs/data/pigs_repository.dart';
 import '../../../models/pig.dart';
 import '../../feeding/presentation/feeder_control_card.dart';
 import '../../feeding/domain/feeder_target.dart';
-import '../../sensors/presentation/shared_water_card.dart';
 import '../../../shared/widgets/empty_state.dart';
 import '../../../shared/widgets/section_header.dart';
 import '../../../widgets/stage_chip.dart';
@@ -129,8 +128,6 @@ class _CageDetailView extends ConsumerWidget {
             target: cage.dailyFeedTargetGrams,
             unit: 'g',
           ),
-          const SizedBox(height: 8),
-          const SharedWaterCard(),
           const SizedBox(height: 14),
           FeederControlCard(
             key: ValueKey('${cage.id}:${cage.feederId}'),

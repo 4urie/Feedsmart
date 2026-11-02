@@ -81,6 +81,13 @@ const int RFID_RST = 22;
 const int MLX_SDA = 21;
 const int MLX_SCL = 26;
 
+// JSN-SR04T: measure from the probe to the water surface in cm.
+// Set both values for the installed 60 L container before using water readings.
+const int WATER_TRIG = 32;
+const int WATER_ECHO = 34;
+const float WATER_EMPTY_CM = 60.0; // Measured empty distance.
+const float WATER_FULL_CM = 21.0;  // Measured full distance.
+
 // HX711
 const int HX711_DOUT = 4;
 const int HX711_SCK  = 15;
@@ -303,7 +310,28 @@ void heartbeatTask(void*) {
   }
 }
 
-void upsertCurrent(double ambientC, double objectC, double feedKg) {
+double readWaterLevel() {
+  digitalWrite(WATER_TRIG, LOW);
+  delayMicroseconds(2);
+  digitalWrite(WATER_TRIG, HIGH);
+  delayMicroseconds(10);
+  digitalWrite(WATER_TRIG, LOW);
+  const unsigned long duration = pulseIn(WATER_ECHO, HIGH, 30000);
+  if (duration == 0) {
+    Serial.println("Water sensor: no echo");
+    return NAN;
+  }
+  const float distance = duration * 0.0343f / 2.0f;
+  Serial.printf("Water distance: %.1f cm\n", distance);
+  if (WATER_FULL_CM <= 0 || WATER_EMPTY_CM <= WATER_FULL_CM) {
+    Serial.println("Set WATER_EMPTY_CM and WATER_FULL_CM to calibrate water level.");
+    return NAN;
+  }
+  return constrain((WATER_EMPTY_CM - distance) * 100.0f /
+                   (WATER_EMPTY_CM - WATER_FULL_CM), 0.0f, 100.0f);
+}
+
+void upsertCurrent(double ambientC, double objectC, double feedKg, double waterLevel) {
   if (WiFi.status() != WL_CONNECTED) return;
 
   String url = String(supabaseUrl) +
@@ -320,6 +348,7 @@ void upsertCurrent(double ambientC, double objectC, double feedKg) {
                 "\",\"ambient_c\":" + String(ambientC, 2) +
                 ",\"object_c\":" + String(objectC, 2);
   if (!isnan(feedKg)) body += ",\"feed_weight_kg\":" + String(feedKg, 2);
+  body += ",\"water_level\":" + (isnan(waterLevel) ? String("null") : String(waterLevel, 2));
   body += ",\"updated_at\":\"" + isoNow() + "\"}";
 
   int code = http.POST(body);
@@ -368,6 +397,10 @@ pinMode(MOTOR_RPWM, OUTPUT);
 pinMode(MOTOR_LPWM, OUTPUT);
 pinMode(MOTOR_REN, OUTPUT);
 pinMode(MOTOR_LEN, OUTPUT);
+
+  pinMode(WATER_TRIG, OUTPUT);
+  digitalWrite(WATER_TRIG, LOW);
+  pinMode(WATER_ECHO, INPUT);
 
   analogReadResolution(12);
 
@@ -445,6 +478,7 @@ void loop() {
   if (millis() - lastCurrentAt >= currentInterval) {
     lastCurrentAt = millis();
 
+    double waterLevel = readWaterLevel();
     double ambientC = mlx.readAmbientTempC();
     double objectC  = mlx.readObjectTempC();
     double feedKg = scale.is_ready() ? scale.get_units(1) / 1000.0 : NAN;
@@ -464,7 +498,7 @@ void loop() {
     Serial.print(feedKg);
     Serial.println(" kg");
 
-    upsertCurrent(ambientC, objectC, feedKg);
+    upsertCurrent(ambientC, objectC, feedKg, waterLevel);
 
     bool tempChanged = isnan(lastAmbient) || isnan(lastObject) ||
                        fabs(ambientC - lastAmbient) >= minTempDelta ||

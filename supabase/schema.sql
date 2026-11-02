@@ -228,12 +228,14 @@
     ambient_c numeric(5, 2) not null default 0,
     object_c numeric(5, 2) not null default 0,
     feed_weight_kg numeric(8, 2) not null default 0 check (feed_weight_kg >= 0),
+    water_level numeric(5, 2) check (water_level between 0 and 100),
     air_quality_ppm numeric(8, 2) not null default 0 check (air_quality_ppm >= 0),
     mq135_voltage numeric(6, 3) not null default 0 check (mq135_voltage >= 0),
     updated_at timestamptz not null default now()
   );
 
   alter table public.sensor_current
+    add column if not exists water_level numeric(5, 2) check (water_level between 0 and 100),
     add column if not exists air_quality_ppm numeric(8, 2) not null default 0,
     add column if not exists mq135_voltage numeric(6, 3) not null default 0;
 

@@ -1,5 +1,7 @@
 # FeedSmart Supabase Setup
 
+For the ESP32 #1 shared water sensor, run `add_current_water_level.sql` on an existing database before uploading the updated firmware.
+
 For immutable metric history and daily encrypted backups, apply
 `data_integrity_recovery.sql` after the base/feeder migrations, then follow the
 [data integrity and recovery guide](../docs/data-integrity-recovery.md).

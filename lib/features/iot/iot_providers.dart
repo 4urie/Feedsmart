@@ -86,18 +86,53 @@ final sensorReadingProvider = StreamProvider<SensorReading>((ref) {
   return ref.watch(mockIotServiceProvider).readings;
 });
 
-/// Water comes from one shared container. No live water source is wired yet.
+/// Water comes from one shared 60 L container.
 final sharedWaterDemoModeProvider = Provider<bool>(
   (ref) => SupabaseConfig.client == null,
 );
 
-final sharedWaterLevelProvider = Provider<AsyncValue<double?>>((ref) {
-  if (!ref.watch(sharedWaterDemoModeProvider)) {
-    return const AsyncValue.data(null);
+final _liveWaterLevelProvider = StreamProvider.autoDispose<double?>((
+  ref,
+) async* {
+  Future<double?> fetch() async {
+    final client = SupabaseConfig.client;
+    if (client == null) return null;
+    try {
+      final rows = await client
+          .from('sensor_current')
+          .select('water_level, updated_at')
+          .eq('device_id', 'esp32_1')
+          .limit(1);
+      if (rows.isEmpty) return null;
+      final row = rows.first;
+      final timestamp = DateTime.tryParse(row['updated_at']?.toString() ?? '');
+      final level = _toDouble(row['water_level']);
+      if (timestamp == null ||
+          DateTime.now().difference(timestamp).abs() >
+              const Duration(seconds: 60) ||
+          row['water_level'] == null ||
+          !level.isFinite ||
+          level < 0 ||
+          level > 100) {
+        return null;
+      }
+      return level;
+    } catch (_) {
+      return null;
+    }
   }
-  return ref
-      .watch(sensorReadingProvider)
-      .whenData((reading) => reading.waterLevel);
+
+  yield await fetch();
+  yield* Stream.periodic(const Duration(seconds: 5)).asyncMap((_) => fetch());
+});
+
+final sharedWaterLevelProvider = Provider<AsyncValue<double?>>((ref) {
+  if (ref.watch(sharedWaterDemoModeProvider)) {
+    return ref
+        .watch(sensorReadingProvider)
+        .whenData((reading) => reading.waterLevel);
+  }
+  return ref.watch(_liveWaterLevelProvider);
 });
 
 /// Power status stream (battery, grid, online flag).

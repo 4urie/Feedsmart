@@ -1,3 +1,4 @@
+import '../../sensors/presentation/water_tank_card.dart';
 import 'package:feedsmart/shared/widgets/farm_art.dart';
 import '../../feeding/presentation/feeder_control_card.dart';
 import 'package:flutter/material.dart';
@@ -138,6 +139,8 @@ class DashboardScreen extends ConsumerWidget {
                   waterLevel: waterLevel,
                   waterDemo: waterDemo,
                 ),
+                const SizedBox(height: 14),
+                WaterTankCard(level: waterLevel, demo: waterDemo),
                 const SizedBox(height: 14),
 
                 // ── Power status banner ──────────────────────────────
