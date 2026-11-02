@@ -85,7 +85,7 @@ const int MLX_SCL = 26;
 // Set both values for the installed 60 L container before using water readings.
 const int WATER_TRIG = 32;
 const int WATER_ECHO = 34;
-const float WATER_EMPTY_CM = 60.0; // Measured empty distance.
+const float WATER_EMPTY_CM = 57.0; // 57 cm and farther are treated as empty.
 const float WATER_FULL_CM = 21.0;  // Measured full distance.
 
 // HX711
@@ -224,13 +224,6 @@ String isoNow() {
   return String(buf);
 }
 
-void waitForClock() {
-  unsigned long start = millis();
-  while (time(nullptr) < 1700000000 && millis() - start < 5000) {
-    delay(250);
-  }
-}
-
 String readUid() {
   if (!mfrc522.PICC_IsNewCardPresent()) return "";
   if (!mfrc522.PICC_ReadCardSerial()) return "";
@@ -303,6 +296,10 @@ void sendHeartbeat() {
 
 void heartbeatTask(void*) {
   for (;;) {
+    if (WiFi.status() != WL_CONNECTED || time(nullptr) < 1700000000) {
+      vTaskDelay(pdMS_TO_TICKS(500));
+      continue;
+    }
     const unsigned long started = millis();
     sendHeartbeat();
     const unsigned long elapsed = millis() - started;
@@ -447,7 +444,6 @@ stopMotor();
   connectWiFi();
 
   configTime(0, 0, "pool.ntp.org", "time.nist.gov");
-  waitForClock();
   if (xTaskCreatePinnedToCore(heartbeatTask, "heartbeat", 12288, nullptr,
                               1, nullptr, 0) != pdPASS) {
     Serial.println("Heartbeat task failed; restart before using this controller.");
