@@ -1,11 +1,11 @@
 {
-    "name": "feedsmart",
-    "short_name": "feedsmart",
+    "name": "SwineSense",
+    "short_name": "SwineSense",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#1D8838",
+    "theme_color": "#1D8838",
+    "description": "An IoT-Based Swine Production Monitoring and Management System.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

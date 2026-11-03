@@ -1,3 +1,4 @@
+import '../../../shared/widgets/gradient_action.dart';
 import 'package:feedsmart/shared/widgets/farm_art.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -77,13 +78,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         FarmAsset.primaryLogo,
                         width: 300,
                         height: 210,
-                        semanticLabel: 'FeedSmart logo',
+                        semanticLabel: 'SwineSense logo',
                       ),
                     ),
                     const SizedBox(height: 20),
                     Center(
                       child: Text(
-                        'FeedSmart',
+                        'Welcome back',
                         style: theme.textTheme.headlineLarge?.copyWith(
                           fontWeight: FontWeight.w900,
                           color: cs.primary,
@@ -93,7 +94,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     ),
                     Center(
                       child: Text(
-                        'IoT Pig Farm Monitoring System',
+                        'Sign in to manage your farm',
                         style: theme.textTheme.bodyMedium?.copyWith(
                           color: cs.onSurfaceVariant,
                         ),
@@ -172,7 +173,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       const SizedBox(height: 16),
                     ],
 
-                    FilledButton.icon(
+                    GradientAction(
                       onPressed: isLoading ? null : _submit,
                       icon: isLoading
                           ? const SizedBox(

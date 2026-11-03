@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'farm_art.dart';
 
 class EmptyState extends StatelessWidget {
   final IconData icon;
@@ -23,11 +24,7 @@ class EmptyState extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
-              icon,
-              size: 64,
-              color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.4),
-            ),
+            const FarmArt(FarmAsset.pig, width: 80, height: 80),
             const SizedBox(height: 16),
             Text(
               title,
@@ -47,10 +44,7 @@ class EmptyState extends StatelessWidget {
                 textAlign: TextAlign.center,
               ),
             ],
-            if (action != null) ...[
-              const SizedBox(height: 20),
-              action!,
-            ],
+            if (action != null) ...[const SizedBox(height: 20), action!],
           ],
         ),
       ),

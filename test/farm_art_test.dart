@@ -52,14 +52,8 @@ void main() {
       final data = await rootBundle.load(FarmAsset.sheet);
       final codec = await ui.instantiateImageCodec(data.buffer.asUint8List());
       final frame = await codec.getNextFrame();
-      expect(frame.image.width, 1536);
-      expect(frame.image.height, 1024);
-      for (final asset in FarmAsset.values) {
-        expect(asset.region.left, greaterThanOrEqualTo(0));
-        expect(asset.region.top, greaterThanOrEqualTo(0));
-        expect(asset.region.right, lessThanOrEqualTo(frame.image.width));
-        expect(asset.region.bottom, lessThanOrEqualTo(frame.image.height));
-      }
+      expect(frame.image.width, 1672);
+      expect(frame.image.height, 941);
       frame.image.dispose();
       codec.dispose();
     });

@@ -24,13 +24,19 @@ class KpiCard extends StatelessWidget {
     return GestureDetector(
       onTap: onTap,
       child: Card(
-        elevation: 0,
-        color: color.withValues(alpha: 0.12),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        elevation: 1,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(22),
+          side: BorderSide(
+            color: Theme.of(
+              context,
+            ).colorScheme.outlineVariant.withValues(alpha: 0.45),
+          ),
+        ),
         child: LayoutBuilder(
           builder: (context, constraints) {
             final compact = constraints.maxHeight < 120;
-            final iconSize = compact ? 18.0 : 20.0;
+            final iconSize = compact ? 24.0 : 30.0;
             final iconPadding = compact ? 6.0 : 7.0;
 
             return Padding(
@@ -44,8 +50,8 @@ class KpiCard extends StatelessWidget {
                   Container(
                     padding: EdgeInsets.all(iconPadding),
                     decoration: BoxDecoration(
-                      color: color.withValues(alpha: 0.20),
-                      borderRadius: BorderRadius.circular(8),
+                      color: color.withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(12),
                     ),
                     child: FarmCategoryIcon(icon, color: color, size: iconSize),
                   ),

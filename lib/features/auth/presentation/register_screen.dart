@@ -1,3 +1,4 @@
+import '../../../shared/widgets/gradient_action.dart';
 import 'package:feedsmart/shared/widgets/farm_art.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -31,7 +32,9 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
 
   Future<void> _submit() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
-    await ref.read(authNotifierProvider.notifier).register(
+    await ref
+        .read(authNotifierProvider.notifier)
+        .register(
           username: _userCtrl.text.trim(),
           password: _passCtrl.text,
           role: _selectedRole,
@@ -74,13 +77,13 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                         FarmAsset.horizontalLogo,
                         width: 300,
                         height: 126,
-                        semanticLabel: 'FeedSmart logo',
+                        semanticLabel: 'SwineSense logo',
                       ),
                     ),
                     const SizedBox(height: 16),
                     Center(
                       child: Text(
-                        'Join FeedSmart',
+                        'Join SwineSense',
                         style: theme.textTheme.headlineSmall?.copyWith(
                           fontWeight: FontWeight.w800,
                         ),
@@ -94,8 +97,9 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                         prefixIcon: Icon(Icons.person_outline),
                       ),
                       textInputAction: TextInputAction.next,
-                      validator: (v) =>
-                          (v == null || v.trim().isEmpty) ? 'Enter a username' : null,
+                      validator: (v) => (v == null || v.trim().isEmpty)
+                          ? 'Enter a username'
+                          : null,
                     ),
                     const SizedBox(height: 14),
                     TextFormField(
@@ -105,9 +109,11 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                         labelText: 'Password',
                         prefixIcon: const Icon(Icons.lock_outline),
                         suffixIcon: IconButton(
-                          icon: Icon(_obscurePass
-                              ? Icons.visibility_outlined
-                              : Icons.visibility_off_outlined),
+                          icon: Icon(
+                            _obscurePass
+                                ? Icons.visibility_outlined
+                                : Icons.visibility_off_outlined,
+                          ),
                           onPressed: () =>
                               setState(() => _obscurePass = !_obscurePass),
                         ),
@@ -125,36 +131,44 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                         labelText: 'Confirm Password',
                         prefixIcon: const Icon(Icons.lock_outline),
                         suffixIcon: IconButton(
-                          icon: Icon(_obscureConfirm
-                              ? Icons.visibility_outlined
-                              : Icons.visibility_off_outlined),
-                          onPressed: () =>
-                              setState(() => _obscureConfirm = !_obscureConfirm),
+                          icon: Icon(
+                            _obscureConfirm
+                                ? Icons.visibility_outlined
+                                : Icons.visibility_off_outlined,
+                          ),
+                          onPressed: () => setState(
+                            () => _obscureConfirm = !_obscureConfirm,
+                          ),
                         ),
                       ),
                       textInputAction: TextInputAction.done,
                       onFieldSubmitted: (_) => _submit(),
-                      validator: (v) => v != _passCtrl.text
-                          ? 'Passwords do not match'
-                          : null,
+                      validator: (v) =>
+                          v != _passCtrl.text ? 'Passwords do not match' : null,
                     ),
                     const SizedBox(height: 16),
 
                     // Role selector
-                    Text('Role',
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          color: cs.onSurfaceVariant,
-                        )),
+                    Text(
+                      'Role',
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
                     const SizedBox(height: 8),
                     SegmentedButton<UserRole>(
                       segments: UserRole.values
-                          .map((r) => ButtonSegment<UserRole>(
-                                value: r,
-                                label: Text(r.label),
-                                icon: Icon(r == UserRole.admin
+                          .map(
+                            (r) => ButtonSegment<UserRole>(
+                              value: r,
+                              label: Text(r.label),
+                              icon: Icon(
+                                r == UserRole.admin
                                     ? Icons.admin_panel_settings_outlined
-                                    : Icons.person_outline),
-                              ))
+                                    : Icons.person_outline,
+                              ),
+                            ),
+                          )
                           .toList(),
                       selected: {_selectedRole},
                       onSelectionChanged: (s) =>
@@ -169,14 +183,16 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                     ),
                     const SizedBox(height: 28),
 
-                    FilledButton.icon(
+                    GradientAction(
                       onPressed: isLoading ? null : _submit,
                       icon: isLoading
                           ? const SizedBox(
                               width: 18,
                               height: 18,
                               child: CircularProgressIndicator(
-                                  strokeWidth: 2, color: Colors.white),
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
                             )
                           : const Icon(Icons.how_to_reg),
                       label: const Text('Create Account'),
@@ -185,8 +201,10 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Text('Already have an account?',
-                            style: theme.textTheme.bodySmall),
+                        Text(
+                          'Already have an account?',
+                          style: theme.textTheme.bodySmall,
+                        ),
                         TextButton(
                           onPressed: () => context.go('/login'),
                           child: const Text('Sign In'),

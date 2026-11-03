@@ -23,7 +23,7 @@ class FeedSmartApp extends ConsumerWidget {
     };
 
     return MaterialApp.router(
-      title: 'FeedSmart',
+      title: 'SwineSense',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,

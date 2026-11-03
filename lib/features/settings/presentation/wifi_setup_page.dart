@@ -109,7 +109,7 @@ class _WifiSetupPageState extends State<WifiSetupPage> {
                   if (_showTips) ...[
                     const SizedBox(height: 8),
                     Text(
-                      '1. Join FeedSmart-Setup on your phone.\n'
+                      '1. Join SwineSense-Setup on your phone.\n'
                       '2. Enter the new WiFi name and password.\n'
                       '3. Tap Send and wait for the ESP32 to restart.',
                       style: theme.textTheme.bodySmall?.copyWith(

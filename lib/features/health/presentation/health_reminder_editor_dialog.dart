@@ -10,7 +10,7 @@ import '../domain/health_guide_entry.dart';
 import '../domain/health_reminder.dart';
 
 /// Add / edit / reschedule dialog for a health reminder. Targets exactly
-/// one pig or one group (cage) and one guide item. FeedSmart only
+/// one pig or one group (cage) and one guide item. SwineSense only
 /// schedules a human task — nothing is administered automatically.
 Future<void> showHealthReminderEditor(
   BuildContext context,
@@ -276,7 +276,7 @@ Future<void> showReminderStatusDialog(
         children: [
           Text(
             complete
-                ? 'Record this reminder as done. FeedSmart only tracks the '
+                ? 'Record this reminder as done. SwineSense only tracks the '
                     'task — follow the guide and veterinarian advice.'
                 : 'Skip this reminder for now. You can still see it under '
                     'the Skipped filter.',

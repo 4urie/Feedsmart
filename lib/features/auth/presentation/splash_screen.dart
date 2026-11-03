@@ -24,11 +24,11 @@ class SplashScreen extends ConsumerWidget {
                 FarmAsset.primaryLogo,
                 width: 280,
                 height: 200,
-                semanticLabel: 'FeedSmart logo',
+                semanticLabel: 'SwineSense logo',
               ),
               const SizedBox(height: 28),
               Text(
-                'FeedSmart',
+                'SwineSense',
                 style: TextStyle(
                   fontSize: 40,
                   fontWeight: FontWeight.w900,

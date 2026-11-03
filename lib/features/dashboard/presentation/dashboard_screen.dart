@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../features/auth/domain/user_role.dart';
+import '../../../features/auth/domain/user_permission.dart';
+import '../../../app/app_theme.dart';
 import '../../../features/auth/presentation/auth_providers.dart';
 import '../../../features/cages/data/cages_repository.dart';
 import '../../../features/health/data/health_repository.dart';
@@ -55,7 +57,7 @@ class DashboardScreen extends ConsumerWidget {
               ),
             ),
             Text(
-              'FeedSmart Dashboard',
+              'SwineSense Dashboard',
               style: theme.textTheme.labelSmall?.copyWith(
                 color: cs.onSurfaceVariant,
               ),
@@ -120,19 +122,9 @@ class DashboardScreen extends ConsumerWidget {
             return ListView(
               padding: const EdgeInsets.all(16),
               children: [
-                const Align(
-                  alignment: Alignment.centerLeft,
-                  child: FarmArt(
-                    FarmAsset.horizontalLogo,
-                    width: 270,
-                    height: 108,
-                    semanticLabel: 'FeedSmart logo',
-                  ),
-                ),
-                const SizedBox(height: 12),
-                const FeederConnectionsCard(),
-                const SizedBox(height: 12),
-                // ── KPI Summary Row ──────────────────────────────────
+                _DashboardHero(name: user?.username ?? 'Farmer'),
+                const SizedBox(height: 20),
+                const SectionHeader(title: 'Farm overview'),
                 _KpiRow(
                   pigCount: pigs.length,
                   activeCages: activeCages,
@@ -140,6 +132,20 @@ class DashboardScreen extends ConsumerWidget {
                   waterLevel: waterLevel,
                   waterDemo: waterDemo,
                 ),
+                const SizedBox(height: 20),
+                const SectionHeader(title: 'Quick access'),
+                _QuickAccess(
+                  canManagePigs: user?.can(UserPermission.managePigs) ?? false,
+                  canManageCages:
+                      user?.can(UserPermission.manageCages) ?? false,
+                  canManageFeeding:
+                      user?.can(UserPermission.manageFeeding) ?? false,
+                  canViewReports:
+                      user?.can(UserPermission.viewReports) ?? false,
+                ),
+                const SizedBox(height: 20),
+                const SectionHeader(title: 'Connected devices'),
+                const FeederConnectionsCard(),
                 const SizedBox(height: 14),
                 WaterTankCard(
                   level: waterLevel,
@@ -174,6 +180,7 @@ class DashboardScreen extends ConsumerWidget {
                 ),
                 _SensorGrid(
                   reading: reading,
+                  showDemoHumidity: waterDemo,
                   ambientTemp: ambientTemp,
                   coolingNeeded: coolingNeeded,
                   critical: critical,
@@ -226,6 +233,135 @@ class DashboardScreen extends ConsumerWidget {
     if (h < 12) return 'Good morning';
     if (h < 17) return 'Good afternoon';
     return 'Good evening';
+  }
+}
+
+class _DashboardHero extends StatelessWidget {
+  const _DashboardHero({required this.name});
+  final String name;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(20, 18, 12, 18),
+      decoration: BoxDecoration(
+        gradient: SwineTokens.greenGradient,
+        borderRadius: BorderRadius.circular(24),
+        boxShadow: const [SwineTokens.shadow],
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'YOUR FARM AT A GLANCE',
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: Colors.white70,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 1.2,
+                  ),
+                ),
+                const SizedBox(height: 7),
+                Text(
+                  'Welcome, $name',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  'Stay connected to your farm.',
+                  style: Theme.of(
+                    context,
+                  ).textTheme.bodySmall?.copyWith(color: Colors.white),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(18),
+            child: const FarmArt(
+              FarmAsset.appIcon,
+              width: 94,
+              height: 94,
+              semanticLabel: 'SwineSense mascot',
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _QuickAccess extends StatelessWidget {
+  const _QuickAccess({
+    required this.canManagePigs,
+    required this.canManageCages,
+    required this.canManageFeeding,
+    required this.canViewReports,
+  });
+  final bool canManagePigs, canManageCages, canManageFeeding, canViewReports;
+
+  @override
+  Widget build(BuildContext context) {
+    final items = <(String, FarmAsset, String)>[
+      if (canManagePigs) ('Swine', FarmAsset.pig, '/app/pigs'),
+      if (canManageCages) ('Pens', FarmAsset.cage, '/app/cages'),
+      if (canManageFeeding)
+        ('Feeding', FarmAsset.schedule, '/app/more/feeding'),
+      ('Water', FarmAsset.water, '/app/sensors/water'),
+      ('Temperature', FarmAsset.temperature, '/app/sensors/temperature'),
+      if (canViewReports) ('Reports', FarmAsset.reports, '/app/more/reports'),
+    ];
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final columns = constraints.maxWidth >= 600 ? 6 : 3;
+        return GridView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: columns,
+            mainAxisSpacing: 8,
+            crossAxisSpacing: 8,
+            childAspectRatio: 0.91,
+          ),
+          itemCount: items.length,
+          itemBuilder: (context, index) {
+            final (label, asset, route) = items[index];
+            return Card(
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: () => context.go(route),
+                child: Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Flexible(child: FarmArt(asset, width: 62, height: 62)),
+                      const SizedBox(height: 5),
+                      Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.labelMedium
+                            ?.copyWith(fontWeight: FontWeight.w700),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
   }
 }
 
@@ -585,7 +721,8 @@ class _ConditionBanner extends StatelessWidget {
 // ── Sensor grid ──────────────────────────────────────────────────────────────
 
 class _SensorGrid extends StatelessWidget {
-  final dynamic reading;
+  final SensorReading reading;
+  final bool showDemoHumidity;
   final double ambientTemp;
   final bool coolingNeeded;
   final bool critical;
@@ -593,6 +730,7 @@ class _SensorGrid extends StatelessWidget {
   final double? feedLevelOverride;
   const _SensorGrid({
     required this.reading,
+    required this.showDemoHumidity,
     required this.ambientTemp,
     required this.coolingNeeded,
     required this.critical,
@@ -668,7 +806,7 @@ class _SensorGrid extends StatelessWidget {
       );
     }
 
-    final feedLevel = feedLevelOverride ?? (reading.feedLevel as double);
+    final feedLevel = feedLevelOverride ?? reading.feedLevel;
     return GridView.count(
       crossAxisCount: 2,
       shrinkWrap: true,
@@ -696,6 +834,15 @@ class _SensorGrid extends StatelessWidget {
               ? 'Warm'
               : 'Normal',
           onTap: () => GoRouter.of(context).go('/app/sensors/temperature'),
+        ),
+        tile(
+          'Humidity',
+          showDemoHumidity
+              ? '${reading.humidity.toStringAsFixed(0)}%'
+              : 'Unavailable',
+          Icons.water_drop_outlined,
+          Colors.blue.shade600,
+          sub: showDemoHumidity ? 'Demo reading' : 'No live data',
         ),
         tile(
           'Feeder 1',

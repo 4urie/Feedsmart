@@ -56,7 +56,7 @@ class _FeederControlCardState extends ConsumerState<FeederControlCard> {
         : statusError
         ? 'Unable to check this feeder. Check your connection and retry.'
         : snapshot == null
-        ? 'Checking feeder…'
+        ? 'Checking feederâ€¦'
         : snapshot.unavailableReason(target);
     final demoBusy = demo && ref.watch(mockIotServiceProvider).feederMotorOn;
     final blocked =
@@ -72,24 +72,24 @@ class _FeederControlCardState extends ConsumerState<FeederControlCard> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              '${target.label} · ${widget.cage.name}',
+              '${target.label} Â· ${widget.cage.name}',
               style: Theme.of(context).textTheme.titleMedium,
             ),
             const SizedBox(height: 6),
             Text(
               demo
-                  ? 'Demo mode — no hardware connected'
+                  ? 'Demo mode â€” no hardware connected'
                   : statusError
                   ? 'Status unavailable'
                   : snapshot == null
-                  ? 'Checking status…'
+                  ? 'Checking statusâ€¦'
                   : snapshot.isOnline
                   ? 'Online'
                   : 'Offline',
             ),
             if (!demo) ...[
               const SizedBox(height: 6),
-              Text(snapshot?.commandLabel ?? 'Checking feeding status…'),
+              Text(snapshot?.commandLabel ?? 'Checking feeding statusâ€¦'),
             ],
             if (!demo && !target.usesWeight)
               const Padding(
@@ -167,7 +167,7 @@ class _FeederControlCardState extends ConsumerState<FeederControlCard> {
                 keyboardType: TextInputType.number,
                 decoration: const InputDecoration(
                   labelText: 'Feed amount (g)',
-                  helperText: '20–2000 g per portion',
+                  helperText: '20â€“2000 g per portion',
                 ),
               ),
             if (timed && !demo || !target.usesWeight) ...[
@@ -186,7 +186,7 @@ class _FeederControlCardState extends ConsumerState<FeederControlCard> {
               icon: const Icon(Icons.play_arrow),
               label: Text(
                 _sending
-                    ? 'Sending…'
+                    ? 'Sendingâ€¦'
                     : demo
                     ? 'Simulate feeding'
                     : 'Dispense feed',
@@ -311,42 +311,66 @@ class FeederConnectionsCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final demo = ref.watch(feederRepositoryProvider) == null;
-    return Card(
-      child: Column(
-        children: [
-          for (final target in FeederTarget.all)
-            Builder(
-              builder: (context) {
-                final state = ref.watch(feederStatusProvider(target.number));
-                final online = state.valueOrNull?.isOnline == true;
-                return ListTile(
-                  leading: Icon(
-                    Icons.settings_remote,
-                    color: online ? Colors.green : Colors.grey,
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(left: 4, bottom: 6),
+          child: Text(
+            'Feeder connections',
+            style: theme.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+        for (final target in FeederTarget.all)
+          Builder(
+            builder: (context) {
+              final state = ref.watch(feederStatusProvider(target.number));
+              final snapshot = state.valueOrNull;
+              final online = snapshot?.isOnline == true;
+              final label = demo
+                  ? 'Demo mode'
+                  : state.hasError
+                  ? 'Status unavailable'
+                  : state.isLoading && snapshot == null
+                  ? 'Connecting...'
+                  : online
+                  ? 'Online'
+                  : 'Offline';
+              final color = demo || state.hasError || snapshot == null
+                  ? theme.colorScheme.onSurfaceVariant
+                  : online
+                  ? Colors.green.shade700
+                  : Colors.orange.shade800;
+              return Card(
+                child: ListTile(
+                  leading: CircleAvatar(
+                    backgroundColor: color.withValues(alpha: 0.12),
+                    child: Icon(Icons.settings_remote, color: color),
                   ),
-                  title: Text(target.label),
+                  title: Text(
+                    target.label,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
                   subtitle: Text(
-                    demo
-                        ? 'Demo mode'
-                        : state.hasError
-                        ? 'Status unavailable'
-                        : state.isLoading
-                        ? 'Connecting…'
-                        : online
-                        ? 'Online'
-                        : 'Offline',
+                    !demo && !state.hasError && online
+                        ? '$label ? ${snapshot!.commandLabel}'
+                        : label,
                   ),
+                  isThreeLine: !demo && !state.hasError && online,
                   trailing: IconButton(
                     tooltip: 'Refresh ${target.label}',
                     icon: const Icon(Icons.refresh),
                     onPressed: () =>
                         ref.invalidate(feederStatusProvider(target.number)),
                   ),
-                );
-              },
-            ),
-        ],
-      ),
+                ),
+              );
+            },
+          ),
+      ],
     );
   }
 }

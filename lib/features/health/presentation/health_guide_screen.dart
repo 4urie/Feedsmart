@@ -613,7 +613,7 @@ class _RemindersTabState extends ConsumerState<_RemindersTab> {
                   icon: Icons.notifications_none,
                   title: 'No health reminders',
                   subtitle: reminders.isEmpty
-                      ? 'Add reminders from the Guide tab. FeedSmart only '
+                      ? 'Add reminders from the Guide tab. SwineSense only '
                             'reminds — it never administers treatment.'
                       : 'No reminders match this filter.',
                 )

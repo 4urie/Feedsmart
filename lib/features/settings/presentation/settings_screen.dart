@@ -245,7 +245,7 @@ class SettingsScreen extends ConsumerWidget {
                       Icon(Icons.agriculture, color: cs.primary, size: 24),
                       const SizedBox(width: 10),
                       Text(
-                        'FeedSmart',
+                        'SwineSense',
                         style: theme.textTheme.titleMedium?.copyWith(
                           fontWeight: FontWeight.w800,
                         ),

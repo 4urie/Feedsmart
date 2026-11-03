@@ -104,7 +104,7 @@ class _PigQrScannerScreenState extends ConsumerState<PigQrScannerScreen> {
               child: Padding(
                 padding: const EdgeInsets.all(12),
                 child: Text(
-                  'Scan a FeedSmart pig QR ID',
+                  'Scan a SwineSense pig QR ID',
                   style: theme.textTheme.bodyMedium?.copyWith(
                     fontWeight: FontWeight.w700,
                   ),
