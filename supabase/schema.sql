@@ -99,6 +99,9 @@
     rfid text primary key,
     name text not null,
     breed text not null default '',
+    archive_reason text check (archive_reason in ('sold', 'slaughtered', 'died', 'other')),
+    archived_at date,
+    archive_notes text not null default '',
     age_days integer not null default 0 check (age_days >= 0),
     feeding_status public.feeding_status not null default 'canEatNow',
     stage public.pig_stage not null default 'grower',
@@ -1117,11 +1120,16 @@
   using (true);
 
   drop policy if exists "Authenticated users manage pigs" on public.pigs;
-  create policy "Authenticated users manage pigs"
-  on public.pigs for all
-  to authenticated
-  using (public.current_user_role() in ('admin', 'caretaker'))
+  drop policy if exists "Authenticated users insert pigs" on public.pigs;
+  create policy "Authenticated users insert pigs" on public.pigs for insert
+  to authenticated with check (public.current_user_role() in ('admin', 'caretaker'));
+  drop policy if exists "Authenticated users update pigs" on public.pigs;
+  create policy "Authenticated users update pigs" on public.pigs for update
+  to authenticated using (public.current_user_role() in ('admin', 'caretaker'))
   with check (public.current_user_role() in ('admin', 'caretaker'));
+  drop policy if exists "Admins delete pigs" on public.pigs;
+  create policy "Admins delete pigs" on public.pigs for delete
+  to authenticated using (public.current_user_role() = 'admin');
 
   drop policy if exists "Authenticated users read feeding schedules" on public.feeding_schedules;
   create policy "Authenticated users read feeding schedules"

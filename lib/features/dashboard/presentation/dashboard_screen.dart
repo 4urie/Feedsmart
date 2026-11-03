@@ -36,7 +36,10 @@ class DashboardScreen extends ConsumerWidget {
     final powerAsync = ref.watch(powerStatusProvider);
     final connectionAsync = ref.watch(deviceConnectionStatusProvider);
     final supabaseAlertsAsync = ref.watch(alertsProvider);
-    final pigs = ref.watch(pigsNotifierProvider);
+    final pigs = ref
+        .watch(pigsNotifierProvider)
+        .where((p) => !p.isArchived)
+        .toList();
     final activeCages = ref.watch(activeCagesCountProvider);
     final healthReminders = ref.watch(healthRemindersNotifierProvider);
     final service = ref.watch(mockIotServiceProvider);

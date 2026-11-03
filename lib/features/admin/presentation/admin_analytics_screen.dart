@@ -64,7 +64,10 @@ class _AdminContent extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final service = ref.watch(mockIotServiceProvider);
-    final pigs = ref.watch(pigsNotifierProvider);
+    final pigs = ref
+        .watch(pigsNotifierProvider)
+        .where((p) => !p.isArchived)
+        .toList();
     final cages = ref.watch(cagesNotifierProvider);
     final feedHistoryAsync = ref.watch(feedHistoryProvider);
     final sensorAsync = ref.watch(sensorReadingProvider);
@@ -252,8 +255,11 @@ class _AdminContent extends ConsumerWidget {
   List<DailyConsumption> _dailyFromFeedHistory(List<FeedWeight> history) {
     final now = DateTime.now();
     final days = List.generate(7, (i) {
-      final date = DateTime(now.year, now.month, now.day)
-          .subtract(Duration(days: 6 - i));
+      final date = DateTime(
+        now.year,
+        now.month,
+        now.day,
+      ).subtract(Duration(days: 6 - i));
       return DailyConsumption(date: date, feedGrams: 0, waterMl: 0);
     });
 

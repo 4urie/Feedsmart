@@ -1,11 +1,7 @@
 import 'vaccination_record.dart';
 import 'weight_entry.dart';
 
-enum FeedingStatus {
-  canEatNow,
-  alreadyFed,
-  nextFeeding,
-}
+enum FeedingStatus { canEatNow, alreadyFed, nextFeeding }
 
 /// Swine life stage used to pick the correct feed type.
 /// Rough age-based rules (mocked):
@@ -13,6 +9,17 @@ enum FeedingStatus {
 ///   grower:    31 – 120 days
 ///   lactating: sow is currently lactating (overrides age).
 enum PigStage { starter, grower, lactating }
+
+enum PigArchiveReason { sold, slaughtered, died, other }
+
+extension PigArchiveReasonLabel on PigArchiveReason {
+  String get label => switch (this) {
+    PigArchiveReason.sold => 'Sold',
+    PigArchiveReason.slaughtered => 'Slaughtered',
+    PigArchiveReason.died => 'Died',
+    PigArchiveReason.other => 'Other',
+  };
+}
 
 extension PigStageLabel on PigStage {
   String get label {
@@ -41,6 +48,10 @@ extension PigStageLabel on PigStage {
 
 class Pig {
   final String rfid;
+  final PigArchiveReason? archiveReason;
+  final DateTime? archivedAt;
+  final String archiveNotes;
+  bool get isArchived => archiveReason != null;
 
   /// Alias exposed for the new domain layer.
   String get rfidTagId => rfid;
@@ -78,6 +89,9 @@ class Pig {
 
   const Pig({
     required this.rfid,
+    this.archiveReason,
+    this.archivedAt,
+    this.archiveNotes = '',
     required this.name,
     required this.ageDays,
     required this.status,
@@ -94,6 +108,10 @@ class Pig {
 
   Pig copyWith({
     String? rfid,
+    PigArchiveReason? archiveReason,
+    DateTime? archivedAt,
+    String? archiveNotes,
+    bool clearArchive = false,
     String? name,
     String? breed,
     int? ageDays,
@@ -107,38 +125,38 @@ class Pig {
     DateTime? lastFedAt,
     int? hoursUntilNextFeeding,
     bool clearCageId = false,
-  }) =>
-      Pig(
-        rfid: rfid ?? this.rfid,
-        name: name ?? this.name,
-        breed: breed ?? this.breed,
-        ageDays: ageDays ?? this.ageDays,
-        status: status ?? this.status,
-        stage: stage ?? this.stage,
-        weightKg: weightKg ?? this.weightKg,
-        cageId: clearCageId ? null : (cageId ?? this.cageId),
-        weightHistory: weightHistory ?? this.weightHistory,
-        vaccinations: vaccinations ?? this.vaccinations,
-        notes: notes ?? this.notes,
-        lastFedAt: lastFedAt ?? this.lastFedAt,
-        hoursUntilNextFeeding:
-            hoursUntilNextFeeding ?? this.hoursUntilNextFeeding,
-      );
+  }) => Pig(
+    rfid: rfid ?? this.rfid,
+    archiveReason: clearArchive ? null : (archiveReason ?? this.archiveReason),
+    archivedAt: clearArchive ? null : (archivedAt ?? this.archivedAt),
+    archiveNotes: clearArchive ? '' : (archiveNotes ?? this.archiveNotes),
+    name: name ?? this.name,
+    breed: breed ?? this.breed,
+    ageDays: ageDays ?? this.ageDays,
+    status: status ?? this.status,
+    stage: stage ?? this.stage,
+    weightKg: weightKg ?? this.weightKg,
+    cageId: clearCageId ? null : (cageId ?? this.cageId),
+    weightHistory: weightHistory ?? this.weightHistory,
+    vaccinations: vaccinations ?? this.vaccinations,
+    notes: notes ?? this.notes,
+    lastFedAt: lastFedAt ?? this.lastFedAt,
+    hoursUntilNextFeeding: hoursUntilNextFeeding ?? this.hoursUntilNextFeeding,
+  );
 
   WeightEntry? get latestWeightEntry {
     if (weightHistory.isEmpty) return null;
-    final sorted = [...weightHistory]
-      ..sort((a, b) => b.date.compareTo(a.date));
+    final sorted = [...weightHistory]..sort((a, b) => b.date.compareTo(a.date));
     return sorted.first;
   }
 
   double get latestWeightKg => latestWeightEntry?.weightKg ?? weightKg;
 
-  List<WeightEntry> get weightHistoryNewestFirst => [...weightHistory]
-    ..sort((a, b) => b.date.compareTo(a.date));
+  List<WeightEntry> get weightHistoryNewestFirst =>
+      [...weightHistory]..sort((a, b) => b.date.compareTo(a.date));
 
-  List<WeightEntry> get weightHistoryOldestFirst => [...weightHistory]
-    ..sort((a, b) => a.date.compareTo(b.date));
+  List<WeightEntry> get weightHistoryOldestFirst =>
+      [...weightHistory]..sort((a, b) => a.date.compareTo(b.date));
 
   String get statusLabel {
     switch (status) {

@@ -18,6 +18,7 @@ class PigsScreen extends ConsumerStatefulWidget {
 class _PigsScreenState extends ConsumerState<PigsScreen> {
   FeedingStatus? _filter;
   String _search = '';
+  bool _showArchived = false;
 
   @override
   Widget build(BuildContext context) {
@@ -26,8 +27,12 @@ class _PigsScreenState extends ConsumerState<PigsScreen> {
         ref.watch(currentUserProvider)?.can(UserPermission.managePigs) ?? false;
     final cs = Theme.of(context).colorScheme;
 
-    final pigs = allPigs.where((p) {
-      final matchFilter = _filter == null || p.status == _filter;
+    final visiblePigs = allPigs
+        .where((p) => p.isArchived == _showArchived)
+        .toList();
+    final pigs = visiblePigs.where((p) {
+      final matchFilter =
+          _showArchived || _filter == null || p.status == _filter;
       final matchSearch =
           _search.isEmpty ||
           p.name.toLowerCase().contains(_search.toLowerCase()) ||
@@ -51,14 +56,14 @@ class _PigsScreenState extends ConsumerState<PigsScreen> {
             onPressed: () async {
               final q = await showSearch<String?>(
                 context: context,
-                delegate: _PigSearchDelegate(allPigs),
+                delegate: _PigSearchDelegate(visiblePigs),
               );
               if (q != null && mounted) setState(() => _search = q);
             },
           ),
         ],
       ),
-      floatingActionButton: canManagePigs
+      floatingActionButton: canManagePigs && !_showArchived
           ? FloatingActionButton.extended(
               icon: const Icon(Icons.add),
               label: const Text('Add Pig'),
@@ -67,46 +72,62 @@ class _PigsScreenState extends ConsumerState<PigsScreen> {
           : null,
       body: Column(
         children: [
-          // Filter chips
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  _FilterChip(
-                    label: 'All (${allPigs.length})',
-                    selected: _filter == null,
-                    onSelected: (_) => setState(() => _filter = null),
-                  ),
-                  const SizedBox(width: 8),
-                  _FilterChip(
-                    label: 'Can Eat',
-                    selected: _filter == FeedingStatus.canEatNow,
-                    color: Colors.green.shade600,
-                    onSelected: (_) =>
-                        setState(() => _filter = FeedingStatus.canEatNow),
-                  ),
-                  const SizedBox(width: 8),
-                  _FilterChip(
-                    label: 'Already Fed',
-                    selected: _filter == FeedingStatus.alreadyFed,
-                    color: Colors.grey.shade600,
-                    onSelected: (_) =>
-                        setState(() => _filter = FeedingStatus.alreadyFed),
-                  ),
-                  const SizedBox(width: 8),
-                  _FilterChip(
-                    label: 'Next Feeding',
-                    selected: _filter == FeedingStatus.nextFeeding,
-                    color: Colors.orange.shade700,
-                    onSelected: (_) =>
-                        setState(() => _filter = FeedingStatus.nextFeeding),
-                  ),
-                ],
-              ),
+            padding: const EdgeInsets.all(8),
+            child: SegmentedButton<bool>(
+              segments: const [
+                ButtonSegment(value: false, label: Text('Active')),
+                ButtonSegment(value: true, label: Text('Archived')),
+              ],
+              selected: {_showArchived},
+              onSelectionChanged: (value) => setState(() {
+                _showArchived = value.first;
+                _filter = null;
+                _search = '';
+              }),
             ),
           ),
+          if (!_showArchived)
+            // Filter chips
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    _FilterChip(
+                      label: 'All (${visiblePigs.length})',
+                      selected: _filter == null,
+                      onSelected: (_) => setState(() => _filter = null),
+                    ),
+                    const SizedBox(width: 8),
+                    _FilterChip(
+                      label: 'Can Eat',
+                      selected: _filter == FeedingStatus.canEatNow,
+                      color: Colors.green.shade600,
+                      onSelected: (_) =>
+                          setState(() => _filter = FeedingStatus.canEatNow),
+                    ),
+                    const SizedBox(width: 8),
+                    _FilterChip(
+                      label: 'Already Fed',
+                      selected: _filter == FeedingStatus.alreadyFed,
+                      color: Colors.grey.shade600,
+                      onSelected: (_) =>
+                          setState(() => _filter = FeedingStatus.alreadyFed),
+                    ),
+                    const SizedBox(width: 8),
+                    _FilterChip(
+                      label: 'Next Feeding',
+                      selected: _filter == FeedingStatus.nextFeeding,
+                      color: Colors.orange.shade700,
+                      onSelected: (_) =>
+                          setState(() => _filter = FeedingStatus.nextFeeding),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           // Search clear banner
           if (_search.isNotEmpty)
             Container(
@@ -133,9 +154,11 @@ class _PigsScreenState extends ConsumerState<PigsScreen> {
             child: pigs.isEmpty
                 ? EmptyState(
                     icon: Icons.pets,
-                    title: 'No pigs found',
+                    title: _showArchived ? 'No archived pigs' : 'No pigs found',
                     subtitle: _filter != null || _search.isNotEmpty
                         ? 'Try clearing the filter or search.'
+                        : _showArchived
+                        ? 'Archived pigs will appear here.'
                         : 'Tap "Add Pig" to register a new pig with a QR ID.',
                     action: (_filter != null || _search.isNotEmpty)
                         ? TextButton(
@@ -153,6 +176,18 @@ class _PigsScreenState extends ConsumerState<PigsScreen> {
                     itemBuilder: (context, i) {
                       final pig = pigs[i];
                       final encodedRfid = Uri.encodeComponent(pig.rfid);
+                      if (pig.isArchived) {
+                        return Card(
+                          child: ListTile(
+                            title: Text(pig.name),
+                            subtitle: Text(
+                              '${pig.archiveReason!.label} ? ${pig.archivedAt == null ? 'Date unavailable' : '${pig.archivedAt!.month}/${pig.archivedAt!.day}/${pig.archivedAt!.year}'}',
+                            ),
+                            trailing: const Icon(Icons.chevron_right),
+                            onTap: () => context.push('/app/pigs/$encodedRfid'),
+                          ),
+                        );
+                      }
                       return PigCard(
                         pig: pig,
                         onTap: () => context.push('/app/pigs/$encodedRfid'),

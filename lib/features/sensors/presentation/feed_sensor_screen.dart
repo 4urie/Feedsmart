@@ -3,6 +3,7 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../features/iot/iot_providers.dart';
+import '../../pigs/data/pigs_repository.dart';
 import '../../../services/mock_iot_service.dart';
 import '../../../models/sensor_reading.dart';
 import '../../../shared/widgets/status_badge.dart';
@@ -16,6 +17,7 @@ class FeedSensorScreen extends ConsumerWidget {
     final feedCurrentAsync = ref.watch(feedCurrentProvider);
     final feedHistoryAsync = ref.watch(feedHistoryProvider);
     final service = ref.watch(mockIotServiceProvider);
+    final activePigs = ref.watch(pigsNotifierProvider).where((pig) => !pig.isArchived).length;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Load Cell – Feeder 1')),
@@ -110,7 +112,7 @@ class FeedSensorScreen extends ConsumerWidget {
                     icon: Icons.pets,
                     color: Colors.green.shade700,
                     label: 'Pigs Served',
-                    value: '${service.pigs.length}',
+                    value: '$activePigs',
                   ),
                 ],
               ),

@@ -6,6 +6,9 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import '../../../models/pig.dart';
+import '../../auth/domain/user_role.dart';
+import '../../auth/domain/user_permission.dart';
+import '../../auth/presentation/auth_providers.dart';
 import '../../../models/weight_entry.dart';
 import '../../../widgets/stage_chip.dart';
 import '../data/pigs_repository.dart';
@@ -64,29 +67,59 @@ class _PigDetailView extends ConsumerWidget {
     final cs = theme.colorScheme;
     final cages = ref.watch(cagesNotifierProvider);
     final cageName = _cageName(cages);
+    final user = ref.watch(currentUserProvider);
+    final canManage = user?.can(UserPermission.managePigs) ?? false;
+    final isOwner = user?.role == UserRole.admin;
 
     return Scaffold(
       appBar: AppBar(
         title: Text(pig.name),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.edit_outlined),
-            tooltip: 'Edit pig',
-            onPressed: () {
-              final encodedRfid = Uri.encodeComponent(pig.rfid);
-              context.push('/app/pigs/$encodedRfid/edit');
-            },
-          ),
-          IconButton(
-            icon: const Icon(Icons.delete_outline),
-            tooltip: 'Delete pig',
-            onPressed: () => _confirmDelete(context, ref),
-          ),
+          if (canManage && !pig.isArchived)
+            IconButton(
+              icon: const Icon(Icons.edit_outlined),
+              tooltip: 'Edit pig',
+              onPressed: () => context.push(
+                '/app/pigs/${Uri.encodeComponent(pig.rfid)}/edit',
+              ),
+            ),
+          if (canManage)
+            IconButton(
+              icon: Icon(
+                pig.isArchived
+                    ? Icons.unarchive_outlined
+                    : Icons.archive_outlined,
+              ),
+              tooltip: pig.isArchived ? 'Restore pig' : 'Archive pig',
+              onPressed: () => pig.isArchived
+                  ? _restore(context, ref)
+                  : _archive(context, ref),
+            ),
+          if (isOwner)
+            IconButton(
+              icon: const Icon(Icons.delete_outline),
+              tooltip: 'Delete pig permanently',
+              onPressed: () => _confirmDelete(context, ref),
+            ),
         ],
       ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          if (pig.isArchived)
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.archive_outlined),
+                title: Text('Archived: ${pig.archiveReason!.label}'),
+                subtitle: Text(
+                  [
+                    if (pig.archivedAt != null)
+                      DateFormat('MMM d, yyyy').format(pig.archivedAt!),
+                    if (pig.archiveNotes.isNotEmpty) pig.archiveNotes,
+                  ].join(' ? '),
+                ),
+              ),
+            ),
           // ── Header card ───────────────────────────────────────────
           Card(
             color: cs.primaryContainer,
@@ -137,7 +170,9 @@ class _PigDetailView extends ConsumerWidget {
                             borderRadius: BorderRadius.circular(20),
                           ),
                           child: Text(
-                            pig.statusLabel,
+                            pig.isArchived
+                                ? 'Archived ? ${pig.archiveReason!.label}'
+                                : pig.statusLabel,
                             style: theme.textTheme.labelSmall?.copyWith(
                               color: _statusColor(),
                               fontWeight: FontWeight.w700,
@@ -227,7 +262,9 @@ class _PigDetailView extends ConsumerWidget {
 
           _WeightHistorySection(
             pig: pig,
-            onAdd: () => _showAddWeightDialog(context, ref),
+            onAdd: pig.isArchived || !canManage
+                ? null
+                : () => _showAddWeightDialog(context, ref),
           ),
           const SizedBox(height: 14),
 
@@ -326,33 +363,217 @@ class _PigDetailView extends ConsumerWidget {
     );
   }
 
+  Future<void> _archive(BuildContext context, WidgetRef ref) async {
+    final details = await showDialog<_ArchiveDetails>(
+      context: context,
+      builder: (_) => const _ArchiveDialog(),
+    );
+    if (details == null || !context.mounted) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Confirm archive'),
+        content: Text(
+          'Archive ${pig.name} (${pig.rfid}) as ${details.reason.label} on ${DateFormat('MMM d, yyyy').format(details.date)}? The pig will be removed from its cage and active count.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Archive'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+    try {
+      await ref
+          .read(pigsNotifierProvider.notifier)
+          .setArchive(
+            pig,
+            reason: details.reason,
+            date: details.date,
+            notes: details.notes,
+          );
+      if (!context.mounted) return;
+      ref
+          .read(cagesNotifierProvider.notifier)
+          .unassignPig(pig.rfid, persist: false);
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Pig archived.')));
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Could not archive pig. Check your connection and database setup.',
+            ),
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _restore(BuildContext context, WidgetRef ref) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Restore pig?'),
+        content: Text(
+          'Restore ${pig.name} to the active list? The pig will be unassigned.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Restore'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+    try {
+      await ref.read(pigsNotifierProvider.notifier).setArchive(pig);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Pig restored as unassigned.')),
+        );
+      }
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Could not restore pig.')));
+      }
+    }
+  }
+
   Future<void> _confirmDelete(BuildContext context, WidgetRef ref) async {
     final ok = await showDialog<bool>(
       context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('Delete Pig'),
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete Pig Permanently'),
         content: Text(
           'Remove ${pig.name} (${pig.rfid}) from the system? This cannot be undone.',
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => Navigator.pop(dialogContext, false),
             child: const Text('Cancel'),
           ),
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: Colors.red.shade600),
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => Navigator.pop(dialogContext, true),
             child: const Text('Delete'),
           ),
         ],
       ),
     );
     if (ok == true && context.mounted) {
-      ref.read(pigsNotifierProvider.notifier).deletePig(pig.rfid);
-      ref.read(cagesNotifierProvider.notifier).unassignPig(pig.rfid);
-      context.pop();
+      try {
+        await ref
+            .read(pigsNotifierProvider.notifier)
+            .deletePigPermanently(pig.rfid);
+        if (!context.mounted) return;
+        ref
+            .read(cagesNotifierProvider.notifier)
+            .unassignPig(pig.rfid, persist: false);
+        context.pop();
+      } catch (_) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Could not delete pig.')),
+          );
+        }
+      }
     }
   }
+}
+
+class _ArchiveDetails {
+  final PigArchiveReason reason;
+  final DateTime date;
+  final String notes;
+  const _ArchiveDetails(this.reason, this.date, this.notes);
+}
+
+class _ArchiveDialog extends StatefulWidget {
+  const _ArchiveDialog();
+  @override
+  State<_ArchiveDialog> createState() => _ArchiveDialogState();
+}
+
+class _ArchiveDialogState extends State<_ArchiveDialog> {
+  PigArchiveReason _reason = PigArchiveReason.sold;
+  DateTime _date = DateTime.now();
+  final _notes = TextEditingController();
+  @override
+  void dispose() {
+    _notes.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Archive Pig'),
+    content: SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          DropdownButtonFormField<PigArchiveReason>(
+            initialValue: _reason,
+            decoration: const InputDecoration(labelText: 'Reason'),
+            items: [
+              for (final reason in PigArchiveReason.values)
+                DropdownMenuItem(value: reason, child: Text(reason.label)),
+            ],
+            onChanged: (value) {
+              if (value != null) setState(() => _reason = value);
+            },
+          ),
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            onPressed: () async {
+              final picked = await showDatePicker(
+                context: context,
+                initialDate: _date,
+                firstDate: DateTime(2000),
+                lastDate: DateTime.now(),
+              );
+              if (picked != null && mounted) setState(() => _date = picked);
+            },
+            icon: const Icon(Icons.calendar_today_outlined),
+            label: Text(DateFormat('MMM d, yyyy').format(_date)),
+          ),
+          TextField(
+            controller: _notes,
+            maxLines: 3,
+            decoration: const InputDecoration(labelText: 'Notes (optional)'),
+          ),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(
+        onPressed: () => Navigator.pop(
+          context,
+          _ArchiveDetails(_reason, _date, _notes.text.trim()),
+        ),
+        child: const Text('Continue'),
+      ),
+    ],
+  );
 }
 
 class _PigQrCard extends StatelessWidget {
@@ -435,7 +656,7 @@ class _PigQrCard extends StatelessWidget {
 
 class _WeightHistorySection extends StatelessWidget {
   final Pig pig;
-  final VoidCallback onAdd;
+  final VoidCallback? onAdd;
   const _WeightHistorySection({required this.pig, required this.onAdd});
 
   @override
@@ -475,18 +696,19 @@ class _WeightHistorySection extends StatelessWidget {
                     ],
                   ),
                 ),
-                FilledButton.icon(
-                  // The app theme gives every FilledButton an infinite
-                  // minimum width (full-width buttons in forms). Inside a
-                  // Row that constraint is unbounded and crashes layout, so
-                  // this compact button overrides it to size to its content.
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size(64, 40),
+                if (onAdd != null)
+                  FilledButton.icon(
+                    // The app theme gives every FilledButton an infinite
+                    // minimum width (full-width buttons in forms). Inside a
+                    // Row that constraint is unbounded and crashes layout, so
+                    // this compact button overrides it to size to its content.
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(64, 40),
+                    ),
+                    onPressed: onAdd,
+                    icon: const Icon(Icons.add),
+                    label: const Text('Add'),
                   ),
-                  onPressed: onAdd,
-                  icon: const Icon(Icons.add),
-                  label: const Text('Add'),
-                ),
               ],
             ),
             const SizedBox(height: 12),

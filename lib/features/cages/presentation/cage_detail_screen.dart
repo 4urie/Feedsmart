@@ -261,7 +261,7 @@ class _CageDetailView extends ConsumerWidget {
     List<Pig> allPigs,
   ) async {
     final unassigned = allPigs
-        .where((p) => !cage.assignedPigIds.contains(p.rfid))
+        .where((p) => !p.isArchived && !cage.assignedPigIds.contains(p.rfid))
         .toList();
 
     if (unassigned.isEmpty) {

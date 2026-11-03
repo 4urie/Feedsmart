@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
+
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/supabase_config.dart';
@@ -13,7 +16,7 @@ import 'supabase_pigs_repository.dart';
 /// CRUD updates the UI immediately and persists the change remotely.
 class PigsNotifier extends StateNotifier<List<Pig>> {
   PigsNotifier(super.initial, this._repository) {
-    unawaited(loadRemotePigs());
+    unawaited(_repository == null ? _loadLocalArchives() : loadRemotePigs());
   }
 
   final SupabasePigsRepository? _repository;
@@ -25,13 +28,79 @@ class PigsNotifier extends StateNotifier<List<Pig>> {
 
     try {
       final remotePigs = await repository.fetchPigs();
-      if (remotePigs.isNotEmpty) {
-        state = remotePigs;
-      }
+      if (mounted) state = remotePigs;
       lastSyncError = null;
     } catch (error) {
       lastSyncError = error;
     }
+  }
+
+  static const _localPigsKey = 'feedsmart_pigs_v1';
+
+  Future<void> _loadLocalArchives() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_localPigsKey);
+    if (raw == null || !mounted) return;
+    try {
+      final rows = jsonDecode(raw) as List;
+      state = rows
+          .map(
+            (row) => SupabasePigsRepository.pigFromRow(
+              Map<String, dynamic>.from(row as Map),
+            ),
+          )
+          .toList();
+    } on FormatException {
+      return;
+    } on TypeError {
+      return;
+    }
+  }
+
+  Future<void> _saveLocalArchives(List<Pig> pigs) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!await prefs.setString(
+      _localPigsKey,
+      jsonEncode(pigs.map(SupabasePigsRepository.pigToRow).toList()),
+    )) {
+      throw StateError('Could not save pig changes.');
+    }
+  }
+
+  Future<void> setArchive(
+    Pig pig, {
+    PigArchiveReason? reason,
+    DateTime? date,
+    String notes = '',
+  }) async {
+    final updated = reason == null
+        ? pig.copyWith(clearArchive: true, clearCageId: true)
+        : pig.copyWith(
+            archiveReason: reason,
+            archivedAt: date,
+            archiveNotes: notes,
+            clearCageId: true,
+          );
+    final next = [
+      for (final p in state)
+        if (p.rfid == pig.rfid) updated else p,
+    ];
+    if (_repository != null) {
+      await _repository.upsertPig(updated);
+    } else {
+      await _saveLocalArchives(next);
+    }
+    if (mounted) state = next;
+  }
+
+  Future<void> deletePigPermanently(String rfid) async {
+    final next = state.where((p) => p.rfid != rfid).toList();
+    if (_repository != null) {
+      await _repository.deletePig(rfid);
+    } else {
+      await _saveLocalArchives(next);
+    }
+    if (mounted) state = next;
   }
 
   void addPig(Pig pig) {
@@ -135,7 +204,10 @@ class PigsNotifier extends StateNotifier<List<Pig>> {
 
   Future<void> _persistPig(Pig pig) async {
     final repository = _repository;
-    if (repository == null) return;
+    if (repository == null) {
+      await _saveLocalArchives(state);
+      return;
+    }
 
     try {
       await repository.upsertPig(pig);
@@ -164,10 +236,13 @@ final supabasePigsRepositoryProvider = Provider<SupabasePigsRepository?>((ref) {
   return SupabasePigsRepository(client);
 });
 
-final pigsNotifierProvider =
-    StateNotifierProvider<PigsNotifier, List<Pig>>((ref) {
+final pigsNotifierProvider = StateNotifierProvider<PigsNotifier, List<Pig>>((
+  ref,
+) {
   return PigsNotifier(
-    MockIotService.instance.pigs,
+    ref.watch(supabasePigsRepositoryProvider) == null
+        ? MockIotService.instance.pigs
+        : [],
     ref.watch(supabasePigsRepositoryProvider),
   );
 });

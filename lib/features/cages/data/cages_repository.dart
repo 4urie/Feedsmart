@@ -57,6 +57,7 @@ class CagesNotifier extends StateNotifier<List<Cage>> {
   }
 
   static const _localAssignmentsKey = 'feedsmart_cage_feeder_assignments';
+  static const _localPigAssignmentsKey = 'feedsmart_cage_pig_assignments';
   final SupabaseCagesRepository? _repository;
   late final Future<void> _initialLoad;
   Object? lastSyncError;
@@ -128,6 +129,27 @@ class CagesNotifier extends StateNotifier<List<Cage>> {
 
   Future<void> _loadLocalAssignments() async {
     final preferences = await SharedPreferences.getInstance();
+    final pigAssignments = preferences.getString(_localPigAssignmentsKey);
+    if (pigAssignments != null) {
+      try {
+        final assignments = Map<String, dynamic>.from(
+          jsonDecode(pigAssignments) as Map,
+        );
+        if (!mounted) return;
+        state = [
+          for (final cage in state)
+            cage.copyWith(
+              assignedPigIds: (assignments[cage.id] as List? ?? [])
+                  .whereType<String>()
+                  .toList(),
+            ),
+        ];
+      } on FormatException {
+        /* Keep demo defaults. */
+      } on TypeError {
+        /* Keep demo defaults. */
+      }
+    }
     final saved = preferences.getString(_localAssignmentsKey);
     if (saved == null) return;
     try {
@@ -163,10 +185,14 @@ class CagesNotifier extends StateNotifier<List<Cage>> {
         else
           c,
     ];
-    unawaited(_repository?.assignPig(cageId, pigRfid));
+    if (_repository == null) {
+      unawaited(_savePigAssignments());
+    } else {
+      unawaited(_repository.assignPig(cageId, pigRfid));
+    }
   }
 
-  void unassignPig(String pigRfid) {
+  void unassignPig(String pigRfid, {bool persist = true}) {
     state = [
       for (final c in state)
         c.copyWith(
@@ -175,7 +201,19 @@ class CagesNotifier extends StateNotifier<List<Cage>> {
               .toList(),
         ),
     ];
-    unawaited(_repository?.unassignPig(pigRfid));
+    if (_repository == null) {
+      unawaited(_savePigAssignments());
+    } else if (persist) {
+      unawaited(_repository.unassignPig(pigRfid));
+    }
+  }
+
+  Future<void> _savePigAssignments() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      _localPigAssignmentsKey,
+      jsonEncode({for (final cage in state) cage.id: cage.assignedPigIds}),
+    );
   }
 
   Cage? findById(String id) {

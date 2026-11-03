@@ -673,7 +673,10 @@ class _ReminderTile extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    final pigs = ref.watch(pigsNotifierProvider);
+    final pigs = ref
+        .watch(pigsNotifierProvider)
+        .where((p) => !p.isArchived)
+        .toList();
     final cages = ref.watch(cagesNotifierProvider);
     final catalogAsync = ref.watch(healthGuideCatalogProvider);
     final catalog = catalogAsync.value ?? seedHealthGuideCatalog;

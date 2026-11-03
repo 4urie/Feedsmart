@@ -101,3 +101,5 @@ These are timing targets, not a guarantee or live hardware test result.
   "online": true
 }
 ```
+
+For pig archiving on an existing database, apply `pig_archive_migration.sql` before updating the app.

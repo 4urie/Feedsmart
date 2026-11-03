@@ -22,7 +22,10 @@ Future<void> showHealthReminderEditor(
   final formKey = GlobalKey<FormState>();
   final notesController = TextEditingController(text: existing?.notes ?? '');
 
-  final pigs = ref.read(pigsNotifierProvider);
+  final pigs = ref
+      .read(pigsNotifierProvider)
+      .where((p) => !p.isArchived)
+      .toList();
   final cages = ref.read(cagesNotifierProvider);
   final catalog = await ref.read(healthGuideCatalogProvider.future);
   if (!context.mounted) return;
@@ -32,12 +35,14 @@ Future<void> showHealthReminderEditor(
   if (existing != null) {
     scope = existing.pigRfid != null ? 'pig' : 'cage';
   }
-  var selectedPigRfid = existing?.pigRfid ??
+  var selectedPigRfid =
+      existing?.pigRfid ??
       presetPig?.rfid ??
       (pigs.isNotEmpty ? pigs.first.rfid : null);
   var selectedCageId =
       existing?.cageId ?? (cages.isNotEmpty ? cages.first.id : null);
-  var selectedGuideId = existing?.guideId ??
+  var selectedGuideId =
+      existing?.guideId ??
       presetGuide?.id ??
       (catalog.isNotEmpty ? catalog.first.id : null);
 
@@ -137,7 +142,9 @@ Future<void> showHealthReminderEditor(
                     const SizedBox(height: 12),
                     DropdownButtonFormField<String>(
                       initialValue: selectedGuideId,
-                      decoration: const InputDecoration(labelText: 'Guide item'),
+                      decoration: const InputDecoration(
+                        labelText: 'Guide item',
+                      ),
                       items: catalog
                           .map(
                             (entry) => DropdownMenuItem(
@@ -163,9 +170,9 @@ Future<void> showHealthReminderEditor(
                       onPressed: () async {
                         final now = DateTime.now();
                         final firstDate = now.subtract(
-                            const Duration(days: 365)); // overdue fix-ups
-                        final lastDate =
-                            now.add(const Duration(days: 730));
+                          const Duration(days: 365),
+                        ); // overdue fix-ups
+                        final lastDate = now.add(const Duration(days: 730));
                         var initial = selectedDate;
                         if (initial.isBefore(firstDate)) initial = firstDate;
                         if (initial.isAfter(lastDate)) initial = lastDate;
@@ -253,7 +260,9 @@ Future<void> showHealthReminderEditor(
   if (context.mounted) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(existing == null ? 'Reminder created' : 'Reminder updated'),
+        content: Text(
+          existing == null ? 'Reminder created' : 'Reminder updated',
+        ),
       ),
     );
   }
@@ -277,9 +286,9 @@ Future<void> showReminderStatusDialog(
           Text(
             complete
                 ? 'Record this reminder as done. SwineSense only tracks the '
-                    'task — follow the guide and veterinarian advice.'
+                      'task — follow the guide and veterinarian advice.'
                 : 'Skip this reminder for now. You can still see it under '
-                    'the Skipped filter.',
+                      'the Skipped filter.',
           ),
           const SizedBox(height: 12),
           TextFormField(
