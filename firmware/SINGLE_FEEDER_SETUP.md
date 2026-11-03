@@ -136,7 +136,8 @@ manually rather than blindly requeueing it. Pending commands can execute on
 reconnect once armed, so review obsolete queued commands before arming.
 
 Network requests run only when feeding is idle. An active portion can finish
-locally if WiFi drops. There is no offline scheduler or WiFi setup portal.
+locally if WiFi drops. There is no offline scheduler. For the BOOT-button
+Wi-Fi setup portal, see [Wi-Fi setup](WIFI_SETUP.md).
 Heartbeat uses the board's own ID/name. Actual grams and failure details are
 printed to Serial; per-feeder weight telemetry is not stored in Supabase by
 this firmware. Separate requests for the same feeder remain separate portions.

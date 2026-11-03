@@ -19,7 +19,7 @@ class TempData {
     required this.objectTemp,
     required this.weight,
     required this.uid,
-  });   
+  });
 
   factory TempData.fromJson(Map<String, dynamic> json) {
     final ambient = _toDouble(json['ambient'] ?? json['temp']);
@@ -73,43 +73,68 @@ class ApiService {
     }
   }
 
+  /// Verify the setup portal identity before sending network credentials.
   static Future<void> configureWifi({
+    required int feederNumber,
     required String ssid,
     required String password,
-    required bool phoneHotspot,
+    http.Client? client,
+    String baseUrl = esp32SetupBaseUrl,
   }) async {
-    final uri = Uri.parse('$esp32SetupBaseUrl/wifi');
+    final ownsClient = client == null;
+    final requestClient = client ?? http.Client();
     try {
-      final response = await http
+      final info = await requestClient
+          .get(Uri.parse('$baseUrl/info'))
+          .timeout(const Duration(seconds: 8));
+      if (info.statusCode != 200) {
+        throw const FormatException(
+          'The feeder setup portal did not identify itself.',
+        );
+      }
+      final identity = jsonDecode(info.body);
+      if (identity is! Map ||
+          identity['protocol'] != 1 ||
+          identity['feeder'] != feederNumber) {
+        throw FormatException(
+          'Connected to the wrong feeder. Join SwineSense-Feeder-$feederNumber.',
+        );
+      }
+      final response = await requestClient
           .post(
-            uri,
+            Uri.parse('$baseUrl/wifi'),
             headers: const {
               'Content-Type': 'application/x-www-form-urlencoded',
             },
-            body: {
-              'ssid': ssid,
-              'password': password,
-              'mode': phoneHotspot ? 'phone_hotspot' : 'farm_wifi',
-            },
+            body: {'ssid': ssid, 'password': password},
           )
-          .timeout(const Duration(seconds: 15));
-
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        throw Exception('HTTP ${response.statusCode} from $uri');
+          .timeout(const Duration(seconds: 30));
+      if (response.statusCode == 422) {
+        throw const FormatException(
+          'The feeder could not join that network. Check its name, password and 2.4 GHz signal; the previous settings were kept.',
+        );
+      }
+      if (response.statusCode != 200) {
+        throw FormatException(
+          'The feeder could not save the settings (HTTP ${response.statusCode}).',
+        );
+      }
+      final result = jsonDecode(response.body);
+      if (result is! Map || result['saved'] != true) {
+        throw const FormatException(
+          'The feeder did not confirm the settings were saved.',
+        );
       }
     } on TimeoutException {
-      throw Exception(
-        'Timed out waiting for the ESP32. It may have saved the new WiFi and restarted.',
+      throw const FormatException(
+        'No confirmation from the feeder. Check its connection and retry; then check its status in the app.',
       );
-    } on SocketException catch (e) {
-      throw Exception('Cannot reach ESP32 setup endpoint (${e.message})');
-    } on HttpException catch (e) {
-      throw Exception('HTTP error from ESP32 setup endpoint (${e.message})');
-    } on FormatException catch (e) {
-      throw Exception(
-        'Invalid response from ESP32 setup endpoint (${e.message})',
+    } on SocketException {
+      throw const FormatException(
+        'Cannot reach the feeder. Connect this phone to its setup WiFi and stay connected even if Android says there is no internet.',
       );
+    } finally {
+      if (ownsClient) requestClient.close();
     }
   }
-
 }

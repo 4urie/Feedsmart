@@ -8,6 +8,13 @@
 #include <freertos/semphr.h>
 #include <WiFi.h>
 #include "wifi_fallback.h"
+#include "wifi_provisioning.h"
+#if __has_include("wifi_setup_secrets.h")
+#include "wifi_setup_secrets.h"
+#else
+constexpr char WIFI_SETUP_PASSWORD[] = "";
+#endif
+WifiProvisioning wifiProvisioning;
 WifiFallback wifiFallback;
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
@@ -617,6 +624,7 @@ void setup() {
     if (!ledcAttach(RPWM[i], 1000, 8)) pwmReady = false;
   }
   motorsOff();
+  wifiProvisioning.checkBootButton(2, WIFI_SETUP_PASSWORD);
   if (!prefs.begin(NVS_NAMESPACE, false)) { pwmReady = false; Serial.println("NVS unavailable; feeding disabled."); }
   for (int i = 0; i < FEEDER_COUNT; ++i) {
     scales[i].begin(DOUT[i], HX_SCK[i]);
@@ -627,13 +635,17 @@ void setup() {
   }
   cloudId = prefs.getString("command", "");
   pendingStatus = prefs.getString("result", "failed");
-  bool wifiConfigured = wifiFallback.available(WIFI_SSID, HOTSPOT_SSID);
+  static String provisionedSsid, provisionedPassword;
+  wifiProvisioning.load(provisionedSsid, provisionedPassword);
+  const char* primarySsid = provisionedSsid.length() ? provisionedSsid.c_str() : WIFI_SSID;
+  const char* primaryPassword = provisionedSsid.length() ? provisionedPassword.c_str() : WIFI_PASSWORD;
+  bool wifiConfigured = wifiFallback.available(primarySsid, HOTSPOT_SSID);
   bool softwareAesOk = softwareTlsAesSelfTest();
   Serial.printf("Software AES self-test: %s\n", softwareAesOk ? "PASS" : "FAIL");
   cloudReady = CLOUD_ENABLED && wifiConfigured && softwareAesOk && strlen(SUPABASE_ANON_KEY) &&
                strstr(SUPABASE_ROOT_CA, "BEGIN CERTIFICATE");
   if (cloudReady) {
-    wifiFallback.begin(WIFI_SSID, WIFI_PASSWORD, HOTSPOT_SSID, HOTSPOT_PASSWORD);
+    wifiFallback.begin(primarySsid, primaryPassword, HOTSPOT_SSID, HOTSPOT_PASSWORD);
     configTime(0, 0, "pool.ntp.org", "time.google.com");
     Serial.println("Connecting to WiFi and synchronizing time for HTTPS. Type status to check.");
   } else {

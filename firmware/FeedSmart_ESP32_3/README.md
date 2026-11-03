@@ -25,3 +25,7 @@ hotspot in this folder's ignored `hotspot_secrets.h` (copy the example if needed
 Upload the updated sketch once. A working connection is retained; offline
 attempts alternate until a network returns. The hotspot needs 2.4 GHz and mobile
 data for app control. See the [connection guide](../../docs/hardware/mobile-app-connection.md).
+
+## Change Wi-Fi from the app
+
+See the [feeder Wi-Fi setup guide](../WIFI_SETUP.md) for setup-password provisioning, BOOT-button instructions, and hardware verification.

@@ -8,6 +8,13 @@ constexpr char HOTSPOT_PASSWORD[] = "";
 
 #include <WiFi.h>
 #include "wifi_fallback.h"
+#include "wifi_provisioning.h"
+#if __has_include("wifi_setup_secrets.h")
+#include "wifi_setup_secrets.h"
+#else
+constexpr char WIFI_SETUP_PASSWORD[] = "";
+#endif
+WifiProvisioning wifiProvisioning;
 WifiFallback wifiFallback;
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -122,42 +129,6 @@ const unsigned long currentInterval = 5UL * 1000UL;
 unsigned long lastCurrentAt = 0;
 const unsigned long heartbeatInterval = 10UL * 1000UL;
 
-void startConfigPortal() {
-  Serial.println("Starting AP Mode");
-
-  WiFi.mode(WIFI_AP);
-
-  WiFi.softAP(SETUP_AP_SSID, SETUP_AP_PASSWORD);
-
-  Serial.print("AP IP: ");
-  Serial.println(WiFi.softAPIP());
-
-  server.on("/wifi", HTTP_POST, []() {
-
-    String ssid = server.arg("ssid");
-    String password = server.arg("password");
-
-    prefs.begin("wifi", false);
-
-    prefs.putString("ssid", ssid);
-    prefs.putString("password", password);
-
-    prefs.end();
-
-    server.send(200, "text/plain", "Saved");
-
-    delay(1000);
-
-    ESP.restart();
-  });
-
-  server.begin();
-
-  while (true) {
-    server.handleClient();
-    delay(10);
-  }
-}
 
 
 void connectWiFi() {
@@ -406,6 +377,7 @@ digitalWrite(MOTOR_REN, LOW);
 digitalWrite(MOTOR_LEN, LOW);
 
 stopMotor();
+  wifiProvisioning.checkBootButton(1, WIFI_SETUP_PASSWORD);
 
   SPI.begin();
   mfrc522.PCD_Init();
@@ -428,7 +400,9 @@ stopMotor();
   }
 
   // ===== WiFi: use saved credentials, or open the setup portal =====
-  if (loadWiFiCredentials()) {
+  if (wifiProvisioning.load(ssid, password)) {
+    Serial.println("Loaded provisioned WiFi profile.");
+  } else if (loadWiFiCredentials()) {
     ssid = wifiSSID;
     password = wifiPassword;
     Serial.print("Loaded saved WiFi credentials: ");
@@ -438,7 +412,7 @@ stopMotor();
     password = WIFI_PASSWORD;
   } else if (!wifiFallback.configured(HOTSPOT_SSID)) {
     Serial.println("No saved WiFi credentials - starting config portal.");
-    startConfigPortal();  // blocks until creds are saved, then restarts
+    wifiProvisioning.portal(1, WIFI_SETUP_PASSWORD);
   }
 
   connectWiFi();

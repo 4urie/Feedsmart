@@ -4,7 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../../../features/auth/domain/user_role.dart';
 import '../../../features/auth/presentation/auth_providers.dart';
 import '../../../core/config/app_config.dart';
-import '../../../api_service.dart';
+import 'wifi_setup_page.dart';
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -190,9 +190,10 @@ class SettingsScreen extends ConsumerWidget {
                     child: FilledButton.icon(
                       icon: const Icon(Icons.wifi_find),
                       label: const Text('Change WiFi'),
-                      onPressed: () => showDialog<void>(
-                        context: context,
-                        builder: (_) => const _WifiSetupDialog(),
+                      onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const WifiSetupPage(),
+                        ),
                       ),
                     ),
                   ),
@@ -316,175 +317,6 @@ class SettingsScreen extends ConsumerWidget {
           const SizedBox(height: 24),
         ],
       ),
-    );
-  }
-}
-
-class _WifiSetupDialog extends StatefulWidget {
-  const _WifiSetupDialog();
-
-  @override
-  State<_WifiSetupDialog> createState() => _WifiSetupDialogState();
-}
-
-class _WifiSetupDialogState extends State<_WifiSetupDialog> {
-  final _formKey = GlobalKey<FormState>();
-  final _ssidController = TextEditingController();
-  final _passwordController = TextEditingController();
-  bool _phoneHotspot = false;
-  bool _saving = false;
-  bool _obscurePassword = true;
-
-  @override
-  void dispose() {
-    _ssidController.dispose();
-    _passwordController.dispose();
-    super.dispose();
-  }
-
-  Future<void> _submit() async {
-    if (!_formKey.currentState!.validate()) return;
-
-    setState(() => _saving = true);
-    try {
-      await ApiService.configureWifi(
-        ssid: _ssidController.text.trim(),
-        password: _passwordController.text,
-        phoneHotspot: _phoneHotspot,
-      );
-      if (!mounted) return;
-      Navigator.of(context).pop();
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('WiFi settings sent. Waiting for ESP32 to reconnect.'),
-        ),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(e.toString())));
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-
-    return AlertDialog(
-      title: const Text('Change ESP32 WiFi'),
-      content: SingleChildScrollView(
-        child: Form(
-          key: _formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: cs.primaryContainer,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Row(
-                  children: [
-                    Icon(Icons.wifi_tethering, color: cs.onPrimaryContainer),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        'Connect this phone to FeedSmart-Setup, then send the network details.',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: cs.onPrimaryContainer,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 14),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Use phone hotspot'),
-                subtitle: const Text('Turn on hotspot and enter its name.'),
-                value: _phoneHotspot,
-                onChanged: _saving
-                    ? null
-                    : (value) => setState(() => _phoneHotspot = value),
-              ),
-              const SizedBox(height: 8),
-              TextFormField(
-                controller: _ssidController,
-                decoration: InputDecoration(
-                  labelText: _phoneHotspot ? 'Hotspot name' : 'WiFi name',
-                  prefixIcon: Icon(
-                    _phoneHotspot ? Icons.phone_android : Icons.router,
-                  ),
-                ),
-                textInputAction: TextInputAction.next,
-                enabled: !_saving,
-                validator: (value) {
-                  if (value == null || value.trim().isEmpty) {
-                    return 'Enter a network name';
-                  }
-                  return null;
-                },
-              ),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: _passwordController,
-                decoration: InputDecoration(
-                  labelText: 'Password',
-                  prefixIcon: const Icon(Icons.lock_outline),
-                  suffixIcon: IconButton(
-                    icon: Icon(
-                      _obscurePassword
-                          ? Icons.visibility_outlined
-                          : Icons.visibility_off_outlined,
-                    ),
-                    onPressed: _saving
-                        ? null
-                        : () => setState(
-                            () => _obscurePassword = !_obscurePassword,
-                          ),
-                  ),
-                ),
-                obscureText: _obscurePassword,
-                enabled: !_saving,
-                validator: (value) {
-                  if (value == null || value.isEmpty) {
-                    return 'Enter the network password';
-                  }
-                  if (value.length < 8) {
-                    return 'Password must be at least 8 characters';
-                  }
-                  return null;
-                },
-              ),
-            ],
-          ),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: _saving ? null : () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
-        ),
-        FilledButton.icon(
-          onPressed: _saving ? null : _submit,
-          icon: _saving
-              ? const SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Icon(Icons.send),
-          label: Text(_saving ? 'Sending' : 'Send to ESP32'),
-        ),
-      ],
     );
   }
 }
