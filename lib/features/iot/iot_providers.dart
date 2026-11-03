@@ -80,7 +80,7 @@ final mockIotServiceProvider = ChangeNotifierProvider<MockIotService>(
   (_) => MockIotService.instance,
 );
 
-/// Live sensor readings stream (feed, water, temp, humidity, air quality).
+/// Live sensor readings stream (feed, water, temp, air quality).
 /// Updates every ~3 seconds from the mock ESP32 simulation.
 final sensorReadingProvider = StreamProvider<SensorReading>((ref) {
   return ref.watch(mockIotServiceProvider).readings;

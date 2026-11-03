@@ -95,7 +95,7 @@ final currentUserProvider = Provider<AppUser?>((ref) {
       .maybeWhen(data: (user) => user, orElse: () => null);
 });
 
-/// Theme mode persisted in state (toggled from SettingsScreen).
+/// Theme mode held in state (toggled from SettingsScreen).
 final themeModeProvider = StateProvider<int>(
-  (_) => 0,
+  (_) => 1,
 ); // 0=system,1=light,2=dark

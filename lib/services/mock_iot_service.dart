@@ -379,7 +379,6 @@ class MockIotService extends ChangeNotifier {
       waterLevel: _rand.nextInt(101).toDouble(),
       temperature: ambient,
       objectTemperature: objectTemp,
-      humidity: 40 + _rand.nextDouble() * 50,
       airQualityPpm: _rand.nextDouble() * 260,
       timestamp: DateTime.now(),
     );
@@ -639,7 +638,7 @@ class MockIotService extends ChangeNotifier {
       HistoryEntry(
         type: HistoryType.sensorReading,
         message:
-            'Feed 82% | Shared water 74% | Temp 27.4°C | Humidity 62% | Air Quality 210',
+            'Feed 82% | Shared water 74% | Temp 27.4°C | Air Quality 210',
         timestamp: now.subtract(const Duration(minutes: 5)),
       ),
       HistoryEntry(
@@ -665,7 +664,7 @@ class MockIotService extends ChangeNotifier {
       HistoryEntry(
         type: HistoryType.sensorReading,
         message:
-            'Feed 90% | Shared water 82% | Temp 26.1°C | Humidity 58% | Air Quality 82',
+            'Feed 90% | Shared water 82% | Temp 26.1°C | Air Quality 82',
         timestamp: now.subtract(const Duration(hours: 2)),
       ),
       HistoryEntry(
@@ -676,7 +675,7 @@ class MockIotService extends ChangeNotifier {
       HistoryEntry(
         type: HistoryType.sensorReading,
         message:
-            'Feed 95% | Water 88% | Temp 25.6°C | Humidity 55% | Air Quality 35',
+            'Feed 95% | Water 88% | Temp 25.6°C | Air Quality 35',
         timestamp: now.subtract(const Duration(hours: 4)),
       ),
       HistoryEntry(
@@ -710,12 +709,11 @@ class MockIotService extends ChangeNotifier {
   }
 
   // ---------------------------------------------------------------------------
-  // 7-day sensor snapshots for temperature/humidity trend chart.
+  // 7-day sensor snapshots for temperature trend chart.
   // ---------------------------------------------------------------------------
   List<SensorReading> get sensorHistory {
     final now = DateTime.now();
     const temps = [26.2, 27.5, 28.1, 29.4, 27.8, 26.9, 27.3];
-    const humidities = [60.0, 62.5, 65.0, 68.0, 63.5, 61.0, 62.0];
     const objectOffsets = [1.4, 1.1, 1.8, 2.2, 1.3, 1.0, 1.6];
     return List.generate(7, (i) {
       final dayOffset = 6 - i;
@@ -724,7 +722,6 @@ class MockIotService extends ChangeNotifier {
         waterLevel: 88 - i * 3.5,
         temperature: temps[i],
         objectTemperature: temps[i] + objectOffsets[i],
-        humidity: humidities[i],
         airQualityPpm: 35 + i * 22.0,
         timestamp: now.subtract(Duration(days: dayOffset)),
       );

@@ -14,7 +14,6 @@ final reading = SensorReading(
   feedLevel: 80,
   waterLevel: 8,
   temperature: 25,
-  humidity: 50,
   airQualityPpm: 0,
   timestamp: DateTime(2026, 1, 1),
 );

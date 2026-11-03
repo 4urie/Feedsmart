@@ -35,7 +35,6 @@ class MetricRecord {
         'ambient_c': 'Ambient °C',
         'object_c': 'Object °C',
         'temperature': 'Temperature °C',
-        'humidity': 'Humidity %',
         'feed_weight_kg': 'Feed kg',
         'feed_level': 'Feed %',
         'air_quality_ppm': 'Air ppm',

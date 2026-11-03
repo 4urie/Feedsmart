@@ -312,7 +312,26 @@ class _CageDetailView extends ConsumerWidget {
     );
   }
 
-  void _unassign(BuildContext context, WidgetRef ref, Pig pig) {
+  Future<void> _unassign(BuildContext context, WidgetRef ref, Pig pig) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Remove pig from cage?'),
+        content: Text('Remove ${pig.name} from ${cage.name}?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+
     ref.read(cagesNotifierProvider.notifier).unassignPig(pig.rfid);
     ref.read(pigsNotifierProvider.notifier).removeFromCage(pig.rfid);
     ScaffoldMessenger.of(context).showSnackBar(

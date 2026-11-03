@@ -113,7 +113,6 @@ class DashboardScreen extends ConsumerWidget {
                 waterLevel: waterLevel ?? reading.waterLevel,
                 temperature: ambientTemp,
                 objectTemperature: reading.objectTemperature,
-                humidity: 0,
                 airQualityPpm: 0,
                 timestamp: reading.timestamp,
               ),
@@ -180,7 +179,6 @@ class DashboardScreen extends ConsumerWidget {
                 ),
                 _SensorGrid(
                   reading: reading,
-                  showDemoHumidity: waterDemo,
                   ambientTemp: ambientTemp,
                   coolingNeeded: coolingNeeded,
                   critical: critical,
@@ -722,7 +720,6 @@ class _ConditionBanner extends StatelessWidget {
 
 class _SensorGrid extends StatelessWidget {
   final SensorReading reading;
-  final bool showDemoHumidity;
   final double ambientTemp;
   final bool coolingNeeded;
   final bool critical;
@@ -730,7 +727,6 @@ class _SensorGrid extends StatelessWidget {
   final double? feedLevelOverride;
   const _SensorGrid({
     required this.reading,
-    required this.showDemoHumidity,
     required this.ambientTemp,
     required this.coolingNeeded,
     required this.critical,
@@ -834,15 +830,6 @@ class _SensorGrid extends StatelessWidget {
               ? 'Warm'
               : 'Normal',
           onTap: () => GoRouter.of(context).go('/app/sensors/temperature'),
-        ),
-        tile(
-          'Humidity',
-          showDemoHumidity
-              ? '${reading.humidity.toStringAsFixed(0)}%'
-              : 'Unavailable',
-          Icons.water_drop_outlined,
-          Colors.blue.shade600,
-          sub: showDemoHumidity ? 'Demo reading' : 'No live data',
         ),
         tile(
           'Feeder 1',

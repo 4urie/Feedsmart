@@ -9,7 +9,7 @@ import '../services/mock_iot_service.dart';
 ///
 /// Shows:
 ///   1. 7-day pen-wide feed & water bar chart
-///   2. 7-day temperature & humidity line chart
+///   2. 7-day temperature line chart
 ///   3. Feed prediction card (days until empty)
 ///   4. Top consumer card (pig with most feed today)
 class InsightsScreen extends StatelessWidget {
@@ -85,7 +85,7 @@ class InsightsScreen extends StatelessWidget {
           ),
           const SizedBox(height: 14),
 
-          // ── Temperature & humidity line chart ───────────────────────────
+          // ── Temperature line chart ───────────────────────────
           _SensorTrendChart(history: sensorHistory, theme: theme),
           const SizedBox(height: 24),
         ],
@@ -324,7 +324,7 @@ class _LegendDot extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------------------
-// 7-day temperature & humidity line chart
+// 7-day temperature line chart
 // ---------------------------------------------------------------------------
 class _SensorTrendChart extends StatelessWidget {
   final List<SensorReading> history;
@@ -334,18 +334,11 @@ class _SensorTrendChart extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tempColor = Colors.orange.shade600;
-    final humidColor = Colors.teal.shade500;
 
     final tempSpots = history
         .asMap()
         .entries
         .map((e) => FlSpot(e.key.toDouble(), e.value.temperature))
-        .toList();
-
-    final humidSpots = history
-        .asMap()
-        .entries
-        .map((e) => FlSpot(e.key.toDouble(), e.value.humidity))
         .toList();
 
     return Card(
@@ -361,7 +354,7 @@ class _SensorTrendChart extends StatelessWidget {
                     color: theme.colorScheme.primary),
                 const SizedBox(width: 8),
                 Text(
-                  'Temperature & Humidity (7d)',
+                  'Temperature (7d)',
                   style: theme.textTheme.titleMedium
                       ?.copyWith(fontWeight: FontWeight.w700),
                 ),
@@ -371,8 +364,6 @@ class _SensorTrendChart extends StatelessWidget {
             Row(
               children: [
                 _LegendDot(color: tempColor, label: 'Temp (°C)'),
-                const SizedBox(width: 16),
-                _LegendDot(color: humidColor, label: 'Humidity (%)'),
               ],
             ),
             const SizedBox(height: 16),
@@ -453,26 +444,6 @@ class _SensorTrendChart extends StatelessWidget {
                       belowBarData: BarAreaData(
                         show: true,
                         color: tempColor.withValues(alpha: 0.08),
-                      ),
-                    ),
-                    LineChartBarData(
-                      spots: humidSpots,
-                      isCurved: true,
-                      color: humidColor,
-                      barWidth: 3,
-                      dotData: FlDotData(
-                        show: true,
-                        getDotPainter: (_, _, _, _) =>
-                            FlDotCirclePainter(
-                          radius: 4,
-                          color: humidColor,
-                          strokeWidth: 2,
-                          strokeColor: theme.colorScheme.surface,
-                        ),
-                      ),
-                      belowBarData: BarAreaData(
-                        show: true,
-                        color: humidColor.withValues(alpha: 0.08),
                       ),
                     ),
                   ],
