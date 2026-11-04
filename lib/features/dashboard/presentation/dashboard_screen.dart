@@ -208,6 +208,16 @@ class DashboardScreen extends ConsumerWidget {
                 ).take(3).map((a) => _AlertTile(alert: a)),
 
                 // ── Health reminders ────────────────────────────────
+                if (user?.can(UserPermission.viewHealthGuide) ?? false)
+                  Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.event_available),
+                      title: const Text('Farm Reminders'),
+                      subtitle: const Text('Today, upcoming care and feeding'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => context.push('/app/more/reminders'),
+                    ),
+                  ),
                 if (healthReminders.isNotEmpty) ...[
                   const SizedBox(height: 14),
                   SectionHeader(

@@ -18,6 +18,7 @@ import '../domain/pig_qr_id.dart';
 import '../domain/pig_qr_label.dart';
 import '../../../features/cages/data/cages_repository.dart';
 import '../../../features/health/presentation/pig_health_section.dart';
+import '../../reminders/presentation/pig_care_plan_section.dart';
 import '../../../shared/widgets/empty_state.dart';
 
 class PigDetailScreen extends ConsumerWidget {
@@ -260,6 +261,9 @@ class _PigDetailView extends ConsumerWidget {
           const SizedBox(height: 14),
 
           // ── Weight tracking ───────────────────────────────────────
+          PigCarePlanSection(pig: pig),
+          if (user?.can(UserPermission.viewHealthGuide) ?? false)
+            const SizedBox(height: 14),
           _PigQrCard(pig: pig),
           const SizedBox(height: 14),
 

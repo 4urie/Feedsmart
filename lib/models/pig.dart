@@ -62,7 +62,17 @@ class Pig {
   /// Breed description, e.g. 'Landrace', 'Yorkshire', 'Duroc'.
   final String breed;
 
-  final int ageDays;
+  final int _ageDays;
+  final DateTime? birthDate;
+  int ageDaysAt(DateTime now) => birthDate == null
+      ? _ageDays
+      : DateTime.utc(now.year, now.month, now.day)
+            .difference(
+              DateTime.utc(birthDate!.year, birthDate!.month, birthDate!.day),
+            )
+            .inDays
+            .clamp(0, 100000);
+  int get ageDays => ageDaysAt(DateTime.now());
   final FeedingStatus status;
   final PigStage stage;
 
@@ -93,7 +103,8 @@ class Pig {
     this.archivedAt,
     this.archiveNotes = '',
     required this.name,
-    required this.ageDays,
+    required int ageDays,
+    this.birthDate,
     required this.status,
     required this.stage,
     required this.weightKg,
@@ -104,7 +115,7 @@ class Pig {
     this.notes = '',
     this.lastFedAt,
     this.hoursUntilNextFeeding,
-  });
+  }) : _ageDays = ageDays;
 
   Pig copyWith({
     String? rfid,
@@ -115,6 +126,7 @@ class Pig {
     String? name,
     String? breed,
     int? ageDays,
+    DateTime? birthDate,
     FeedingStatus? status,
     PigStage? stage,
     double? weightKg,
@@ -133,6 +145,7 @@ class Pig {
     name: name ?? this.name,
     breed: breed ?? this.breed,
     ageDays: ageDays ?? this.ageDays,
+    birthDate: birthDate ?? this.birthDate,
     status: status ?? this.status,
     stage: stage ?? this.stage,
     weightKg: weightKg ?? this.weightKg,

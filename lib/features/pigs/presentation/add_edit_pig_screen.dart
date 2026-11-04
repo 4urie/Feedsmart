@@ -27,6 +27,7 @@ class _AddEditPigScreenState extends ConsumerState<AddEditPigScreen> {
   late final TextEditingController _weightCtrl;
   late final TextEditingController _notesCtrl;
 
+  DateTime? _birthDate;
   PigStage _stage = PigStage.grower;
   String? _selectedCageId;
   bool _isEditing = false;
@@ -53,6 +54,7 @@ class _AddEditPigScreenState extends ConsumerState<AddEditPigScreen> {
     _notesCtrl = TextEditingController(text: existing?.notes ?? '');
 
     if (existing != null) {
+      _birthDate = existing.birthDate;
       _stage = existing.stage;
       _selectedCageId = existing.cageId;
     }
@@ -103,6 +105,7 @@ class _AddEditPigScreenState extends ConsumerState<AddEditPigScreen> {
           name: _nameCtrl.text.trim(),
           breed: _breedCtrl.text.trim(),
           ageDays: int.tryParse(_ageCtrl.text) ?? 0,
+          birthDate: _birthDate,
           weightKg: double.tryParse(_weightCtrl.text) ?? 0,
           stage: _stage,
           cageId: _selectedCageId,
@@ -114,6 +117,7 @@ class _AddEditPigScreenState extends ConsumerState<AddEditPigScreen> {
           name: _nameCtrl.text.trim(),
           breed: _breedCtrl.text.trim(),
           ageDays: int.tryParse(_ageCtrl.text) ?? 0,
+          birthDate: _birthDate,
           status: FeedingStatus.canEatNow,
           weightKg: double.tryParse(_weightCtrl.text) ?? 0,
           stage: _stage,
@@ -219,11 +223,48 @@ class _AddEditPigScreenState extends ConsumerState<AddEditPigScreen> {
             ),
             const SizedBox(height: 20),
             _sectionLabel(context, 'Physical Details'),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.cake_outlined),
+              title: const Text('Birth date'),
+              subtitle: Text(
+                _birthDate?.toIso8601String().split('T').first ??
+                    'Set date to enable automatic reminders',
+              ),
+              onTap: () async {
+                final now = DateTime.now();
+                final picked = await showDatePicker(
+                  context: context,
+                  initialDate:
+                      _birthDate ??
+                      DateTime(
+                        now.year,
+                        now.month,
+                        now.day -
+                            (int.tryParse(_ageCtrl.text) ?? 0).clamp(0, 36500),
+                      ),
+                  firstDate: DateTime(1900),
+                  lastDate: now,
+                );
+                if (picked != null) {
+                  setState(() {
+                    _birthDate = picked;
+                    _ageCtrl.text = DateTime.utc(now.year, now.month, now.day)
+                        .difference(
+                          DateTime.utc(picked.year, picked.month, picked.day),
+                        )
+                        .inDays
+                        .toString();
+                  });
+                }
+              },
+            ),
             Row(
               children: [
                 Expanded(
                   child: TextFormField(
                     controller: _ageCtrl,
+                    readOnly: _birthDate != null,
                     keyboardType: TextInputType.number,
                     decoration: const InputDecoration(
                       labelText: 'Age (days)',

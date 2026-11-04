@@ -20,6 +20,14 @@ class MoreScreen extends ConsumerWidget {
         user?.can(UserPermission.viewHealthGuide) ?? false;
 
     final items = [
+      if (canViewHealthGuide)
+        _MoreItem(
+          icon: Icons.event_available,
+          color: Colors.green.shade700,
+          label: 'Farm Reminders',
+          subtitle: 'Today, upcoming tasks & care schedules',
+          path: '/app/more/reminders',
+        ),
       if (canManageFeeding)
         _MoreItem(
           icon: Icons.bar_chart_rounded,

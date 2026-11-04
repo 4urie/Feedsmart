@@ -103,3 +103,16 @@ These are timing targets, not a guarantee or live hardware test result.
 ```
 
 For pig archiving on an existing database, apply `pig_archive_migration.sql` before updating the app.
+
+
+## Farm Reminders
+
+After the base schema and existing role migrations, apply
+[`farm_reminders_migration.sql`](farm_reminders_migration.sql). This adds
+`pigs.birth_date` and `farm_reminder_records` with admin/caretaker RLS, JSON
+rule/task records, and server-stamped modification actor/time. Apply it before
+using the updated pig editor. Do not rerun the destructive base schema on an
+existing database.
+
+See [`docs/farm-reminders.md`](../docs/farm-reminders.md) for defaults,
+notification behavior, offline synchronization, and verification steps.

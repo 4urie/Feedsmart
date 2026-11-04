@@ -1,3 +1,4 @@
+import '../features/reminders/presentation/farm_reminders_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -85,7 +86,8 @@ class _RouterNotifier extends ChangeNotifier {
         !user.can(UserPermission.viewReports)) {
       return '/app/more';
     }
-    if (path.startsWith('/app/more/health') &&
+    if ((path.startsWith('/app/more/health') ||
+            path.startsWith('/app/more/reminders')) &&
         !user.can(UserPermission.viewHealthGuide)) {
       return '/app/more';
     }
@@ -209,6 +211,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                   GoRoute(
                     path: 'feeding',
                     builder: (_, _) => const FeedingAnalyticsScreen(),
+                  ),
+                  GoRoute(
+                    path: 'reminders',
+                    builder: (_, _) => const FarmRemindersScreen(),
                   ),
                   GoRoute(
                     path: 'health',
