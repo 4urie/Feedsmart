@@ -28,6 +28,10 @@
 	<true/>
 	<key>NSCameraUsageDescription</key>
 	<string>SwineSense uses the camera to scan pig QR IDs.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>SwineSense saves printable pig QR labels to your photo library.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>SwineSense saves printable pig QR labels to your photo library.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

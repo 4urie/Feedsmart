@@ -1,7 +1,9 @@
 import 'package:feedsmart/shared/widgets/farm_art.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:gal/gal.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -13,6 +15,7 @@ import '../../../models/weight_entry.dart';
 import '../../../widgets/stage_chip.dart';
 import '../data/pigs_repository.dart';
 import '../domain/pig_qr_id.dart';
+import '../domain/pig_qr_label.dart';
 import '../../../features/cages/data/cages_repository.dart';
 import '../../../features/health/presentation/pig_health_section.dart';
 import '../../../shared/widgets/empty_state.dart';
@@ -576,14 +579,23 @@ class _ArchiveDialogState extends State<_ArchiveDialog> {
   );
 }
 
-class _PigQrCard extends StatelessWidget {
+final pigQrLabelGeneratorProvider = Provider((ref) => createPigQrLabel);
+
+class _PigQrCard extends ConsumerStatefulWidget {
   final Pig pig;
   const _PigQrCard({required this.pig});
 
   @override
+  ConsumerState<_PigQrCard> createState() => _PigQrCardState();
+}
+
+class _PigQrCardState extends ConsumerState<_PigQrCard> {
+  bool _saving = false;
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final qrId = pig.rfid;
+    final qrId = widget.pig.rfid;
 
     return Card(
       child: Padding(
@@ -638,10 +650,72 @@ class _PigQrCard extends StatelessWidget {
                 ),
               ),
             ),
+            const SizedBox(height: 16),
+            Center(
+              child: OutlinedButton.icon(
+                onPressed: _saving ? null : _saveLabel,
+                icon: _saving
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.download_outlined),
+                label: Text(_saving ? 'Saving...' : 'Save QR Image'),
+              ),
+            ),
           ],
         ),
       ),
     );
+  }
+
+  Future<void> _saveLabel() async {
+    final supported =
+        !kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.android ||
+            defaultTargetPlatform == TargetPlatform.iOS ||
+            defaultTargetPlatform == TargetPlatform.macOS ||
+            defaultTargetPlatform == TargetPlatform.windows);
+    if (!supported) {
+      _showMessage('Saving QR images is not available on this platform.');
+      return;
+    }
+    setState(() => _saving = true);
+    try {
+      final bytes = await ref.read(pigQrLabelGeneratorProvider)(
+        widget.pig.rfid,
+      );
+      final id = widget.pig.rfid.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+      final safeId = id.substring(0, id.length.clamp(0, 40));
+      await Gal.putImageBytes(
+        bytes,
+        name: 'SwineSense-${safeId}_${DateTime.now().millisecondsSinceEpoch}',
+      );
+      if (mounted) {
+        _showMessage('QR image saved. Open your photos to print it.');
+      }
+    } on GalException catch (error) {
+      if (mounted) {
+        _showMessage(
+          error.type == GalExceptionType.accessDenied
+              ? 'Photo access was denied. Allow access in device settings and try again.'
+              : 'Could not save the QR image. Check storage and try again.',
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        _showMessage('Could not save the QR image. Please try again.');
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _copyQrId(BuildContext context, String qrId) async {

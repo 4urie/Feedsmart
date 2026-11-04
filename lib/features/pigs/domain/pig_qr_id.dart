@@ -1,6 +1,7 @@
 const pigQrSchemePrefix = 'feedsmart://pig/';
 
-String pigQrPayload(String pigQrId) => '$pigQrSchemePrefix$pigQrId';
+String pigQrPayload(String pigQrId) =>
+    '$pigQrSchemePrefix${Uri.encodeComponent(pigQrId)}';
 
 String? pigQrIdFromPayload(String rawPayload) {
   final payload = rawPayload.trim();
@@ -9,7 +10,15 @@ String? pigQrIdFromPayload(String rawPayload) {
   final lowerPayload = payload.toLowerCase();
   if (lowerPayload.startsWith(pigQrSchemePrefix)) {
     final id = payload.substring(pigQrSchemePrefix.length).trim();
-    return id.isEmpty ? null : Uri.decodeComponent(id);
+    if (id.isEmpty) return null;
+    try {
+      return Uri.decodeComponent(id);
+    } on FormatException {
+      // Older QR labels stored the ID without escaping it.
+      return id;
+    } on ArgumentError {
+      return id;
+    }
   }
 
   return payload;
