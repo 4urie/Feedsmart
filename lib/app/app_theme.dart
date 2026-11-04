@@ -123,11 +123,35 @@ class AppTheme {
       ),
       navigationBarTheme: NavigationBarThemeData(
         labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-        height: 68,
+        height: 70,
+        backgroundColor: cs.surface,
+        surfaceTintColor: Colors.transparent,
+        elevation: 3,
+        shadowColor: dark ? Colors.black26 : const Color(0x241B5E2F),
         indicatorColor: dark
             ? const Color(0xFF355B3D)
             : const Color(0xFFD5F3D8),
         indicatorShape: const StadiumBorder(),
+        iconTheme: WidgetStateProperty.resolveWith(
+          (states) => IconThemeData(
+            size: 22,
+            color: states.contains(WidgetState.selected)
+                ? cs.primary
+                : cs.onSurfaceVariant,
+          ),
+        ),
+        labelTextStyle: WidgetStateProperty.resolveWith(
+          (states) => TextStyle(
+            fontFamily: 'Poppins',
+            fontSize: 10,
+            fontWeight: states.contains(WidgetState.selected)
+                ? FontWeight.w700
+                : FontWeight.w500,
+            color: states.contains(WidgetState.selected)
+                ? cs.primary
+                : cs.onSurfaceVariant,
+          ),
+        ),
       ),
       dividerTheme: DividerThemeData(
         color: dark ? const Color(0xFF355B3D) : SwineTokens.border,
