@@ -27,22 +27,6 @@ class DashboardScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(currentUserProvider);
-    final sensorAsync = ref.watch(sensorReadingProvider);
-    final waterState = ref.watch(sharedWaterLevelProvider);
-    final waterLevel = waterState.valueOrNull;
-    final waterDemo = ref.watch(sharedWaterDemoModeProvider);
-    final farmTempAsync = ref.watch(farmTemperatureProvider);
-    final feedCurrentAsync = ref.watch(feedCurrentProvider);
-    final powerAsync = ref.watch(powerStatusProvider);
-    final connectionAsync = ref.watch(deviceConnectionStatusProvider);
-    final supabaseAlertsAsync = ref.watch(alertsProvider);
-    final pigs = ref
-        .watch(pigsNotifierProvider)
-        .where((p) => !p.isArchived)
-        .toList();
-    final activeCages = ref.watch(activeCagesCountProvider);
-    final healthReminders = ref.watch(healthRemindersNotifierProvider);
-    final service = ref.watch(mockIotServiceProvider);
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
 
@@ -93,147 +77,234 @@ class DashboardScreen extends ConsumerWidget {
       body: RefreshIndicator(
         onRefresh: () async =>
             await Future.delayed(const Duration(milliseconds: 400)),
-        child: sensorAsync.when(
-          loading: () => const Center(child: CircularProgressIndicator()),
-          error: (e, _) => Center(child: Text('Sensor error: $e')),
-          data: (reading) {
-            final feedWeightKg = feedCurrentAsync.value?.weightKg;
-            final feedCapacityKg = 50.0;
-            final feedLevelFromWeight = feedWeightKg == null
-                ? null
-                : ((feedWeightKg / feedCapacityKg) * 100)
-                      .clamp(0, 100)
-                      .toDouble();
-            final feedLevel = feedLevelFromWeight ?? reading.feedLevel;
-            final ambientTemp =
-                farmTempAsync.value?.ambientC ?? reading.temperature;
-            final critical = ambientTemp >= 38;
-            final coolingNeeded = ambientTemp >= 34;
-            final warm = ambientTemp >= 30 && ambientTemp < 34;
-            final analysis = AnalysisResult.analyze(
-              SensorReading(
-                feedLevel: reading.feedLevel,
-                waterLevel: waterLevel ?? reading.waterLevel,
-                temperature: ambientTemp,
-                objectTemperature: reading.objectTemperature,
-                airQualityPpm: 0,
-                timestamp: reading.timestamp,
-              ),
-              includeWater: waterLevel != null,
-            );
-            return ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                _DashboardHero(name: user?.username ?? 'Farmer'),
-                const SizedBox(height: 20),
-                const SectionHeader(title: 'Farm overview'),
-                _KpiRow(
-                  pigCount: pigs.length,
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            _DashboardHero(name: user?.username ?? 'Farmer'),
+            const SizedBox(height: 20),
+            const SectionHeader(title: 'Farm overview'),
+            Consumer(
+              builder: (context, ref, child) {
+                final pigCount = ref.watch(
+                  pigsNotifierProvider.select(
+                    (pigs) => pigs.where((p) => !p.isArchived).length,
+                  ),
+                );
+                final activeCages = ref.watch(activeCagesCountProvider);
+                final waterLevel = ref
+                    .watch(sharedWaterLevelProvider)
+                    .valueOrNull;
+                final waterDemo = ref.watch(sharedWaterDemoModeProvider);
+                final weight = ref.watch(
+                  feedCurrentProvider.select((v) => v.valueOrNull?.weightKg),
+                );
+                final feedLevel = weight == null
+                    ? ref.watch(
+                        sensorReadingProvider.select(
+                          (v) => v.valueOrNull?.feedLevel,
+                        ),
+                      )
+                    : (weight / 50 * 100).clamp(0, 100).toDouble();
+                if (feedLevel == null) {
+                  final sensor = ref.watch(sensorReadingProvider);
+                  if (sensor.hasError) {
+                    return Text('Sensor error: ${sensor.error}');
+                  }
+                  return const Center(child: CircularProgressIndicator());
+                }
+                return _KpiRow(
+                  pigCount: pigCount,
                   activeCages: activeCages,
                   feedLevel: feedLevel,
                   waterLevel: waterLevel,
                   waterDemo: waterDemo,
-                ),
-                const SizedBox(height: 20),
-                const SectionHeader(title: 'Quick access'),
-                _QuickAccess(
-                  canManagePigs: user?.can(UserPermission.managePigs) ?? false,
-                  canManageCages:
-                      user?.can(UserPermission.manageCages) ?? false,
-                  canManageFeeding:
-                      user?.can(UserPermission.manageFeeding) ?? false,
-                  canViewReports:
-                      user?.can(UserPermission.viewReports) ?? false,
-                ),
-                const SizedBox(height: 20),
-                const SectionHeader(title: 'Connected devices'),
-                const FeederConnectionsCard(),
-                const SizedBox(height: 14),
-                WaterTankCard(
+                );
+              },
+            ),
+            const SizedBox(height: 20),
+            const SectionHeader(title: 'Quick access'),
+            _QuickAccess(
+              canManagePigs: user?.can(UserPermission.managePigs) ?? false,
+              canManageCages: user?.can(UserPermission.manageCages) ?? false,
+              canManageFeeding:
+                  user?.can(UserPermission.manageFeeding) ?? false,
+              canViewReports: user?.can(UserPermission.viewReports) ?? false,
+            ),
+            const SizedBox(height: 20),
+            const SectionHeader(title: 'Connected devices'),
+            const FeederConnectionsCard(),
+            const SizedBox(height: 14),
+            Consumer(
+              builder: (context, ref, child) {
+                final waterState = ref.watch(sharedWaterLevelProvider);
+                final waterLevel = waterState.valueOrNull;
+                final waterDemo = ref.watch(sharedWaterDemoModeProvider);
+                return WaterTankCard(
                   level: waterLevel,
                   demo: waterDemo,
                   loading: waterState.isLoading,
-                ),
-                const SizedBox(height: 14),
+                );
+              },
+            ),
+            const SizedBox(height: 14),
 
-                // ── Power status banner ──────────────────────────────
-                powerAsync.when(
+            // ── Power status banner ──────────────────────────────
+            Consumer(
+              builder: (context, ref, child) {
+                final powerAsync = ref.watch(powerStatusProvider);
+                final connectionAsync = ref.watch(
+                  deviceConnectionStatusProvider,
+                );
+                return powerAsync.when(
                   loading: () => const SizedBox.shrink(),
                   error: (_, _) => const SizedBox.shrink(),
                   data: (power) => _FeederStatusCard(
                     power: power,
                     connection: connectionAsync.value,
                   ),
-                ),
-                const SizedBox(height: 14),
+                );
+              },
+            ),
+            const SizedBox(height: 14),
 
-                // ── Condition analysis banner ────────────────────────
-                _ConditionBanner(analysis: analysis),
-                const SizedBox(height: 14),
-
-                // ── Sensor grid ──────────────────────────────────────
-                SectionHeader(
-                  title: 'Live Sensors',
-                  trailing: TextButton.icon(
-                    icon: const Icon(Icons.sensors, size: 16),
-                    label: const Text('View All'),
-                    onPressed: () => context.go('/app/sensors'),
+            // ── Condition analysis banner ────────────────────────
+            Consumer(
+              builder: (context, ref, child) {
+                final sensor = ref.watch(sensorReadingProvider);
+                final waterLevel = ref
+                    .watch(sharedWaterLevelProvider)
+                    .valueOrNull;
+                final ambientTemp = ref.watch(
+                  farmTemperatureProvider.select(
+                    (v) => v.valueOrNull?.ambientC,
                   ),
-                ),
-                _SensorGrid(
-                  reading: reading,
-                  ambientTemp: ambientTemp,
-                  coolingNeeded: coolingNeeded,
-                  critical: critical,
-                  warm: warm,
-                  feedLevelOverride: feedLevelFromWeight,
-                ),
-                const SizedBox(height: 14),
-
-                // ── Recent alerts ────────────────────────────────────
-                SectionHeader(
-                  title: 'Active Alerts',
-                  trailing: TextButton.icon(
-                    icon: const Icon(Icons.notifications_outlined, size: 16),
-                    label: const Text('See All'),
-                    onPressed: () => context.go('/app/more/notifications'),
-                  ),
-                ),
-                ..._activeAlerts(
-                  mockAlerts: service.alerts
-                      .where((a) => a.type != AlertType.waterLow)
-                      .toList(),
-                  supabaseAlerts: supabaseAlertsAsync.value ?? const [],
-                  connection: connectionAsync.value,
-                ).take(3).map((a) => _AlertTile(alert: a)),
-
-                // ── Health reminders ────────────────────────────────
-                if (user?.can(UserPermission.viewHealthGuide) ?? false)
-                  Card(
-                    child: ListTile(
-                      leading: const Icon(Icons.event_available),
-                      title: const Text('Farm Reminders'),
-                      subtitle: const Text('Today, upcoming care and feeding'),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () => context.push('/app/more/reminders'),
+                );
+                return sensor.when(
+                  loading: () => const SizedBox.shrink(),
+                  error: (e, _) => Text('Sensor error: $e'),
+                  data: (reading) => _ConditionBanner(
+                    analysis: AnalysisResult.analyze(
+                      SensorReading(
+                        feedLevel: reading.feedLevel,
+                        waterLevel: waterLevel ?? reading.waterLevel,
+                        temperature: ambientTemp ?? reading.temperature,
+                        objectTemperature: reading.objectTemperature,
+                        airQualityPpm: 0,
+                        timestamp: reading.timestamp,
+                      ),
+                      includeWater: waterLevel != null,
                     ),
                   ),
-                if (healthReminders.isNotEmpty) ...[
-                  const SizedBox(height: 14),
-                  SectionHeader(
-                    title: 'Health Reminders',
-                    trailing: TextButton.icon(
-                      icon: const Icon(Icons.open_in_new, size: 16),
-                      label: const Text('Open Guide'),
-                      onPressed: () => context.go('/app/more/health'),
-                    ),
+                );
+              },
+            ),
+            const SizedBox(height: 14),
+
+            // ── Sensor grid ──────────────────────────────────────
+            SectionHeader(
+              title: 'Live Sensors',
+              trailing: TextButton.icon(
+                icon: const Icon(Icons.sensors, size: 16),
+                label: const Text('View All'),
+                onPressed: () => context.go('/app/sensors'),
+              ),
+            ),
+            Consumer(
+              builder: (context, ref, child) {
+                final sensor = ref.watch(sensorReadingProvider);
+                final temperature = ref.watch(
+                  farmTemperatureProvider.select(
+                    (v) => v.valueOrNull?.ambientC,
                   ),
-                  _HealthRemindersCard(reminders: healthReminders),
-                ],
-                const SizedBox(height: 8),
-              ],
-            );
-          },
+                );
+                final weight = ref.watch(
+                  feedCurrentProvider.select((v) => v.valueOrNull?.weightKg),
+                );
+                return sensor.when(
+                  loading: () =>
+                      const Center(child: CircularProgressIndicator()),
+                  error: (e, _) => Text('Sensor error: $e'),
+                  data: (reading) {
+                    final ambientTemp = temperature ?? reading.temperature;
+                    return _SensorGrid(
+                      reading: reading,
+                      ambientTemp: ambientTemp,
+                      coolingNeeded: ambientTemp >= 34,
+                      critical: ambientTemp >= 38,
+                      warm: ambientTemp >= 30 && ambientTemp < 34,
+                      feedLevelOverride: weight == null
+                          ? null
+                          : (weight / 50 * 100).clamp(0, 100).toDouble(),
+                    );
+                  },
+                );
+              },
+            ),
+            const SizedBox(height: 14),
+
+            // ── Recent alerts ────────────────────────────────────
+            SectionHeader(
+              title: 'Active Alerts',
+              trailing: TextButton.icon(
+                icon: const Icon(Icons.notifications_outlined, size: 16),
+                label: const Text('See All'),
+                onPressed: () => context.go('/app/more/notifications'),
+              ),
+            ),
+            Consumer(
+              builder: (context, ref, child) {
+                final service = ref.watch(mockIotServiceProvider);
+                final supabaseAlertsAsync = ref.watch(alertsProvider);
+                final connectionAsync = ref.watch(
+                  deviceConnectionStatusProvider,
+                );
+                return Column(
+                  children: _activeAlerts(
+                    mockAlerts: service.alerts
+                        .where((a) => a.type != AlertType.waterLow)
+                        .toList(),
+                    supabaseAlerts: supabaseAlertsAsync.value ?? const [],
+                    connection: connectionAsync.value,
+                  ).take(3).map((a) => _AlertTile(alert: a)).toList(),
+                );
+              },
+            ),
+
+            // ── Health reminders ────────────────────────────────
+            if (user?.can(UserPermission.viewHealthGuide) ?? false)
+              Card(
+                child: ListTile(
+                  leading: const Icon(Icons.event_available),
+                  title: const Text('Farm Reminders'),
+                  subtitle: const Text('Today, upcoming care and feeding'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => context.push('/app/more/reminders'),
+                ),
+              ),
+            Consumer(
+              builder: (context, ref, child) {
+                final healthReminders = ref.watch(
+                  healthRemindersNotifierProvider,
+                );
+                if (healthReminders.isEmpty) return const SizedBox.shrink();
+                return Column(
+                  children: [
+                    const SizedBox(height: 14),
+                    SectionHeader(
+                      title: 'Health Reminders',
+                      trailing: TextButton.icon(
+                        icon: const Icon(Icons.open_in_new, size: 16),
+                        label: const Text('Open Guide'),
+                        onPressed: () => context.go('/app/more/health'),
+                      ),
+                    ),
+                    _HealthRemindersCard(reminders: healthReminders),
+                  ],
+                );
+              },
+            ),
+            const SizedBox(height: 8),
+          ],
         ),
       ),
     );

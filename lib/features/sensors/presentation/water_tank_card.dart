@@ -74,7 +74,9 @@ class WaterTankCard extends StatelessWidget {
             Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                _TankGauge(value: value, color: waterColor),
+                RepaintBoundary(
+                  child: _TankGauge(value: value, color: waterColor),
+                ),
                 const SizedBox(width: 22),
                 Expanded(
                   child: Column(
@@ -195,6 +197,8 @@ class _TankGauge extends StatelessWidget {
                   child: Image.asset(
                     'assets/image/water container/Transparent Blue Drum with Black Lid.png',
                     fit: BoxFit.contain,
+                    cacheWidth: (110 * MediaQuery.devicePixelRatioOf(context))
+                        .ceil(),
                   ),
                 ),
                 if (value == null)

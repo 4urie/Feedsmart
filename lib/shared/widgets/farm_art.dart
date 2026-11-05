@@ -43,6 +43,7 @@ class FarmArt extends StatelessWidget {
     'assets/image/swinesense/${asset.name}.png',
     width: width,
     height: height,
+    cacheWidth: (width * MediaQuery.devicePixelRatioOf(context)).ceil(),
     fit: BoxFit.contain,
     semanticLabel: semanticLabel,
     excludeFromSemantics: semanticLabel == null,
