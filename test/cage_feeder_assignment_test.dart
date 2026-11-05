@@ -8,6 +8,48 @@ import 'package:http/testing.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 void main() {
+  for (final failSave in [false, true]) {
+    test('moves legacy Feeder 1 alias; failed save=$failSave', () async {
+      final requests = <http.Request>[];
+      final client = SupabaseClient(
+        'https://test.invalid',
+        'test-anon',
+        httpClient: MockClient((request) async {
+          requests.add(request);
+          final body = switch (requests.length) {
+            1 => '[{"id":"old-cage","feeder_id":"feeder_1"}]',
+            2 => '[{"id":"old-cage"}]',
+            3 => failSave ? '[]' : '[{"id":"new-cage","feeder_id":"feeder1"}]',
+            _ => '[]',
+          };
+          return http.Response(
+            body,
+            200,
+            request: request,
+            headers: {'content-type': 'application/json'},
+          );
+        }),
+      );
+      addTearDown(client.dispose);
+      final result = SupabaseCagesRepository(
+        client,
+      ).assignFeeder('new-cage', 'feeder1');
+      if (failSave) {
+        await expectLater(result, throwsStateError);
+        expect(jsonDecode(requests.last.body), {'feeder_id': 'feeder_1'});
+        expect(requests.last.url.queryParameters['id'], 'eq.old-cage');
+      } else {
+        await result;
+        expect(jsonDecode(requests.last.body), {'feeder_id': 'feeder1'});
+      }
+      expect(
+        requests.first.url.queryParameters['feeder_id'],
+        'in.("feeder1","feeder_1")',
+      );
+      expect(requests[1].url.queryParameters['feeder_id'], 'eq.feeder_1');
+    });
+  }
+
   test('loads cages and pig assignments without a database relationship', () async {
     final client = SupabaseClient(
       'https://test.invalid',

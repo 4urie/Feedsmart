@@ -1,6 +1,7 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../domain/cage.dart';
+import '../../feeding/domain/feeder_target.dart';
 
 class SupabaseCagesRepository {
   SupabaseCagesRepository(this._client);
@@ -59,18 +60,30 @@ class SupabaseCagesRepository {
 
   Future<void> assignFeeder(String cageId, String? feederId) async {
     String? previousCageId;
+    String? previousFeederId;
     if (feederId != null) {
+      final aliases = FeederTarget.fromId(feederId)?.number == 1
+          ? ['feeder1', 'feeder_1']
+          : [feederId];
       final owners = await _client
           .from(tableName)
-          .select('id')
-          .eq('feeder_id', feederId);
-      if (owners.isNotEmpty && owners.first['id'] != cageId) {
-        previousCageId = owners.first['id'] as String;
+          .select('id, feeder_id')
+          .inFilter('feeder_id', aliases);
+      final otherOwners = owners.where((row) => row['id'] != cageId).toList();
+      if (otherOwners.length > 1) {
+        throw StateError(
+          'Multiple cages have this feeder. Resolve duplicate assignments first.',
+        );
+      }
+      if (otherOwners.isNotEmpty) {
+        previousCageId = otherOwners.first['id'] as String;
+        previousFeederId =
+            otherOwners.first['feeder_id'] as String? ?? feederId;
         final cleared = await _client
             .from(tableName)
             .update({'feeder_id': null})
             .eq('id', previousCageId)
-            .eq('feeder_id', feederId)
+            .eq('feeder_id', previousFeederId)
             .select('id');
         if (cleared.isEmpty) {
           throw StateError(
@@ -97,7 +110,7 @@ class SupabaseCagesRepository {
       if (previousCageId != null) {
         await _client
             .from(tableName)
-            .update({'feeder_id': feederId})
+            .update({'feeder_id': previousFeederId})
             .eq('id', previousCageId)
             .isFilter('feeder_id', null);
       }

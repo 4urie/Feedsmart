@@ -1,5 +1,13 @@
 # FeedSmart Supabase Setup
 
+For feeder assignment failures on caretaker accounts, apply
+[`fix_cage_feeder_assignment.sql`](fix_cage_feeder_assignment.sql) in SQL Editor.
+The app allows both roles to manage cages, but older databases allow only admins
+to update them. This migration adds an active-operator update policy without
+changing cage assignments or sending hardware commands. Feeder 1's database
+device ID is `esp32_1`; cage assignments use `feeder1` (legacy `feeder_1` is also
+recognized). A missing/recent heartbeat is separate from assignment permission.
+
 For the ESP32 #1 shared water sensor, run `add_current_water_level.sql` on an existing database before uploading the updated firmware.
 
 For immutable metric history and daily encrypted backups, apply

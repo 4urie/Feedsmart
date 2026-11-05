@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/supabase_config.dart';
 import '../domain/cage.dart';
 import 'supabase_cages_repository.dart';
+import '../../feeding/domain/feeder_target.dart';
 
 List<Cage> _seedCages() => [
   const Cage(
@@ -107,7 +108,11 @@ class CagesNotifier extends StateNotifier<List<Cage>> {
       for (final current in state)
         if (current.id == cage.id)
           updated
-        else if (feederId != null && current.feederId == feederId)
+        else if (feederId != null &&
+            (current.feederId == feederId ||
+                (FeederTarget.fromId(feederId) != null &&
+                    FeederTarget.fromId(current.feederId)?.deviceId ==
+                        FeederTarget.fromId(feederId)?.deviceId)))
           current.copyWith(clearFeederId: true)
         else
           current,

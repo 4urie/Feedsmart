@@ -1113,6 +1113,18 @@
   using (public.current_user_role() = 'admin')
   with check (public.current_user_role() = 'admin');
 
+  drop policy if exists "Active operators update cages" on public.cages;
+  create policy "Active operators update cages"
+  on public.cages for update to authenticated
+  using (exists (
+    select 1 from public.profiles
+    where id = auth.uid() and is_active and role in ('admin', 'caretaker')
+  ))
+  with check (exists (
+    select 1 from public.profiles
+    where id = auth.uid() and is_active and role in ('admin', 'caretaker')
+  ));
+
   drop policy if exists "Authenticated users read pigs" on public.pigs;
   create policy "Authenticated users read pigs"
   on public.pigs for select
