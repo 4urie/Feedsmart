@@ -153,11 +153,15 @@ class _AddEditPigScreenState extends ConsumerState<AddEditPigScreen> {
       );
     }
 
-    // Sync cage assignment
+    // Pig persistence already writes cage_id; update both cage lists locally.
     if (_selectedCageId != null) {
       ref
           .read(cagesNotifierProvider.notifier)
-          .assignPig(_selectedCageId!, pig.rfid);
+          .assignPig(_selectedCageId!, pig.rfid, persist: false);
+    } else {
+      ref
+          .read(cagesNotifierProvider.notifier)
+          .unassignPig(pig.rfid, persist: false);
     }
 
     ScaffoldMessenger.of(context).showSnackBar(

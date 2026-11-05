@@ -277,20 +277,35 @@ class CagesNotifier extends StateNotifier<List<Cage>> {
     unawaited(_deleteRemoteCage(id));
   }
 
-  void assignPig(String cageId, String pigRfid) {
-    if (findById(cageId)?.isArchived == true) {
+  void assignPig(String cageId, String pigRfid, {bool persist = true}) {
+    final target = findById(cageId);
+    if (target == null) {
+      throw StateError('Cage not found. Refresh and try again.');
+    }
+    if (target.isArchived) {
       throw StateError('Restore this cage before assigning pigs.');
     }
     state = [
       for (final c in state)
-        if (c.id == cageId && !c.assignedPigIds.contains(pigRfid))
-          c.copyWith(assignedPigIds: [...c.assignedPigIds, pigRfid])
+        if (c.id == cageId)
+          c.copyWith(
+            assignedPigIds: [
+              ...c.assignedPigIds.where((id) => id != pigRfid),
+              pigRfid,
+            ],
+          )
+        else if (c.assignedPigIds.contains(pigRfid))
+          c.copyWith(
+            assignedPigIds: c.assignedPigIds
+                .where((id) => id != pigRfid)
+                .toList(),
+          )
         else
           c,
     ];
     if (_repository == null) {
       unawaited(_savePigAssignments());
-    } else {
+    } else if (persist) {
       unawaited(_repository.assignPig(cageId, pigRfid));
     }
   }
