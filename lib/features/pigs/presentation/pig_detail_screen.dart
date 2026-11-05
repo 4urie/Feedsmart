@@ -69,7 +69,7 @@ class _PigDetailView extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    final cages = ref.watch(cagesNotifierProvider);
+    final cages = ref.watch(activeCagesProvider);
     final cageName = _cageName(cages);
     final user = ref.watch(currentUserProvider);
     final canManage = user?.can(UserPermission.managePigs) ?? false;

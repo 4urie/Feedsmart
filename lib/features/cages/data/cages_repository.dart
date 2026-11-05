@@ -8,6 +8,7 @@ import '../../../core/supabase_config.dart';
 import '../domain/cage.dart';
 import 'supabase_cages_repository.dart';
 import '../../feeding/domain/feeder_target.dart';
+import '../../iot/iot_providers.dart';
 
 List<Cage> _seedCages() => [
   const Cage(
@@ -50,16 +51,18 @@ List<Cage> _seedCages() => [
 ];
 
 class CagesNotifier extends StateNotifier<List<Cage>> {
-  CagesNotifier(this._repository)
+  CagesNotifier(this._repository, {this.isFeeding})
     : super(_repository == null ? _seedCages() : []) {
     _initialLoad = _repository == null
         ? _loadLocalAssignments()
         : loadRemoteCages();
   }
 
+  static const _archiveKey = 'feedsmart_cage_archives';
   static const _localAssignmentsKey = 'feedsmart_cage_feeder_assignments';
   static const _localPigAssignmentsKey = 'feedsmart_cage_pig_assignments';
   final SupabaseCagesRepository? _repository;
+  final bool Function()? isFeeding;
   late final Future<void> _initialLoad;
   Object? lastSyncError;
   bool remoteLoadComplete = false;
@@ -80,6 +83,73 @@ class CagesNotifier extends StateNotifier<List<Cage>> {
     }
   }
 
+  Future<void> setArchived(
+    String id, {
+    required bool archived,
+    String reason = '',
+  }) async {
+    await _initialLoad;
+    final cage = findById(id);
+    if (cage == null) {
+      throw StateError('Cage not found. Refresh and try again.');
+    }
+    if (cage.isArchived == archived) return;
+    final trimmed = reason.trim();
+    if (archived) {
+      if (trimmed.isEmpty || trimmed.length > 500) {
+        throw StateError('Enter an archive reason of 1 to 500 characters.');
+      }
+      if (!cage.isEmpty) {
+        throw StateError('Move all pigs out before archiving.');
+      }
+      if (cage.feederId != null) {
+        throw StateError('Unassign the feeder before archiving.');
+      }
+    }
+    final prefs = await SharedPreferences.getInstance();
+    if (archived) {
+      if (_repository == null && isFeeding?.call() == true) {
+        throw StateError(
+          'Wait for the current feeding to finish before archiving.',
+        );
+      }
+      final schedules =
+          jsonDecode(prefs.getString('feedsmart_feeding_schedules') ?? '[]')
+              as List;
+      if (schedules.any((s) => s['cageId'] == id && s['enabled'] == true)) {
+        throw StateError(
+          'Disable feeding schedules for this cage before archiving.',
+        );
+      }
+    }
+    final updated = _repository != null
+        ? await _repository.setArchived(cage, archived, trimmed)
+        : cage.copyWith(
+            isArchived: archived,
+            archiveReason: archived ? trimmed : null,
+            archivedAt: archived ? DateTime.now() : null,
+          );
+    if (_repository == null) {
+      final records =
+          jsonDecode(prefs.getString(_archiveKey) ?? '{}')
+              as Map<String, dynamic>;
+      records[id] = {
+        'isArchived': updated.isArchived,
+        'reason': updated.archiveReason,
+        'at': updated.archivedAt?.toIso8601String(),
+      };
+      if (!await prefs.setString(_archiveKey, jsonEncode(records))) {
+        throw StateError('Could not save the cage archive. Try again.');
+      }
+    }
+    if (mounted) {
+      state = [
+        for (final c in state)
+          if (c.id == id) updated else c,
+      ];
+    }
+  }
+
   void addCage(Cage cage) {
     state = [...state, cage];
     unawaited(_persistCage(cage));
@@ -96,6 +166,9 @@ class CagesNotifier extends StateNotifier<List<Cage>> {
   Future<void> assignFeeder(Cage cage, String? feederId) async {
     await _initialLoad;
     final currentCage = findById(cage.id) ?? cage;
+    if (currentCage.isArchived) {
+      throw StateError('Restore this cage before assigning a feeder.');
+    }
     final updated = currentCage.copyWith(
       feederId: feederId,
       clearFeederId: feederId == null,
@@ -134,6 +207,28 @@ class CagesNotifier extends StateNotifier<List<Cage>> {
 
   Future<void> _loadLocalAssignments() async {
     final preferences = await SharedPreferences.getInstance();
+    try {
+      final records =
+          jsonDecode(preferences.getString(_archiveKey) ?? '{}')
+              as Map<String, dynamic>;
+      state = [
+        for (final c in state)
+          if (records[c.id] is Map)
+            c.copyWith(
+              isArchived: records[c.id]['isArchived'] == true,
+              archiveReason: records[c.id]['reason'] as String?,
+              archivedAt: DateTime.tryParse(
+                records[c.id]['at'] as String? ?? '',
+              ),
+            )
+          else
+            c,
+      ];
+    } on FormatException {
+      /* Keep existing state. */
+    } on TypeError {
+      /* Keep existing state. */
+    }
     final pigAssignments = preferences.getString(_localPigAssignmentsKey);
     if (pigAssignments != null) {
       try {
@@ -183,6 +278,9 @@ class CagesNotifier extends StateNotifier<List<Cage>> {
   }
 
   void assignPig(String cageId, String pigRfid) {
+    if (findById(cageId)?.isArchived == true) {
+      throw StateError('Restore this cage before assigning pigs.');
+    }
     state = [
       for (final c in state)
         if (c.id == cageId && !c.assignedPigIds.contains(pigRfid))
@@ -263,9 +361,20 @@ final supabaseCagesRepositoryProvider = Provider<SupabaseCagesRepository?>((
 });
 
 final cagesNotifierProvider = StateNotifierProvider<CagesNotifier, List<Cage>>(
-  (ref) => CagesNotifier(ref.watch(supabaseCagesRepositoryProvider)),
+  (ref) => CagesNotifier(
+    ref.watch(supabaseCagesRepositoryProvider),
+    isFeeding: () => ref.read(mockIotServiceProvider).feederMotorOn,
+  ),
 );
 
 final activeCagesCountProvider = Provider<int>((ref) {
-  return ref.watch(cagesNotifierProvider).where((c) => c.occupancy > 0).length;
+  return ref
+      .watch(cagesNotifierProvider)
+      .where((c) => !c.isArchived && c.occupancy > 0)
+      .length;
 });
+
+final activeCagesProvider = Provider<List<Cage>>(
+  (ref) =>
+      ref.watch(cagesNotifierProvider).where((c) => !c.isArchived).toList(),
+);

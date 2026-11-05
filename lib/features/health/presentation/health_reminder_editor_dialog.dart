@@ -26,7 +26,7 @@ Future<void> showHealthReminderEditor(
       .read(pigsNotifierProvider)
       .where((p) => !p.isArchived)
       .toList();
-  final cages = ref.read(cagesNotifierProvider);
+  final cages = ref.read(activeCagesProvider);
   final catalog = await ref.read(healthGuideCatalogProvider.future);
   if (!context.mounted) return;
 

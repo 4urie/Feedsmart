@@ -61,6 +61,7 @@ class FeedingAnalyticsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final service = ref.watch(mockIotServiceProvider);
     final cages = ref.watch(cagesNotifierProvider);
+    final activeCages = cages.where((c) => !c.isArchived).toList();
     final sensorAsync = ref.watch(sensorReadingProvider);
     final feedHistoryAsync = ref.watch(feedHistoryProvider);
     final feedCurrentAsync = ref.watch(feedCurrentProvider);
@@ -182,12 +183,12 @@ class FeedingAnalyticsScreen extends ConsumerWidget {
 
           // ── Feeding control + schedule management ────────────────
           const FeederConnectionsCard(),
-          for (final cage in cages.where((cage) => cage.feederId != null))
+          for (final cage in activeCages.where((cage) => cage.feederId != null))
             FeederControlCard(
               key: ValueKey('${cage.id}:${cage.feederId}'),
               cage: cage,
             ),
-          if (!cages.any((cage) => cage.feederId != null))
+          if (!activeCages.any((cage) => cage.feederId != null))
             const Text('Open a cage and assign its feeder to enable feeding.'),
           const SizedBox(height: 14),
           _FeedingSchedulesCard(
@@ -197,13 +198,13 @@ class FeedingAnalyticsScreen extends ConsumerWidget {
               context,
               service,
               activityRepository: ref.read(activityRepositoryProvider),
-              cages: cages,
+              cages: activeCages,
             ),
             onEdit: (schedule) => _showScheduleEditor(
               context,
               service,
               activityRepository: ref.read(activityRepositoryProvider),
-              cages: cages,
+              cages: activeCages,
               existing: schedule,
             ),
             onDelete: (schedule) => _confirmDeleteSchedule(
@@ -212,10 +213,33 @@ class FeedingAnalyticsScreen extends ConsumerWidget {
               ref.read(activityRepositoryProvider),
               schedule,
             ),
-            onToggle: (schedule, enabled) {
-              service.upsertFeedingSchedule(
-                schedule.copyWith(enabled: enabled),
-              );
+            onToggle: (schedule, enabled) async {
+              if (enabled && !activeCages.any((c) => c.id == schedule.cageId)) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text(
+                      'Restore this cage before enabling its schedule.',
+                    ),
+                  ),
+                );
+                return;
+              }
+              try {
+                await service.upsertFeedingSchedule(
+                  schedule.copyWith(enabled: enabled),
+                );
+              } catch (_) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        'Could not save the schedule. Refresh cages and try again.',
+                      ),
+                    ),
+                  );
+                }
+                return;
+              }
               unawaited(
                 ref
                     .read(activityRepositoryProvider)
@@ -961,6 +985,19 @@ Future<void> _showScheduleEditor(
   required List<Cage> cages,
   FeedingSchedule? existing,
 }) async {
+  if (cages.isEmpty ||
+      (existing != null && !cages.any((c) => c.id == existing.cageId))) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(
+          'Restore the cage or choose an active cage before editing schedules.',
+        ),
+      ),
+    );
+    return;
+  }
+  bool saving = false;
+  String? saveError;
   final formKey = GlobalKey<FormState>();
   final nameController = TextEditingController(text: existing?.name ?? '');
   final gramsController = TextEditingController(
@@ -990,6 +1027,7 @@ Future<void> _showScheduleEditor(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    if (saveError != null) Text(saveError!),
                     TextFormField(
                       controller: nameController,
                       decoration: const InputDecoration(
@@ -1094,48 +1132,70 @@ Future<void> _showScheduleEditor(
             ),
             actions: [
               TextButton(
-                onPressed: () => Navigator.of(dialogContext).pop(),
+                onPressed: saving
+                    ? null
+                    : () => Navigator.of(dialogContext).pop(),
                 child: const Text('Cancel'),
               ),
               FilledButton(
-                onPressed: () {
-                  if (formKey.currentState!.validate()) {
-                    Navigator.of(dialogContext).pop();
-                    final schedule = FeedingSchedule(
-                      id:
-                          existing?.id ??
-                          DateTime.now().millisecondsSinceEpoch.toString(),
-                      name: nameController.text.trim(),
-                      cageId: selectedCageId,
-                      hour: selectedTime.hour,
-                      minute: selectedTime.minute,
-                      grams: int.parse(gramsController.text.trim()),
-                      durationSeconds: double.parse(
-                        durationController.text.trim(),
-                      ),
-                      enabled: enabled,
-                    );
-                    service.upsertFeedingSchedule(schedule);
-                    unawaited(
-                      activityRepository.recordAudit(
-                        action: existing == null
-                            ? 'create_feeding_schedule'
-                            : 'update_feeding_schedule',
-                        entityType: 'feeding_schedule',
-                        entityId: schedule.id,
-                        entityName: schedule.name,
-                        details: {
-                          'hour': schedule.hour,
-                          'minute': schedule.minute,
-                          'cage_id': schedule.cageId,
-                          'grams': schedule.grams,
-                          'duration_seconds': schedule.durationSeconds,
-                          'enabled': schedule.enabled,
-                        },
-                      ),
-                    );
-                  }
-                },
+                onPressed: saving
+                    ? null
+                    : () async {
+                        if (formKey.currentState!.validate()) {
+                          setState(() {
+                            saving = true;
+                            saveError = null;
+                          });
+                          final schedule = FeedingSchedule(
+                            id:
+                                existing?.id ??
+                                DateTime.now().millisecondsSinceEpoch
+                                    .toString(),
+                            name: nameController.text.trim(),
+                            cageId: selectedCageId,
+                            hour: selectedTime.hour,
+                            minute: selectedTime.minute,
+                            grams: int.parse(gramsController.text.trim()),
+                            durationSeconds: double.parse(
+                              durationController.text.trim(),
+                            ),
+                            enabled: enabled,
+                          );
+                          try {
+                            await service.upsertFeedingSchedule(schedule);
+                          } catch (_) {
+                            if (dialogContext.mounted) {
+                              setState(() {
+                                saving = false;
+                                saveError =
+                                    'Could not save. Refresh cages and try again.';
+                              });
+                            }
+                            return;
+                          }
+                          if (dialogContext.mounted) {
+                            Navigator.of(dialogContext).pop();
+                          }
+                          unawaited(
+                            activityRepository.recordAudit(
+                              action: existing == null
+                                  ? 'create_feeding_schedule'
+                                  : 'update_feeding_schedule',
+                              entityType: 'feeding_schedule',
+                              entityId: schedule.id,
+                              entityName: schedule.name,
+                              details: {
+                                'hour': schedule.hour,
+                                'minute': schedule.minute,
+                                'cage_id': schedule.cageId,
+                                'grams': schedule.grams,
+                                'duration_seconds': schedule.durationSeconds,
+                                'enabled': schedule.enabled,
+                              },
+                            ),
+                          );
+                        }
+                      },
                 child: Text(existing == null ? 'Add' : 'Save'),
               ),
             ],

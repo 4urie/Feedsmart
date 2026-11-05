@@ -33,6 +33,9 @@ class SupabaseCagesRepository {
 
       return Cage(
         id: cageId,
+        isArchived: data['is_archived'] == true,
+        archiveReason: data['archive_reason'] as String?,
+        archivedAt: DateTime.tryParse(data['archived_at']?.toString() ?? ''),
         name: data['name'] as String? ?? '',
         feederId: data['feeder_id'] as String?,
         capacity: data['capacity'] as int? ?? 0,
@@ -43,6 +46,28 @@ class SupabaseCagesRepository {
         dailyWaterTargetMl: data['daily_water_target_ml'] as int? ?? 0,
       );
     }).toList();
+  }
+
+  Future<Cage> setArchived(Cage cage, bool archived, String reason) async {
+    final rows = await _client
+        .from(tableName)
+        .update({
+          'is_archived': archived,
+          if (archived) 'archive_reason': reason,
+        })
+        .eq('id', cage.id)
+        .select('is_archived, archive_reason, archived_at');
+    if (rows.length != 1 || rows.first['is_archived'] != archived) {
+      throw StateError(
+        'Cage not found or update denied. Refresh and check your permissions.',
+      );
+    }
+    final row = rows.first;
+    return cage.copyWith(
+      isArchived: archived,
+      archiveReason: row['archive_reason'] as String?,
+      archivedAt: DateTime.tryParse(row['archived_at']?.toString() ?? ''),
+    );
   }
 
   Future<void> upsertCage(Cage cage) async {

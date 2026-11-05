@@ -230,6 +230,11 @@ class MockIotService extends ChangeNotifier {
   }
 
   Future<void> upsertFeedingSchedule(FeedingSchedule schedule) async {
+    if (SupabaseConfig.client == null &&
+        schedule.enabled &&
+        await _isCageArchived(schedule.cageId)) {
+      throw StateError('Restore this cage before scheduling feeding.');
+    }
     final index = _feedingSchedules.indexWhere((s) => s.id == schedule.id);
     if (index == -1) {
       _feedingSchedules.insert(0, schedule);
@@ -253,7 +258,12 @@ class MockIotService extends ChangeNotifier {
     double durationSeconds = 5,
   }) async {
     final client = SupabaseConfig.client;
-    if (client == null) return _motorOn ? 'Feeder is already running.' : null;
+    if (client == null) {
+      if (cageId != null && await _isCageArchived(cageId)) {
+        return 'Restore this cage before feeding.';
+      }
+      return _motorOn ? 'Feeder is already running.' : null;
+    }
     if (cageId == null) return 'Choose a cage before feeding.';
     try {
       await FeederRepository(client).enqueue(
@@ -268,6 +278,13 @@ class MockIotService extends ChangeNotifier {
     } catch (_) {
       return 'Could not confirm the command. Refresh feeder status before retrying.';
     }
+  }
+
+  Future<bool> _isCageArchived(String cageId) async {
+    final prefs = await SharedPreferences.getInstance();
+    final records =
+        jsonDecode(prefs.getString('feedsmart_cage_archives') ?? '{}') as Map;
+    return records[cageId] is Map && records[cageId]['isArchived'] == true;
   }
 
   void feedNow({
@@ -637,8 +654,7 @@ class MockIotService extends ChangeNotifier {
     final entries = [
       HistoryEntry(
         type: HistoryType.sensorReading,
-        message:
-            'Feed 82% | Shared water 74% | Temp 27.4°C | Air Quality 210',
+        message: 'Feed 82% | Shared water 74% | Temp 27.4°C | Air Quality 210',
         timestamp: now.subtract(const Duration(minutes: 5)),
       ),
       HistoryEntry(
@@ -663,8 +679,7 @@ class MockIotService extends ChangeNotifier {
       ),
       HistoryEntry(
         type: HistoryType.sensorReading,
-        message:
-            'Feed 90% | Shared water 82% | Temp 26.1°C | Air Quality 82',
+        message: 'Feed 90% | Shared water 82% | Temp 26.1°C | Air Quality 82',
         timestamp: now.subtract(const Duration(hours: 2)),
       ),
       HistoryEntry(
@@ -674,8 +689,7 @@ class MockIotService extends ChangeNotifier {
       ),
       HistoryEntry(
         type: HistoryType.sensorReading,
-        message:
-            'Feed 95% | Water 88% | Temp 25.6°C | Air Quality 35',
+        message: 'Feed 95% | Water 88% | Temp 25.6°C | Air Quality 35',
         timestamp: now.subtract(const Duration(hours: 4)),
       ),
       HistoryEntry(

@@ -2,6 +2,9 @@
 class Cage {
   final String id;
   final String name;
+  final bool isArchived;
+  final String? archiveReason;
+  final DateTime? archivedAt;
   final String? feederId;
 
   /// Maximum number of pigs this cage can hold.
@@ -25,6 +28,9 @@ class Cage {
   const Cage({
     required this.id,
     required this.name,
+    this.isArchived = false,
+    this.archiveReason,
+    this.archivedAt,
     this.feederId,
     required this.capacity,
     this.assignedPigIds = const [],
@@ -44,6 +50,9 @@ class Cage {
   Cage copyWith({
     String? id,
     String? name,
+    bool? isArchived,
+    String? archiveReason,
+    DateTime? archivedAt,
     String? feederId,
     bool clearFeederId = false,
     int? capacity,
@@ -55,6 +64,9 @@ class Cage {
   }) => Cage(
     id: id ?? this.id,
     name: name ?? this.name,
+    isArchived: isArchived ?? this.isArchived,
+    archiveReason: archiveReason ?? this.archiveReason,
+    archivedAt: archivedAt ?? this.archivedAt,
     feederId: clearFeederId ? null : feederId ?? this.feederId,
     capacity: capacity ?? this.capacity,
     assignedPigIds: assignedPigIds ?? this.assignedPigIds,

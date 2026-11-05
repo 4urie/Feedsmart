@@ -1,5 +1,21 @@
 # FeedSmart Supabase Setup
 
+## Cage archive and restore
+
+Apply `fix_cage_feeder_assignment.sql`, then
+[`cage_archive_migration.sql`](cage_archive_migration.sql), including on newly
+created databases after the base schema. Do not rerun `schema.sql` on an existing
+database. The migration has not been applied automatically by the app.
+
+Active admins and caretakers can archive an empty, unassigned cage with a required
+reason (1–500 characters). Disable its feeding schedules and finish pending
+feeding commands first. Open **Cage Management → Archived cages** to view the
+reason/date and restore. Restore keeps the last archive reason/date and does not
+restore assignments or enable schedules. Supabase retains every archive/restore
+event in `cage_archive_events`; demo mode persists the most recent archive locally.
+Existing feed history is kept. Archived cages cannot receive new pigs, feeders,
+enabled schedules, or pending feeding commands.
+
 For feeder assignment failures on caretaker accounts, apply
 [`fix_cage_feeder_assignment.sql`](fix_cage_feeder_assignment.sql) in SQL Editor.
 The app allows both roles to manage cages, but older databases allow only admins

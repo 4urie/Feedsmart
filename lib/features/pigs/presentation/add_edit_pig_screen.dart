@@ -171,7 +171,7 @@ class _AddEditPigScreenState extends ConsumerState<AddEditPigScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final cages = ref.watch(cagesNotifierProvider);
+    final cages = ref.watch(activeCagesProvider);
 
     return Scaffold(
       appBar: AppBar(

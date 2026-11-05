@@ -8,17 +8,32 @@ import '../../../features/iot/iot_providers.dart';
 import '../../../shared/widgets/empty_state.dart';
 import '../../sensors/presentation/shared_water_card.dart';
 
-class CagesScreen extends ConsumerWidget {
+class CagesScreen extends ConsumerStatefulWidget {
   const CagesScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final cages = ref.watch(cagesNotifierProvider);
+  ConsumerState<CagesScreen> createState() => _CagesScreenState();
+}
+
+class _CagesScreenState extends ConsumerState<CagesScreen> {
+  bool showArchived = false;
+  @override
+  Widget build(BuildContext context) {
+    final allCages = ref.watch(cagesNotifierProvider);
+    final cages = allCages.where((c) => c.isArchived == showArchived).toList();
     final cagesNotifier = ref.read(cagesNotifierProvider.notifier);
     final sensorAsync = ref.watch(sensorReadingProvider);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Cage Management')),
+      appBar: AppBar(
+        title: Text(showArchived ? 'Archived Cages' : 'Cage Management'),
+        actions: [
+          TextButton(
+            onPressed: () => setState(() => showArchived = !showArchived),
+            child: Text(showArchived ? 'Active cages' : 'Archived cages'),
+          ),
+        ],
+      ),
       body: cages.isEmpty
           ? !cagesNotifier.remoteLoadComplete &&
                     ref.read(supabaseCagesRepositoryProvider) != null
@@ -47,6 +62,19 @@ class CagesScreen extends ConsumerWidget {
                     icon: Icons.grid_view_rounded,
                     title: 'No cages found',
                   )
+          : showArchived
+          ? ListView.builder(
+              padding: const EdgeInsets.all(16),
+              itemCount: cages.length,
+              itemBuilder: (context, i) => Card(
+                child: ListTile(
+                  title: Text(cages[i].name),
+                  subtitle: Text(cages[i].archiveReason ?? ''),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => context.push('/app/cages/${cages[i].id}'),
+                ),
+              ),
+            )
           : sensorAsync.when(
               loading: () => const Center(child: CircularProgressIndicator()),
               error: (e, _) => Center(child: Text('$e')),

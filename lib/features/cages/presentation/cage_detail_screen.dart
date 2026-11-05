@@ -1,3 +1,6 @@
+import 'cage_archive_dialog.dart';
+import '../../auth/presentation/auth_providers.dart';
+import '../../auth/domain/user_permission.dart';
 import 'package:feedsmart/shared/widgets/farm_art.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -44,6 +47,9 @@ class _CageDetailView extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final canManage =
+        ref.watch(currentUserProvider)?.can(UserPermission.manageCages) ??
+        false;
     final allPigs = ref.watch(pigsNotifierProvider);
     final assignedPigs = allPigs
         .where((p) => cage.assignedPigIds.contains(p.rfid))
@@ -53,21 +59,45 @@ class _CageDetailView extends ConsumerWidget {
       appBar: AppBar(
         title: Text(cage.name),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.edit_outlined),
-            tooltip: 'Assign feeder',
-            onPressed: () => _showFeederDialog(context, ref),
-          ),
-          IconButton(
-            icon: const Icon(Icons.person_add_outlined),
-            tooltip: 'Assign pig',
-            onPressed: () => _showAssignDialog(context, ref, allPigs),
-          ),
+          if (canManage)
+            IconButton(
+              tooltip: cage.isArchived ? 'Restore cage' : 'Archive cage',
+              icon: Icon(
+                cage.isArchived
+                    ? Icons.unarchive_outlined
+                    : Icons.archive_outlined,
+              ),
+              onPressed: () => showDialog<void>(
+                context: context,
+                builder: (_) => CageArchiveDialog(cage: cage),
+              ),
+            ),
+          if (canManage && !cage.isArchived)
+            IconButton(
+              icon: const Icon(Icons.edit_outlined),
+              tooltip: 'Assign feeder',
+              onPressed: () => _showFeederDialog(context, ref),
+            ),
+          if (canManage && !cage.isArchived)
+            IconButton(
+              icon: const Icon(Icons.person_add_outlined),
+              tooltip: 'Assign pig',
+              onPressed: () => _showAssignDialog(context, ref, allPigs),
+            ),
         ],
       ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          if (cage.archivedAt != null)
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text(
+                  '${cage.isArchived ? "Archived" : "Last archived"}: ${cage.archivedAt!.toLocal().toString().split(".").first}\nReason: ${cage.archiveReason ?? ""}',
+                ),
+              ),
+            ),
           Card(
             color: cs.primaryContainer,
             child: Padding(
@@ -129,10 +159,11 @@ class _CageDetailView extends ConsumerWidget {
             unit: 'g',
           ),
           const SizedBox(height: 14),
-          FeederControlCard(
-            key: ValueKey('${cage.id}:${cage.feederId}'),
-            cage: cage,
-          ),
+          if (!cage.isArchived)
+            FeederControlCard(
+              key: ValueKey('${cage.id}:${cage.feederId}'),
+              cage: cage,
+            ),
           const SizedBox(height: 14),
           SectionHeader(title: 'Assigned Pigs (${assignedPigs.length})'),
           if (assignedPigs.isEmpty)
