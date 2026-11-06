@@ -64,7 +64,7 @@ class AnalysisResult {
       reasons.add(
         includeWater
             ? 'All readings within safe range'
-            : 'Available readings within safe range; water level unavailable',
+            : 'Available readings within safe range; no water reading yet',
       );
     }
     return AnalysisResult(

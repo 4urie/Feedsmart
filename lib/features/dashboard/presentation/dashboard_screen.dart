@@ -118,6 +118,9 @@ class DashboardScreen extends ConsumerWidget {
                   feedLevel: feedLevel,
                   waterLevel: waterLevel,
                   waterDemo: waterDemo,
+                  waterMessage: waterLevel == null
+                      ? ref.watch(sharedWaterMessageProvider).title
+                      : '',
                 );
               },
             ),
@@ -143,6 +146,9 @@ class DashboardScreen extends ConsumerWidget {
                   level: waterLevel,
                   demo: waterDemo,
                   loading: waterState.isLoading,
+                  message: waterLevel == null
+                      ? ref.watch(sharedWaterMessageProvider)
+                      : SharedWaterMessage.noReading,
                 );
               },
             ),
@@ -481,6 +487,7 @@ class _KpiRow extends StatelessWidget {
   final double feedLevel;
   final double? waterLevel;
   final bool waterDemo;
+  final String waterMessage;
 
   const _KpiRow({
     required this.pigCount,
@@ -488,6 +495,7 @@ class _KpiRow extends StatelessWidget {
     required this.feedLevel,
     required this.waterLevel,
     required this.waterDemo,
+    required this.waterMessage,
   });
 
   @override
@@ -530,7 +538,7 @@ class _KpiRow extends StatelessWidget {
             KpiCard(
               label: waterDemo ? 'Shared Water (Demo)' : 'Shared Water',
               value: waterLevel == null
-                  ? 'Unavailable'
+                  ? waterMessage
                   : '${waterLevel!.toStringAsFixed(0)}%',
               icon: Icons.water_drop_outlined,
               color: waterLevel == null
@@ -909,7 +917,7 @@ class _SensorGrid extends StatelessWidget {
           sub: critical
               ? 'Critical'
               : coolingNeeded
-              ? 'Cooling ON'
+              ? 'Cooling recommended'
               : warm
               ? 'Warm'
               : 'Normal',

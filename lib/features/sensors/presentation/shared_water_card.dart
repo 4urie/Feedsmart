@@ -16,7 +16,7 @@ class SharedWaterCard extends ConsumerWidget {
     final status = water.isLoading
         ? 'Checking…'
         : water.hasError || level == null
-        ? 'Water level unavailable'
+        ? ref.watch(sharedWaterMessageProvider).title
         : '${level.toStringAsFixed(0)}%${demo ? ' (demo)' : ''}';
     return Card(
       child: ListTile(

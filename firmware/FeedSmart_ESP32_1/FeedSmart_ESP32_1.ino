@@ -65,7 +65,11 @@ const char* supabaseUrl = SUPABASE_URL; // no trailing slash
 const char* supabaseAnonKey = SUPABASE_ANON_KEY;
 const char* deviceId = "esp32_1";
 const char* deviceName = "FeedSmart Feeder 1";
-const char* firmwareVersion = "feedsmart-ap-1.1.0";
+const char* firmwareVersion = "feedsmart-ap-1.2.0-cooling";
+
+// Independent cooling task; commissioning defaults to disabled.
+const int COOLING_PUMP_PIN = 13;
+#include "cooling_controller.h"
 
 // ===== DC Motor Driver =====
 const int MOTOR_RPWM = 27;
@@ -241,10 +245,22 @@ void sendHeartbeat() {
 
   String url = String(supabaseUrl) + "/rest/v1/devices?on_conflict=device_id";
 
+  WiFiClientSecure tls;
   HTTPClient http;
   http.setConnectTimeout(5000);
   http.setTimeout(5000);
-  http.begin(url);
+  bool begun;
+  if (strlen(COOLING_ROOT_CA) >= 100) {
+    tls.setCACert(COOLING_ROOT_CA);
+    tls.setHandshakeTimeout(5);
+    begun = url.startsWith("https://") && http.begin(tls, url);
+  } else {
+    begun = http.begin(url); // Preserve heartbeat support on non-cooling builds.
+  }
+  if (!begun) {
+    Serial.println("HEARTBEAT: HTTP initialization failed; check Supabase URL/configuration.");
+    return;
+  }
   http.addHeader("apikey", supabaseAnonKey);
   http.addHeader("Authorization", String("Bearer ") + supabaseAnonKey);
   http.addHeader("Content-Type", "application/json");
@@ -261,6 +277,12 @@ void sendHeartbeat() {
 
   Serial.print("HEARTBEAT code: ");
   Serial.println(code);
+  if (code < 0) {
+    Serial.printf("HEARTBEAT transport: %s; WiFi RSSI=%d, free heap=%u\n",
+                  HTTPClient::errorToString(code).c_str(), WiFi.RSSI(), ESP.getFreeHeap());
+  } else if (code >= 400) {
+    Serial.println("HEARTBEAT rejected: check devices migration, API key and Supabase logs.");
+  }
 
   http.end();
 }
@@ -357,7 +379,10 @@ void postHistory(double ambientC, double objectC, double feedKg) {
 }
 
 void setup() {
+  digitalWrite(COOLING_PUMP_PIN, LOW);
+  pinMode(COOLING_PUMP_PIN, OUTPUT);
   Serial.begin(115200);
+  beginCooling();
   delay(500);
 
   // ===== Initialize DC Motor Driver =====
@@ -449,6 +474,7 @@ void loop() {
     lastCurrentAt = millis();
 
     double waterLevel = readWaterLevel();
+    coolingObserveWater(waterLevel);
     double ambientC = mlx.readAmbientTempC();
     double objectC  = mlx.readObjectTempC();
     double feedKg = scale.is_ready() ? scale.get_units(1) / 1000.0 : NAN;

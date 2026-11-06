@@ -134,6 +134,44 @@ final sharedWaterLevelProvider = Provider<AsyncValue<double?>>((ref) {
   return ref.watch(_liveWaterLevelProvider);
 });
 
+enum SharedWaterMessage {
+  checking,
+  deviceOffline,
+  noReading;
+
+  String get title => switch (this) {
+    checking => 'Checking...',
+    deviceOffline => 'Device offline',
+    noReading => 'No water reading',
+  };
+
+  String get guidance => switch (this) {
+    checking => 'Checking the water sensor',
+    deviceOffline => 'Check the device power and Wi-Fi connection.',
+    noReading =>
+      'Waiting for water sensor data. Check the sensor and connection.',
+  };
+}
+
+final sharedWaterMessageProvider = Provider<SharedWaterMessage>((ref) {
+  final water = ref.watch(sharedWaterLevelProvider);
+  if (water.isLoading && water.valueOrNull == null) {
+    return SharedWaterMessage.checking;
+  }
+  // A missing reading can also mean a sensor or network problem.
+  if (!ref.watch(sharedWaterDemoModeProvider)) {
+    final connection = ref.watch(deviceConnectionStatusProvider);
+    final status = connection.hasError ? null : connection.valueOrNull;
+    if (status != null &&
+        status.hasLiveSource &&
+        status.lastSeenAt != null &&
+        !status.isOnline) {
+      return SharedWaterMessage.deviceOffline;
+    }
+  }
+  return SharedWaterMessage.noReading;
+});
+
 /// Power status stream (battery, grid, online flag).
 final powerStatusProvider = StreamProvider<PowerStatus>((ref) {
   return ref.watch(mockIotServiceProvider).power;

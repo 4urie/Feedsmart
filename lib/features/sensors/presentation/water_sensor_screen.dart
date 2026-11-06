@@ -19,6 +19,9 @@ class WaterSensorScreen extends ConsumerWidget {
             level: water.valueOrNull,
             demo: demo,
             loading: water.isLoading,
+            message: water.valueOrNull == null
+                ? ref.watch(sharedWaterMessageProvider)
+                : SharedWaterMessage.noReading,
           ),
           const SizedBox(height: 12),
           const Text(

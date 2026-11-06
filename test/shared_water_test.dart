@@ -29,7 +29,7 @@ void main() {
         result.reasons.any((reason) => reason.contains('Water critically low')),
         isFalse,
       );
-      expect(result.reasons.single, contains('water level unavailable'));
+      expect(result.reasons.single, contains('no water reading yet'));
       expect(AnalysisResult.analyze(reading).condition, PenCondition.depleted);
     },
   );
@@ -108,7 +108,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Shared Water'), findsOneWidget);
-    expect(find.text('Unavailable'), findsOneWidget);
+    expect(find.text('No water reading'), findsOneWidget);
     expect(find.text('8%'), findsNothing);
     expect(tester.takeException(), isNull);
 
@@ -122,7 +122,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       find.textContaining(
-        'Live water level and consumption data are not available yet',
+        'Waiting for water sensor data. Check the sensor and connection.',
       ),
       findsOneWidget,
     );

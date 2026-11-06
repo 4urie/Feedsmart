@@ -1,5 +1,11 @@
 # ESP32 #1 - Feeder 1
 
+Water-cooling GPIO13 now has an independent control task, bounded Start/Stop
+commands and acknowledgements. It remains locked OFF by default. Follow the
+[cooling integration and hardware commissioning guide](../../docs/hardware/cooling-pump-integration.md).
+The optional cooling feature requires ArduinoJson 7.x and GPIO35 for isolated
+3.3 V feedback from the independent power cutoff; do not bypass this interlock.
+
 Open `FeedSmart_ESP32_1.ino` in Arduino IDE. This is the former root
 `FeedSmart_AP_Mode_Template.ino`, now stored alongside the other feeder firmware.
 It identifies as `esp32_1` / FeedSmart Feeder 1.

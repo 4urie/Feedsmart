@@ -1,5 +1,10 @@
 # FeedSmart Supabase Setup
 
+For ESP32 #1 water cooling, apply `cooling_control.sql` after the existing schema.
+It ships disabled and requires a separate controller credential and independently
+verified hardware power cutoff. Follow the complete
+[cooling integration guide](../docs/hardware/cooling-pump-integration.md) before commissioning.
+
 ## Cage archive and restore
 
 Apply `fix_cage_feeder_assignment.sql`, then

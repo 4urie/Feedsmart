@@ -13,6 +13,9 @@ class SensorsHubScreen extends ConsumerWidget {
     final sensorAsync = ref.watch(sensorReadingProvider);
     final water = ref.watch(sharedWaterLevelProvider).valueOrNull;
     final waterDemo = ref.watch(sharedWaterDemoModeProvider);
+    final waterMessage = water == null
+        ? ref.watch(sharedWaterMessageProvider)
+        : SharedWaterMessage.noReading;
     final feedCurrentAsync = ref.watch(feedCurrentProvider);
     final farmTempAsync = ref.watch(farmTemperatureProvider);
 
@@ -69,10 +72,16 @@ class SensorsHubScreen extends ConsumerWidget {
                         : Colors.blue.shade600,
                     label: waterDemo ? 'Shared Water (Demo)' : 'Shared Water',
                     value: water == null
-                        ? 'Unavailable'
+                        ? waterMessage.title
                         : '${water.toStringAsFixed(0)}%',
                     sub: water == null
-                        ? 'No live data'
+                        ? switch (waterMessage) {
+                            SharedWaterMessage.checking => 'Checking sensor',
+                            SharedWaterMessage.deviceOffline =>
+                              'Check power and Wi-Fi',
+                            SharedWaterMessage.noReading =>
+                              'Check sensor connection',
+                          }
                         : water < 10
                         ? 'Critically Low'
                         : water < 25
@@ -99,7 +108,7 @@ class SensorsHubScreen extends ConsumerWidget {
                     sub: critical
                         ? 'Critical'
                         : coolingNeeded
-                        ? 'Cooling ON'
+                        ? 'Cooling recommended'
                         : warm
                         ? 'Warm'
                         : 'Normal',

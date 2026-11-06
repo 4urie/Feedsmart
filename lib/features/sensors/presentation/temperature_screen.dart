@@ -4,8 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../features/iot/iot_providers.dart';
 import '../../../shared/widgets/status_badge.dart';
-
-final manualCoolingProvider = StateProvider<bool>((_) => false);
+import '../../cooling/presentation/cooling_control_card.dart';
 
 class TemperatureScreen extends ConsumerWidget {
   const TemperatureScreen({super.key});
@@ -15,7 +14,6 @@ class TemperatureScreen extends ConsumerWidget {
     final sensorAsync = ref.watch(sensorReadingProvider);
     final farmTempAsync = ref.watch(farmTemperatureProvider);
     final service = ref.watch(mockIotServiceProvider);
-    final manualCooling = ref.watch(manualCoolingProvider);
 
     return Scaffold(
       appBar: AppBar(title: const Text('Temperature & Cooling')),
@@ -29,7 +27,6 @@ class TemperatureScreen extends ConsumerWidget {
           final coolingAuto = ambient >= 34;
           final critical = ambient >= 38;
           final warm = ambient >= 30 && ambient < 34;
-          final coolingActive = manualCooling || coolingAuto;
 
           final tempColor = critical
               ? Colors.red.shade700
@@ -46,7 +43,7 @@ class TemperatureScreen extends ConsumerWidget {
           final statusLabel = critical
               ? 'Critical Alert'
               : coolingAuto
-              ? 'Cooling ON'
+              ? 'Cooling recommended'
               : warm
               ? 'Warm'
               : 'Normal';
@@ -138,13 +135,7 @@ class TemperatureScreen extends ConsumerWidget {
               const SizedBox(height: 14),
 
               // ── Cooling status ──────────────────────────────────
-              _CoolingCard(
-                active: coolingActive,
-                manual: manualCooling,
-                temp: ambient,
-                onToggle: (value) =>
-                    ref.read(manualCoolingProvider.notifier).state = value,
-              ),
+              const CoolingControlCard(),
               const SizedBox(height: 14),
 
               // ── Thresholds reference ────────────────────────────
@@ -171,96 +162,6 @@ class TemperatureScreen extends ConsumerWidget {
             ],
           );
         },
-      ),
-    );
-  }
-}
-
-class _CoolingCard extends StatelessWidget {
-  final bool active;
-  final bool manual;
-  final double temp;
-  final ValueChanged<bool> onToggle;
-
-  const _CoolingCard({
-    required this.active,
-    required this.manual,
-    required this.temp,
-    required this.onToggle,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final color = active ? Colors.blue.shade700 : Colors.grey.shade600;
-    final modeLabel = manual ? 'Manual override' : 'Auto control';
-    return Card(
-      color: color.withValues(alpha: 0.08),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Row(
-          children: [
-            AnimatedContainer(
-              duration: const Duration(milliseconds: 500),
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: active ? 0.20 : 0.10),
-                shape: BoxShape.circle,
-              ),
-              child: Icon(Icons.ac_unit, color: color, size: 28),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Cooling System',
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    active
-                        ? 'Cooling active — ambient ${temp.toStringAsFixed(1)}°C.'
-                        : 'Standby — ambient ${temp.toStringAsFixed(1)}°C.',
-                    style: theme.textTheme.bodySmall?.copyWith(color: color),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    modeLabel,
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Column(
-              children: [
-                Switch(value: manual, onChanged: onToggle),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 6,
-                  ),
-                  decoration: BoxDecoration(
-                    color: color.withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Text(
-                    active ? 'ON' : 'OFF',
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      color: color,
-                      fontWeight: FontWeight.w900,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
       ),
     );
   }
@@ -299,7 +200,7 @@ class _ThresholdsCard extends StatelessWidget {
             const SizedBox(height: 6),
             _ThreshRow(
               color: Colors.red.shade600,
-              label: 'Cooling ON',
+              label: 'Cooling recommended',
               range: '34 – 37°C',
             ),
             const SizedBox(height: 6),

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../iot/iot_providers.dart';
 
 class WaterTankCard extends StatelessWidget {
   const WaterTankCard({
@@ -6,11 +7,13 @@ class WaterTankCard extends StatelessWidget {
     required this.level,
     required this.demo,
     this.loading = false,
+    this.message = SharedWaterMessage.noReading,
   });
 
   final double? level;
   final bool demo;
   final bool loading;
+  final SharedWaterMessage message;
 
   @override
   Widget build(BuildContext context) {
@@ -22,7 +25,7 @@ class WaterTankCard extends StatelessWidget {
     final low = value != null && value < 25;
     final waterColor = low ? const Color(0xFFD58027) : const Color(0xFF1684B5);
     final status = value == null
-        ? (loading ? 'Loading' : 'No reading')
+        ? (loading ? 'Checking...' : message.title)
         : low
         ? 'Low level'
         : 'Normal';
@@ -75,7 +78,11 @@ class WaterTankCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 RepaintBoundary(
-                  child: _TankGauge(value: value, color: waterColor),
+                  child: _TankGauge(
+                    value: value,
+                    color: waterColor,
+                    message: message,
+                  ),
                 ),
                 const SizedBox(width: 22),
                 Expanded(
@@ -93,7 +100,7 @@ class WaterTankCard extends StatelessWidget {
                       const SizedBox(height: 4),
                       Text(
                         value == null
-                            ? (loading ? 'Loading...' : 'Unavailable')
+                            ? (loading ? 'Checking...' : message.title)
                             : '${value.toStringAsFixed(0)}%',
                         style: theme.textTheme.headlineMedium?.copyWith(
                           fontWeight: FontWeight.w800,
@@ -103,9 +110,7 @@ class WaterTankCard extends StatelessWidget {
                       const SizedBox(height: 4),
                       Text(
                         value == null
-                            ? (loading
-                                  ? 'Checking sensor'
-                                  : 'Waiting for sensor data')
+                            ? (loading ? 'Checking sensor' : message.guidance)
                             : 'Estimated ${(value * 0.6).toStringAsFixed(1)} / 60 L',
                         style: theme.textTheme.bodyMedium?.copyWith(
                           color: cs.onSurfaceVariant,
@@ -146,16 +151,21 @@ class WaterTankCard extends StatelessWidget {
 }
 
 class _TankGauge extends StatelessWidget {
-  const _TankGauge({required this.value, required this.color});
+  const _TankGauge({
+    required this.value,
+    required this.color,
+    required this.message,
+  });
 
   final double? value;
   final Color color;
+  final SharedWaterMessage message;
 
   @override
   Widget build(BuildContext context) {
     return Semantics(
       label: value == null
-          ? 'Water level unavailable'
+          ? message.title
           : 'Water tank ${value!.toStringAsFixed(0)} percent full',
       child: SizedBox(
         width: 110,
