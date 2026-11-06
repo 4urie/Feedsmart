@@ -100,6 +100,10 @@ class _CoolingControlCardState extends ConsumerState<CoolingControlCard> {
             const Text(
               'Start runs for at most 5 seconds. Stop is a network command, not an emergency power cutoff.',
             ),
+            if (status?.mosfetOnly == true)
+              const Text(
+                'MOSFET-only control: software timeout; no independent power cutoff.',
+              ),
             if (!allowed) const Text('An active operator account is required.'),
             if (_sending)
               const Padding(

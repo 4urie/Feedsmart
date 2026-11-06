@@ -5,9 +5,49 @@ GPIO 13. It does not enable automatic temperature-triggered operation. The
 temperature recommendations in the app are not pump commands. Start/Stop is the
 commissioning scope; no continuous-running or unattended cycle is provided.
 
-## Phase 1: independent power shutoff — mandatory, NOT VERIFIED
+## Wiring modes
 
-The firmware and database ship with commissioning disabled. Do not connect or
+- **Interlocked (default template):** `COOLING_MOSFET_ONLY=0`. Requires verified
+  independent cutoff hardware, GPIO35 armed feedback, and
+  `COOLING_HARDWARE_VERIFIED=true` before enabling database commissioning.
+- **MOSFET-only (this installation):** `COOLING_MOSFET_ONLY=1` in the ignored
+  local `cooling_config.h`. GPIO13 drives the existing MOSFET trigger, with common
+  signal ground. Leave GPIO35 unconnected. `COOLING_HARDWARE_VERIFIED` remains
+  false because no independent cutoff has been verified. The five-second limit
+  is software only: a frozen ESP32 or shorted MOSFET can leave the pump running.
+  Use supervised operation with a readily accessible physical power disconnect.
+
+Both modes retain fresh water above 10%, authenticated operator commands,
+validated TLS, explicit database enable, connection-loss shutdown, and no
+automatic restart. Do not jumper GPIO35 to simulate a cutoff.
+
+### Update this existing MOSFET-only installation
+
+1. Run the full updated `supabase/cooling_control.sql` in Supabase SQL Editor.
+   It is rerunnable, preserves the controller token, and adds wiring-mode and
+   server-time reporting. It does not enable cooling or issue a command.
+2. Upload `firmware/FeedSmart_ESP32_1/FeedSmart_ESP32_1.ino` with the local
+   `#define COOLING_MOSFET_ONLY 1`. Keep pump power disconnected while uploading.
+   Expect `Cooling: MOSFET-only mode, GPIO13; GPIO35 unused` in Serial Monitor.
+3. Wait for a fresh OFF report with `control_mode='mosfet_only'` and
+   `hardware_ready=true`. The legacy field `hardware_ready` now means the
+   configured output path is ready; in MOSFET-only mode it does not claim that
+   a physical cutoff exists. Send Stop if needed to clear an old fault/command.
+4. Run `supabase/enable_mosfet_cooling.sql`. This enables operator requests only
+   after a fresh OFF report in the correct mode; it does not start the pump.
+5. Rebuild/restart the Flutter app and refresh cooling status. The updated app
+   uses server time plus elapsed request time, so an incorrect phone/PC clock
+   cannot by itself mark fresh reports stale. Old reports still expire at 10 s.
+6. With fresh water readings and the existing pump wiring checked, use a
+   supervised Start/Stop test. Start lasts at most five seconds while the control
+   task runs. Confirm actual stopping locally; an app report is not flow feedback.
+
+The independent-cutoff installation and commissioning phases below apply to
+**interlocked mode**. Shared networking and troubleshooting notes apply to both.
+
+## Phase 1: independent power shutoff - interlocked mode, NOT VERIFIED
+
+The default interlocked template and database ship with commissioning disabled. Do not connect or
 enable pump power until this phase is complete. No hardware was operated during
 implementation. A successful compilation or software test is not commissioning.
 
@@ -70,7 +110,7 @@ properties. Keep the pump isolated until the electrical verification passes.
    the token or put a service-role key in firmware. The script refuses to
    overwrite an existing config. Rotate a lost token and keep commissioning OFF.
 5. Realtime publication includes `cooling_status` and `cooling_commands`; the app
-   also polls every two seconds. Its local clock marks reports stale after ten
+   also polls every two seconds. Its server-based clock marks reports stale after ten
    seconds even when no new realtime event arrives.
 
 The controller credential is a bearer secret stored locally on the ESP32; a
@@ -90,6 +130,19 @@ are separate: mobile device presence comes from `public.devices.last_seen_at`.
   internet access on the ESP32's Wi-Fi, Supabase URL, clock synchronization,
   and trusted CA. Updated firmware logs the transport description, RSSI and
   free heap; a negative result alone cannot identify DNS versus TCP/TLS failure.
+- Intermittent `HTTP -1` between successful heartbeats does not by itself
+  prove that Wi-Fi disconnected. ESP32 #1 now serializes cloud requests to
+  avoid concurrent TLS handshakes, closes connections after each request,
+  and disables station power saving. The network lock is released during
+  feeding and never taken by the pump-control task. Waiting or failed requests
+  do not extend the cooling runtime or freshness limits.
+- Look for `WiFi disconnected: reason=...` to identify an actual station
+  disconnection. Heartbeat/cooling failures also report Wi-Fi status and the
+  secure client's TLS error. Record those lines after uploading the updated
+  sketch; never share credentials. These diagnostics distinguish transport
+  failures from lost Wi-Fi without assuming a cause from RSSI alone.
+- `MLX90614 temperature read invalid` identifies a temperature/I2C read failure,
+  separate from the water distance and cloud transport messages.
 - `HTTP 400` means the API responded but rejected the exchange. Updated firmware
   prints known RPC errors without exposing credentials. For `Invalid controller
   credential`, recover the SQL for the **existing** local token:
@@ -140,7 +193,8 @@ Pump-control transitions are OFF → STARTING → RUNNING → STOPPING → OFF.
 Failures transition to ERROR with GPIO LOW. A Stop request clears the error
 after disabling the output. Local shutdown occurs on Wi-Fi loss, a failed cloud
 exchange, no fresh cloud response for six seconds, an open hardware interlock,
-or low/invalid/stale water. Water must exceed 10% and be sampled within 15 seconds.
+or low/invalid/stale water. The hardware-interlock condition applies only in
+interlocked mode. Water must exceed 10% and be sampled within 15 seconds.
 No automatic restart occurs after those failures. A fresh accepted Start is
 required. Feeding can continue; if its main-loop delay prevents water sampling,
 cooling fails closed instead of assuming the water reading is still current.
@@ -168,6 +222,31 @@ flow or pressure**; no such feedback sensor is installed. Missing/stale reports
 mean output is unknown, not confirmed OFF. A network failure during submission
 offers retry with the same request UUID so an ambiguous response cannot create
 a second run. Stop remains available while controller status is stale.
+
+### MOSFET-only update verification (November 6, 2026)
+
+- ESP32 #1 compilation: PASS, 1,171,675 bytes (89%) flash and 51,316 bytes
+  (15%) static RAM. No firmware was uploaded.
+- Flutter analysis: PASS, no issues.
+- Targeted cooling status/UI tests: PASS, 9 tests, including server-clock
+  freshness and MOSFET-only readiness/enable gates.
+- Native C++ controller tests: PASS for both modes, including MOSFET-only
+  five-second timeout, water rejection, Wi-Fi/cloud loss and database disable.
+- Isolated SQL tests: PASS, including mode reporting, server time, and rejecting
+  enable requests before a fresh MOSFET-only OFF report.
+- Live database application, firmware upload and physical pump operation:
+  NOT RUN. Local configuration opts into MOSFET-only mode; deployment steps above
+  must still be completed before the app can offer Start.
+
+### Connection reliability update verification (November 6, 2026)
+
+- ESP32 #1 compilation with core 3.3.8: PASS (1,170,855 bytes / 89% flash;
+  51,316 bytes / 15% static RAM).
+- Recompiled native cooling state-machine tests: PASS, including local timeout
+  and Wi-Fi/cloud-loss shutdown. These tests do not emulate TLS or Wi-Fi.
+- Firmware upload, intermittent-network reproduction, and pump operation:
+  NOT RUN. The cause on the physical ESP32 remains unconfirmed until the new
+  serial diagnostics and connection behavior are checked on that device.
 
 ## Phase 4: commissioning — must be performed and recorded on site
 

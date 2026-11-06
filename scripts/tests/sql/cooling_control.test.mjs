@@ -30,7 +30,7 @@ async function exchange(state='OFF', ack=0, options={}) {
   return (await query('select cooling_exchange($1,$2,$3,$4::jsonb) as value', [
     options.token ?? token, options.boot ?? boot, options.register ?? false,
     JSON.stringify({ seq: options.seq ?? ++seq, state, ack_id: ack,
-      output_on: state==='RUNNING', hardware_ready: true, reason: options.reason ?? 'test' }),
+      output_on: state==='RUNNING', hardware_ready: true, reason: options.reason ?? 'test', control_mode: options.mode ?? 'interlocked' }),
   ]))[0].value;
 }
 let counter = 0;
@@ -47,7 +47,17 @@ await assert.rejects(request('start'), /not been commissioned/);
 await assert.rejects(db.exec("update cooling_status set state='RUNNING'"), /permission denied/);
 await assert.rejects(exchange(), /permission denied/);
 await db.exec('reset role');
-await db.exec('update cooling_private.controller set commissioned=true');
+const enableMosfet = await readFile(new URL('../../../supabase/enable_mosfet_cooling.sql', import.meta.url), 'utf8');
+await assert.rejects(db.exec(enableMosfet), /MOSFET-only firmware/);
+await exchange('OFF', 0, {mode:'mosfet_only'});
+await db.exec("update cooling_status set reported_at=now()-interval '1 minute'");
+await assert.rejects(db.exec(enableMosfet), /fresh OFF report/);
+await exchange('OFF', 0, {mode:'mosfet_only'});
+await db.exec(enableMosfet);
+const modeReport = (await query('select get_cooling_status() as value'))[0].value;
+assert.equal(modeReport.control_mode, 'mosfet_only');
+assert.ok(modeReport.server_now);
+await assert.rejects(exchange('OFF',0,{mode:'invalid'}), /Invalid controller report/);
 await db.exec('set role anon'); await exchange();
 await db.exec('set role authenticated');
 const key = uuid();

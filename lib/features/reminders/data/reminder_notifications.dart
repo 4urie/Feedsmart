@@ -17,6 +17,16 @@ class ReminderNotifications {
   }
 
   VoidCallback? onTap;
+  VoidCallback? onTemperatureTap;
+
+  void _handleTap(String? payload) {
+    if (payload == "/app/sensors/temperature") {
+      onTemperatureTap?.call();
+    } else {
+      onTap?.call();
+    }
+  }
+
   bool get supported =>
       !kIsWeb &&
       (defaultTargetPlatform == TargetPlatform.android ||
@@ -35,11 +45,14 @@ class ReminderNotifications {
           requestSoundPermission: false,
         ),
       ),
-      onDidReceiveNotificationResponse: (_) => onTap?.call(),
+      onDidReceiveNotificationResponse: (response) =>
+          _handleTap(response.payload),
     );
     _ready = true;
     final launch = await _plugin.getNotificationAppLaunchDetails();
-    if (launch?.didNotificationLaunchApp == true) onTap?.call();
+    if (launch?.didNotificationLaunchApp == true) {
+      _handleTap(launch?.notificationResponse?.payload);
+    }
   }
 
   Future<bool> requestPermission() async {
@@ -59,6 +72,30 @@ class ReminderNotifications {
             >()
             ?.requestPermissions(alert: true, badge: true, sound: true) ??
         false;
+  }
+
+  Future<void> showTemperature({
+    required String title,
+    required String body,
+  }) async {
+    if (!supported) return;
+    await initialize();
+    await _plugin.show(
+      720000,
+      title,
+      body,
+      const NotificationDetails(
+        android: AndroidNotificationDetails(
+          'temperature_alerts',
+          'Temperature alerts',
+          channelDescription: 'High temperature and sensor availability alerts',
+          importance: Importance.high,
+          priority: Priority.high,
+        ),
+        iOS: DarwinNotificationDetails(),
+      ),
+      payload: '/app/sensors/temperature',
+    );
   }
 
   Future<void> cancel() => _serialize(_cancel);

@@ -13,6 +13,13 @@ constexpr char COOLING_DEVICE_TOKEN[] = "";
 constexpr char COOLING_ROOT_CA[] = "";
 #endif
 
+// Explicit opt-in for installations with only a GPIO13 MOSFET driver.
+#ifndef COOLING_MOSFET_ONLY
+#define COOLING_MOSFET_ONLY 0
+#endif
+constexpr bool coolingNeedsInterlock = !COOLING_MOSFET_ONLY;
+constexpr bool coolingOutputEnabled = COOLING_MOSFET_ONLY || COOLING_HARDWARE_VERIFIED;
+
 // GPIO35 needs an EXTERNAL pull-down and isolated 3.3 V interlock feedback.
 // Feedback is not the cutoff: the independent hardware must interrupt pump power.
 constexpr int COOLING_INTERLOCK_PIN = 35;
@@ -46,11 +53,13 @@ void coolingControlTask(void*) {
     const uint32_t now = millis();
     cooling::Inputs in;
     portENTER_CRITICAL(&coolingMux);
-    in.commissioned = COOLING_HARDWARE_VERIFIED && coolingServerEnabled;
+    in.commissioned = coolingOutputEnabled && coolingServerEnabled;
+    in.interlockRequired = coolingNeedsInterlock;
     in.cloudFresh = coolingCloudSeen && uint32_t(now - coolingCloudAt) < 6000;
     in.waterSafe = coolingWaterValid && uint32_t(now - coolingWaterAt) < 15000;
     portEXIT_CRITICAL(&coolingMux);
-    in.interlock = COOLING_HARDWARE_VERIFIED && digitalRead(COOLING_INTERLOCK_PIN) == HIGH;
+    in.interlock = coolingNeedsInterlock && COOLING_HARDWARE_VERIFIED &&
+                   digitalRead(COOLING_INTERLOCK_PIN) == HIGH;
     in.wifi = WiFi.status() == WL_CONNECTED;
     logic.tick(now, time(nullptr), in);
     cooling::Command command;
@@ -63,7 +72,7 @@ void coolingControlTask(void*) {
     report.state = logic.state;
     report.ackId = logic.ackId;
     report.output = logic.outputOn();
-    report.ready = COOLING_HARDWARE_VERIFIED && in.interlock;
+    report.ready = coolingOutputEnabled && (!coolingNeedsInterlock || in.interlock);
     report.reason = logic.reason;
     portENTER_CRITICAL(&coolingMux);
     coolingReport = report;
@@ -80,6 +89,11 @@ void coolingNetworkTask(void*) {
     if (WiFi.status() != WL_CONNECTED || time(nullptr) < 1700000000 ||
         strlen(COOLING_DEVICE_TOKEN) < 64 || strlen(COOLING_ROOT_CA) < 100) {
       vTaskDelay(pdMS_TO_TICKS(500));
+      continue;
+    }
+    CloudRequestGuard networkGuard;
+    if (!networkGuard) {
+      vTaskDelay(pdMS_TO_TICKS(50));
       continue;
     }
     CoolingReport report;
@@ -100,7 +114,8 @@ void coolingNetworkTask(void*) {
     r["ack_id"] = report.ackId;
     r["state"] = cooling::name(report.state);
     r["output_on"] = report.output;
-    r["hardware_ready"] = report.ready;
+    r["hardware_ready"] = report.ready; // Legacy field: output readiness, not proof of a cutoff.
+    r["control_mode"] = COOLING_MOSFET_ONLY ? "mosfet_only" : "interlocked";
     r["reason"] = report.reason;
     String body;
     serializeJson(payload, body);
@@ -108,6 +123,7 @@ void coolingNetworkTask(void*) {
     tls.setCACert(COOLING_ROOT_CA);
     tls.setHandshakeTimeout(3);
     HTTPClient http;
+    http.setReuse(false);
     http.setConnectTimeout(2500);
     http.setTimeout(2500);
     const String url = String(supabaseUrl) + "/rest/v1/rpc/cooling_exchange";
@@ -148,6 +164,10 @@ void coolingNetworkTask(void*) {
       if (code < 0) {
         Serial.printf("Cooling transport: %s; WiFi RSSI=%d, free heap=%u\n",
                       HTTPClient::errorToString(code).c_str(), WiFi.RSSI(), ESP.getFreeHeap());
+        char tlsError[160] = {};
+        const int tlsCode = tls.lastError(tlsError, sizeof(tlsError));
+        Serial.printf("Cooling WiFi status=%d; TLS error=%d (%s)\n",
+                      int(WiFi.status()), tlsCode, tlsError);
       } else if (code == 200) {
         Serial.println("Cooling response invalid: expected JSON with boolean commissioned.");
       } else {
@@ -173,6 +193,8 @@ void coolingNetworkTask(void*) {
       portEXIT_CRITICAL(&coolingMux);
     }
     http.end();
+    tls.stop();
+    networkGuard.release();
     vTaskDelay(pdMS_TO_TICKS(500));
   }
 }
@@ -180,7 +202,7 @@ void coolingNetworkTask(void*) {
 void beginCooling() {
   digitalWrite(COOLING_PUMP_PIN, LOW);
   pinMode(COOLING_PUMP_PIN, OUTPUT);
-  pinMode(COOLING_INTERLOCK_PIN, INPUT);
+  if (coolingNeedsInterlock) pinMode(COOLING_INTERLOCK_PIN, INPUT);
   snprintf(coolingBootId, sizeof(coolingBootId), "%08lx%08lx%08lx%08lx",
     static_cast<unsigned long>(esp_random()), static_cast<unsigned long>(esp_random()),
     static_cast<unsigned long>(esp_random()), static_cast<unsigned long>(esp_random()));
@@ -190,6 +212,11 @@ void beginCooling() {
     digitalWrite(COOLING_PUMP_PIN, LOW);
     Serial.println("Cooling task initialization failed; restarting with output OFF.");
     ESP.restart();
+  }
+  if (COOLING_MOSFET_ONLY) {
+    Serial.println("Cooling: MOSFET-only mode, GPIO13; GPIO35 unused. Software limit 5 seconds.");
+    Serial.println("Cooling: database enable and fresh water are still required.");
+    return;
   }
   Serial.println(COOLING_HARDWARE_VERIFIED ? "Cooling commissioning gate enabled." : "Cooling locked: hardware shutoff not commissioned.");
 }

@@ -31,6 +31,7 @@ def main():
         parser.error('Supply a trusted PEM root certificate file.')
     token = secrets.token_hex(32)
     text = ('#pragma once\n'
+            '#define COOLING_MOSFET_ONLY 0\n'
             'constexpr bool COOLING_HARDWARE_VERIFIED = false;\n'
             f'constexpr char COOLING_DEVICE_TOKEN[] = "{token}";\n'
             f'constexpr char COOLING_ROOT_CA[] = R"COOLING_CA(\n{ca}\n)COOLING_CA";\n')

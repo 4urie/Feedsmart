@@ -17,6 +17,7 @@ class WifiFallback {
     hotspot_ = hotspot; hotspotPassword_ = hotspotPassword;
     WiFi.mode(WIFI_STA);
     WiFi.setAutoReconnect(false);
+    WiFi.setSleep(false); // Keep latency predictable for command/status exchanges.
     active_ = true;
     attempt(false);
   }

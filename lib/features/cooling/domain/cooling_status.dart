@@ -3,7 +3,15 @@ enum CoolingState { off, starting, running, stopping, error }
 class CoolingStatus {
   final Map<String, dynamic> row;
   final DateTime now;
-  CoolingStatus(this.row, {DateTime? now}) : now = now ?? DateTime.now();
+  CoolingStatus(this.row, {DateTime? now, Duration sinceFetch = Duration.zero})
+    : now = now ?? _serverClock(row, sinceFetch);
+
+  static DateTime _serverClock(Map<String, dynamic> row, Duration sinceFetch) {
+    final server = DateTime.tryParse(row['server_now']?.toString() ?? '');
+    return server?.add(sinceFetch) ?? DateTime.now();
+  }
+
+  bool get mosfetOnly => row['control_mode'] == 'mosfet_only';
 
   Map<String, dynamic>? get command => row['command'] is Map
       ? Map<String, dynamic>.from(row['command'] as Map)
@@ -66,7 +74,9 @@ class CoolingStatus {
       return '${command?['action'] == 'stop' ? 'Stop' : 'Start'} requested; waiting for controller acknowledgement.';
     }
     if (row['commissioned'] != true || row['hardware_ready'] != true) {
-      return 'Start locked: independent hardware shutoff must be commissioned and armed.';
+      return mosfetOnly
+          ? 'Start locked: enable cooling in the device configuration and database.'
+          : 'Start locked: independent hardware shutoff must be commissioned and armed.';
     }
     return switch (state) {
       CoolingState.off => 'Controller reports output OFF.',

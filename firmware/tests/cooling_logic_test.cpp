@@ -68,6 +68,32 @@ int main() {
   auto wrapping = running(UINT32_MAX - 1000);
   wrapping.tick(3999, epoch + 5, safe()); assert(!wrapping.outputOn());
   Logic afterReset; assert(!afterReset.outputOn() && afterReset.ackId == 0);
-  puts("PASS: boot/reset OFF, commissioning, nonblocking deadline, duplicate and conflicting starts, Stop priority, Wi-Fi/cloud/interlock/water failure, expiry, millis wrap.");
-  puts("NOT TESTED: complete CPU freeze or physical cutoff; independent hardware commissioning is mandatory.");
+  // MOSFET-only mode ignores the absent feedback, but retains every other gate.
+  Inputs mosfet = safe(); mosfet.interlockRequired = false; mosfet.interlock = false;
+  for (int failure = 0; failure < 5; ++failure) {
+    Logic logic;
+    logic.command(start(), 100, epoch, mosfet);
+    logic.tick(110, epoch, mosfet);
+    assert(logic.outputOn());
+    Inputs in = mosfet;
+    if (failure == 0) in.wifi = false;
+    if (failure == 1) in.cloudFresh = false;
+    if (failure == 2) in.waterSafe = false;
+    if (failure == 3) in.commissioned = false;
+    logic.tick(failure == 4 ? 5110 : 200, epoch + 5, in);
+    assert(!logic.outputOn());
+    if (failure != 4) assert(logic.state == State::Error);
+  }
+  for (int failure = 0; failure < 4; ++failure) {
+    Inputs in = mosfet;
+    if (failure == 0) in.wifi = false;
+    if (failure == 1) in.cloudFresh = false;
+    if (failure == 2) in.waterSafe = false;
+    if (failure == 3) in.commissioned = false;
+    Logic logic;
+    logic.command(start(), 100, epoch, in);
+    assert(logic.state == State::Error && !logic.outputOn());
+  }
+  puts("PASS: both wiring modes, boot/reset OFF, commissioning, nonblocking deadline, duplicate and conflicting starts, Stop priority, Wi-Fi/cloud/interlock/water failure, expiry, millis wrap.");
+  puts("NOT TESTED: hardware operation, complete CPU freeze or failed-short MOSFET; software cannot guarantee physical cutoff.");
 }

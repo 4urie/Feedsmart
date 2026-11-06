@@ -1,8 +1,10 @@
 # FeedSmart Supabase Setup
 
+For Android temperature push notifications, see the [temperature push guide](../docs/notifications/temperature-push.md).
+
 For ESP32 #1 water cooling, apply `cooling_control.sql` after the existing schema.
-It ships disabled and requires a separate controller credential and independently
-verified hardware power cutoff. Follow the complete
+It ships disabled and requires a separate controller credential. Choose the documented
+interlocked or MOSFET-only wiring mode; see `enable_mosfet_cooling.sql` for the latter. Follow the complete
 [cooling integration guide](../docs/hardware/cooling-pump-integration.md) before commissioning.
 
 ## Cage archive and restore

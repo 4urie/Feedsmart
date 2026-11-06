@@ -1,0 +1,2 @@
+[functions.temperature-push]
+verify_jwt = false

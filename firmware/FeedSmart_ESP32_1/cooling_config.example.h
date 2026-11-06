@@ -1,4 +1,7 @@
 #pragma once
+// Set to 1 only for the documented MOSFET-only setup (no GPIO35 feedback).
+// Software cannot stop a frozen MCU or a failed-short MOSFET.
+#define COOLING_MOSFET_ONLY 0
 // Copy to ignored cooling_config.h. Never put a token in this example file.
 // Keep false until the independent, non-retriggerable power cutoff is verified.
 constexpr bool COOLING_HARDWARE_VERIFIED = false;

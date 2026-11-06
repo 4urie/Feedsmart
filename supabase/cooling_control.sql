@@ -22,6 +22,8 @@ create table if not exists public.cooling_status (
   ack_id bigint not null default 0,
   reported_at timestamptz
 );
+alter table public.cooling_status add column if not exists control_mode text not null
+  default 'interlocked' check (control_mode in ('interlocked','mosfet_only'));
 insert into public.cooling_status(device_id) values ('esp32_1') on conflict do nothing;
 create table if not exists public.cooling_commands (
   id bigint generated always as identity primary key,
@@ -79,7 +81,7 @@ begin
       raise exception 'Controller acknowledgement changed; refresh before starting';
     end if;
     if not (select commissioned from cooling_private.controller where device_id='esp32_1') or not s.hardware_ready then
-      raise exception 'Independent hardware shutoff has not been commissioned';
+      raise exception 'Cooling output has not been commissioned or is not ready';
     end if;
     if s.reported_at is null or s.reported_at < now()-interval '10 seconds' or s.state <> 'OFF' or s.output_on then
       raise exception 'Cooling controller is offline or not OFF';
@@ -119,6 +121,9 @@ begin
      ack is null or ack < 0 or output is null or ready is null or output <> (st='RUNNING') then
     raise exception 'Invalid controller report';
   end if;
+  if coalesce(p_report->>'control_mode','interlocked') not in ('interlocked','mosfet_only') then
+    raise exception 'Invalid controller report';
+  end if;
   perform pg_advisory_xact_lock(130013);
   select * into s from public.cooling_status where device_id='esp32_1' for update;
   if s.boot_id is distinct from p_boot_id then
@@ -130,7 +135,8 @@ begin
   end if;
   if seq > s.report_seq then
     update public.cooling_status set report_seq=seq, state=st, output_on=output,
-      hardware_ready=ready, commissioned=cfg.commissioned, reason=why, ack_id=ack, reported_at=now()
+      hardware_ready=ready, commissioned=cfg.commissioned,
+      control_mode=coalesce(p_report->>'control_mode','interlocked'), reason=why, ack_id=ack, reported_at=now()
       where device_id='esp32_1';
     update public.cooling_commands set
       status=case when st='ERROR' then 'rejected' when st='OFF' then 'completed' else 'accepted' end,
@@ -157,7 +163,7 @@ begin
   if not exists (select 1 from public.profiles where id=auth.uid() and is_active and role in ('admin','caretaker')) then
     raise exception 'An active operator account is required';
   end if;
-  return (select to_jsonb(s) || jsonb_build_object('command',
+  return (select to_jsonb(s) || jsonb_build_object('server_now',now(),'command',
     (select to_jsonb(c) from public.cooling_commands c order by id desc limit 1))
     from public.cooling_status s where device_id='esp32_1');
 end $$;

@@ -66,4 +66,30 @@ void main() {
       false,
     );
   });
+  test('server clock handles device skew and snapshots still expire', () {
+    final report = row('OFF')..['server_now'] = now.toIso8601String();
+    expect(CoolingStatus(report).fresh, true);
+    expect(
+      CoolingStatus(report, sinceFetch: const Duration(seconds: 11)).fresh,
+      false,
+    );
+    report['reported_at'] = now
+        .subtract(const Duration(seconds: 11))
+        .toIso8601String();
+    expect(CoolingStatus(report).fresh, false);
+    report['reported_at'] = now
+        .add(const Duration(seconds: 1))
+        .toIso8601String();
+    expect(CoolingStatus(report).fresh, false);
+  });
+  test('MOSFET-only mode still requires readiness and database enable', () {
+    final report = row('OFF')..['control_mode'] = 'mosfet_only';
+    expect(CoolingStatus(report, now: now).canStart, true);
+    report['commissioned'] = false;
+    expect(CoolingStatus(report, now: now).canStart, false);
+    expect(CoolingStatus(report, now: now).detail, contains('database'));
+    report['commissioned'] = true;
+    report['hardware_ready'] = false;
+    expect(CoolingStatus(report, now: now).canStart, false);
+  });
 }

@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../data/auth_repository.dart';
+import '../../notifications/data/temperature_push_service.dart';
 import '../domain/app_user.dart';
 import '../domain/user_role.dart';
 
@@ -63,6 +64,11 @@ class AuthNotifier extends StateNotifier<AsyncValue<AppUser?>> {
   Future<void> logout() async {
     // Always clear in-memory session even if prefs fails (device storage edge cases).
     try {
+      try {
+        await TemperaturePushService.instance.signOut();
+      } catch (_) {
+        // Notification cleanup must never prevent signing out.
+      }
       await _repo.logout();
     } finally {
       if (mounted) state = const AsyncData(null);

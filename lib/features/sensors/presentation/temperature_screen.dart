@@ -2,9 +2,11 @@ import 'package:feedsmart/shared/widgets/farm_art.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/supabase_config.dart';
 import '../../../features/iot/iot_providers.dart';
 import '../../../shared/widgets/status_badge.dart';
 import '../../cooling/presentation/cooling_control_card.dart';
+import '../../notifications/presentation/temperature_notifications_card.dart';
 
 class TemperatureScreen extends ConsumerWidget {
   const TemperatureScreen({super.key});
@@ -24,6 +26,15 @@ class TemperatureScreen extends ConsumerWidget {
           final ambient = farmTempAsync.value?.ambientC ?? reading.temperature;
           final objectTemp =
               farmTempAsync.value?.objectC ?? reading.objectTemperature;
+          final reportedAt = farmTempAsync.value?.timestamp;
+          final elapsed = reportedAt == null
+              ? null
+              : DateTime.now().difference(reportedAt);
+          final liveUnavailable =
+              SupabaseConfig.isConfigured &&
+              (elapsed == null ||
+                  elapsed < const Duration(seconds: -30) ||
+                  elapsed > const Duration(minutes: 2));
           final coolingAuto = ambient >= 34;
           final critical = ambient >= 38;
           final warm = ambient >= 30 && ambient < 34;
@@ -61,6 +72,13 @@ class TemperatureScreen extends ConsumerWidget {
               const SizedBox(height: 4),
               const Text('Monitor illustration', textAlign: TextAlign.center),
               const SizedBox(height: 12),
+              if (liveUnavailable)
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 12),
+                  child: Text(
+                    'Live temperature unavailable or out of date. Check the sensor, ESP32, connection and phone time.',
+                  ),
+                ),
               // ── Temperature hero ────────────────────────────────
               Card(
                 color: tempColor.withValues(alpha: 0.08),
@@ -89,7 +107,9 @@ class TemperatureScreen extends ConsumerWidget {
                             ),
                             const SizedBox(height: 8),
                             Text(
-                              '${ambient.toStringAsFixed(1)}°C',
+                              liveUnavailable
+                                  ? '—'
+                                  : '${ambient.toStringAsFixed(1)}°C',
                               style: Theme.of(context).textTheme.displaySmall
                                   ?.copyWith(
                                     fontWeight: FontWeight.w900,
@@ -97,7 +117,11 @@ class TemperatureScreen extends ConsumerWidget {
                                   ),
                             ),
                             const SizedBox(height: 8),
-                            StatusBadge(label: statusLabel, level: statusLevel),
+                            if (!liveUnavailable)
+                              StatusBadge(
+                                label: statusLabel,
+                                level: statusLevel,
+                              ),
                           ],
                         ),
                       ),
@@ -111,7 +135,7 @@ class TemperatureScreen extends ConsumerWidget {
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            objectTemp > 0
+                            !liveUnavailable && objectTemp > 0
                                 ? '${objectTemp.toStringAsFixed(1)}°C'
                                 : '—',
                             style: Theme.of(context).textTheme.headlineMedium
@@ -135,6 +159,8 @@ class TemperatureScreen extends ConsumerWidget {
               const SizedBox(height: 14),
 
               // ── Cooling status ──────────────────────────────────
+              const TemperatureNotificationsCard(),
+              const SizedBox(height: 14),
               const CoolingControlCard(),
               const SizedBox(height: 14),
 

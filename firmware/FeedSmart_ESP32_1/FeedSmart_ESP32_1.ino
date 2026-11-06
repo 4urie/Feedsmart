@@ -69,6 +69,7 @@ const char* firmwareVersion = "feedsmart-ap-1.2.0-cooling";
 
 // Independent cooling task; commissioning defaults to disabled.
 const int COOLING_PUMP_PIN = 13;
+#include "network_guard.h"
 #include "cooling_controller.h"
 
 // ===== DC Motor Driver =====
@@ -222,7 +223,12 @@ void postRfidScan(const String& uid) {
 
   String url = String(supabaseUrl) + "/rest/v1/rfid_scans";
 
+  CloudRequestGuard networkGuard;
+  if (!networkGuard) return;
   HTTPClient http;
+  http.setReuse(false);
+  http.setConnectTimeout(2500);
+  http.setTimeout(2500);
   http.begin(url);
   http.addHeader("apikey", supabaseAnonKey);
   http.addHeader("Authorization", String("Bearer ") + supabaseAnonKey);
@@ -245,14 +251,17 @@ void sendHeartbeat() {
 
   String url = String(supabaseUrl) + "/rest/v1/devices?on_conflict=device_id";
 
+  CloudRequestGuard networkGuard;
+  if (!networkGuard) return;
   WiFiClientSecure tls;
   HTTPClient http;
-  http.setConnectTimeout(5000);
-  http.setTimeout(5000);
+  http.setReuse(false);
+  http.setConnectTimeout(2500);
+  http.setTimeout(2500);
   bool begun;
   if (strlen(COOLING_ROOT_CA) >= 100) {
     tls.setCACert(COOLING_ROOT_CA);
-    tls.setHandshakeTimeout(5);
+    tls.setHandshakeTimeout(3);
     begun = url.startsWith("https://") && http.begin(tls, url);
   } else {
     begun = http.begin(url); // Preserve heartbeat support on non-cooling builds.
@@ -280,6 +289,10 @@ void sendHeartbeat() {
   if (code < 0) {
     Serial.printf("HEARTBEAT transport: %s; WiFi RSSI=%d, free heap=%u\n",
                   HTTPClient::errorToString(code).c_str(), WiFi.RSSI(), ESP.getFreeHeap());
+    char tlsError[160] = {};
+    const int tlsCode = tls.lastError(tlsError, sizeof(tlsError));
+    Serial.printf("HEARTBEAT WiFi status=%d; TLS error=%d (%s)\n",
+                  int(WiFi.status()), tlsCode, tlsError);
   } else if (code >= 400) {
     Serial.println("HEARTBEAT rejected: check devices migration, API key and Supabase logs.");
   }
@@ -327,7 +340,12 @@ void upsertCurrent(double ambientC, double objectC, double feedKg, double waterL
   String url = String(supabaseUrl) +
   "/rest/v1/sensor_current?on_conflict=device_id";
 
+  CloudRequestGuard networkGuard;
+  if (!networkGuard) return;
   HTTPClient http;
+  http.setReuse(false);
+  http.setConnectTimeout(2500);
+  http.setTimeout(2500);
   http.begin(url);
   http.addHeader("apikey", supabaseAnonKey);
   http.addHeader("Authorization", String("Bearer ") + supabaseAnonKey);
@@ -358,7 +376,12 @@ void postHistory(double ambientC, double objectC, double feedKg) {
 
   String url = String(supabaseUrl) + "/rest/v1/sensor_readings";
 
+  CloudRequestGuard networkGuard;
+  if (!networkGuard) return;
   HTTPClient http;
+  http.setReuse(false);
+  http.setConnectTimeout(2500);
+  http.setTimeout(2500);
   http.begin(url);
   http.addHeader("apikey", supabaseAnonKey);
   http.addHeader("Authorization", String("Bearer ") + supabaseAnonKey);
@@ -382,6 +405,15 @@ void setup() {
   digitalWrite(COOLING_PUMP_PIN, LOW);
   pinMode(COOLING_PUMP_PIN, OUTPUT);
   Serial.begin(115200);
+  cloudRequestMutex = xSemaphoreCreateMutex();
+  if (!cloudRequestMutex) {
+    Serial.println("Network mutex allocation failed; restarting with outputs OFF.");
+    ESP.restart();
+    return;
+  }
+  WiFi.onEvent([](WiFiEvent_t, WiFiEventInfo_t info) {
+    Serial.printf("WiFi disconnected: reason=%u\n", info.wifi_sta_disconnected.reason);
+  }, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
   beginCooling();
   delay(500);
 
@@ -480,7 +512,7 @@ void loop() {
     double feedKg = scale.is_ready() ? scale.get_units(1) / 1000.0 : NAN;
 
     if (isnan(ambientC) || isnan(objectC)) {
-      Serial.println("Sensor read invalid");
+      Serial.println("MLX90614 temperature read invalid; check sensor power and I2C wiring.");
       return;
     }
 
@@ -536,7 +568,12 @@ void loop() {
                + "device_id=eq." + deviceId
                + "&status=eq.pending&order=created_at.asc&limit=1";
 
+  CloudRequestGuard networkGuard;
+  if (!networkGuard) return;
   HTTPClient http;
+  http.setReuse(false);
+  http.setConnectTimeout(2500);
+  http.setTimeout(2500);
   http.begin(url);
   http.addHeader("apikey", supabaseAnonKey);
   http.addHeader("Authorization", String("Bearer ") + supabaseAnonKey);
@@ -546,6 +583,7 @@ void loop() {
 
   if (code == 200) {
     String payload = http.getString();
+    http.end(); // Release TLS buffers before claim/feeding requests.
 
     if (payload.length() > 3) {
       DynamicJsonDocument doc(1024);
@@ -562,6 +600,9 @@ void loop() {
           String updateUrl = String(supabaseUrl) + "/rest/v1/feed_commands?id=eq." + String(id);
 
           HTTPClient claimHttp;
+          claimHttp.setReuse(false);
+          claimHttp.setConnectTimeout(2500);
+          claimHttp.setTimeout(2500);
           claimHttp.begin(updateUrl);
           claimHttp.addHeader("apikey", supabaseAnonKey);
           claimHttp.addHeader("Authorization", String("Bearer ") + supabaseAnonKey);
@@ -581,9 +622,14 @@ void loop() {
             return;
           }
 
+          networkGuard.release();
           performFeed(durationSeconds);
+          if (!networkGuard.acquire()) return;
 
           HTTPClient http2;
+          http2.setReuse(false);
+          http2.setConnectTimeout(2500);
+          http2.setTimeout(2500);
           http2.begin(updateUrl);
           http2.addHeader("apikey", supabaseAnonKey);
           http2.addHeader("Authorization", String("Bearer ") + supabaseAnonKey);

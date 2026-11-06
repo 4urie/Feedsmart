@@ -16,6 +16,7 @@ inline const char* name(State state) {
 struct Inputs {
   bool commissioned = false;
   bool interlock = false;
+  bool interlockRequired = true;
   bool wifi = false;
   bool cloudFresh = false;
   bool waterSafe = false;
@@ -71,7 +72,7 @@ class Logic {
   void fail(const char* error) { state = State::Error; reason = error; }
   static const char* blocked(const Inputs& in) {
     if (!in.commissioned) return "not_commissioned";
-    if (!in.interlock) return "hardware_interlock_open";
+    if (in.interlockRequired && !in.interlock) return "hardware_interlock_open";
     if (!in.wifi) return "wifi_disconnected";
     if (!in.cloudFresh) return "cloud_timeout";
     if (!in.waterSafe) return "water_low_or_stale";

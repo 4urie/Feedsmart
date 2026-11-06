@@ -53,10 +53,16 @@ class CoolingRepository {
     RealtimeChannel? channel;
     Timer? poll, clock;
     Map<String, dynamic>? latest;
+    Stopwatch? snapshotAge;
     var closed = false, fetching = false, failed = false;
     void publish() {
       if (!closed && !failed && latest != null) {
-        output.add(CoolingStatus(latest!));
+        output.add(
+          CoolingStatus(
+            latest!,
+            sinceFetch: snapshotAge?.elapsed ?? Duration.zero,
+          ),
+        );
       }
     }
 
@@ -64,7 +70,9 @@ class CoolingRepository {
       if (closed || fetching) return;
       fetching = true;
       try {
+        final requestAge = Stopwatch()..start();
         latest = await fetch();
+        snapshotAge = requestAge; // Include request latency conservatively.
         failed = false;
         publish();
       } catch (error, stack) {

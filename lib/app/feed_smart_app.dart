@@ -4,6 +4,7 @@ import '../features/auth/presentation/auth_providers.dart';
 import 'app_router.dart';
 import 'app_theme.dart';
 import '../features/reminders/presentation/reminder_runtime.dart';
+import '../features/notifications/presentation/temperature_push_runtime.dart';
 
 /// Root application widget.
 ///
@@ -24,8 +25,9 @@ class FeedSmartApp extends ConsumerWidget {
     };
 
     return MaterialApp.router(
-      builder: (context, child) =>
-          ReminderRuntime(child: child ?? const SizedBox.shrink()),
+      builder: (context, child) => ReminderRuntime(
+        child: TemperaturePushRuntime(child: child ?? const SizedBox.shrink()),
+      ),
       title: 'SwineSense',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,

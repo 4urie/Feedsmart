@@ -53,3 +53,8 @@ app.*.map.json
 /android/app/release
 
 /android/.kotlin/
+
+# Firebase app configuration is local to this installation.
+android/app/google-services.json
+ios/Runner/GoogleService-Info.plist
+/supabase/.temp/
