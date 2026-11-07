@@ -29,7 +29,7 @@ struct Command {
 };
 class Logic {
  public:
-  static constexpr uint32_t maxRuntimeMs = 5000;
+  static constexpr uint32_t maxRuntimeMs = 20000;
   State state = State::Off;
   uint64_t ackId = 0;
   const char* reason = "boot_off";

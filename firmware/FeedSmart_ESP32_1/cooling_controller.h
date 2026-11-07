@@ -188,9 +188,13 @@ void coolingNetworkTask(void*) {
           if (!matched) Serial.println("Cooling RPC rejected: check Supabase API/Postgres logs (response withheld).");
         }
       }
-      portENTER_CRITICAL(&coolingMux);
-      coolingCloudSeen = false; // Fail closed on authentication/transport errors.
-      portEXIT_CRITICAL(&coolingMux);
+      // Transient transport/server failures may retry within the existing
+      // freshness window. Reject bad credentials or invalid responses now.
+      if (code == 200 || (code >= 400 && code < 500)) {
+        portENTER_CRITICAL(&coolingMux);
+        coolingCloudSeen = false;
+        portEXIT_CRITICAL(&coolingMux);
+      }
     }
     http.end();
     tls.stop();
@@ -214,7 +218,7 @@ void beginCooling() {
     ESP.restart();
   }
   if (COOLING_MOSFET_ONLY) {
-    Serial.println("Cooling: MOSFET-only mode, GPIO13; GPIO35 unused. Software limit 5 seconds.");
+    Serial.println("Cooling: MOSFET-only mode, GPIO13; GPIO35 unused. Software limit 20 seconds.");
     Serial.println("Cooling: database enable and fresh water are still required.");
     return;
   }

@@ -23,7 +23,11 @@ class CoolingRepository {
     required bool start,
     required String requestId,
     required int expectedAckId,
+    required int durationSeconds,
   }) async {
+    if (durationSeconds < 1 || durationSeconds > 20) {
+      throw ArgumentError.value(durationSeconds, 'durationSeconds');
+    }
     if (client.auth.currentUser == null) {
       throw StateError('Sign in to control cooling.');
     }
@@ -33,7 +37,7 @@ class CoolingRepository {
           params: {
             'p_action': start ? 'start' : 'stop',
             'p_request_id': requestId,
-            'p_duration_ms': 5000,
+            'p_duration_ms': durationSeconds * 1000,
             'p_expected_ack_id': expectedAckId,
           },
         )

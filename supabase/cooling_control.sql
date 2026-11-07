@@ -31,7 +31,7 @@ create table if not exists public.cooling_commands (
   device_id text not null default 'esp32_1' check (device_id = 'esp32_1'),
   boot_id text not null,
   action text not null check (action in ('start','stop')),
-  duration_ms integer not null check (duration_ms between 0 and 5000),
+  duration_ms integer not null check (duration_ms between 0 and 20000),
   status text not null default 'pending' check (status in ('pending','accepted','completed','rejected','expired','superseded')),
   requested_by uuid not null references auth.users(id),
   created_at timestamptz not null default now(),
@@ -60,7 +60,7 @@ begin
     raise exception 'An active operator account is required';
   end if;
   if p_action is null or p_action not in ('start','stop') or p_request_id is null or
-     p_duration_ms is null or p_duration_ms < 1 or p_duration_ms > 5000 then
+     p_duration_ms is null or p_duration_ms < 1 or p_duration_ms > 20000 then
     raise exception 'Invalid cooling request';
   end if;
   perform pg_advisory_xact_lock(130013);

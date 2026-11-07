@@ -8,6 +8,7 @@ Deno.serve(async (request) => {
       request.headers.get("authorization") !== `Bearer ${secret}`) {
     return new Response("Unauthorized", { status: 401 });
   }
+  let stage = "firebase_configuration";
   try {
     const credentials = JSON.parse(Deno.env.get("FIREBASE_SERVICE_ACCOUNT") ?? "{}");
     const project = credentials.project_id;
@@ -17,9 +18,11 @@ Deno.serve(async (request) => {
     const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
       auth: { persistSession: false, autoRefreshToken: false },
     });
+    stage = "firebase_authorization";
     const auth = new GoogleAuth({ credentials, scopes: ["https://www.googleapis.com/auth/firebase.messaging"] });
     const access = await auth.getAccessToken();
     if (!access) throw new Error("Firebase authorization unavailable");
+    stage = "queue_claim";
     const { data, error } = await db.rpc("claim_temperature_push");
     if (error) throw error;
     let sent = 0, retry = 0, invalid = 0;
@@ -47,6 +50,7 @@ Deno.serve(async (request) => {
           if (response.status === 404 && details?.error?.details?.some((d: { errorCode?: string }) => d.errorCode === "UNREGISTERED")) result = "invalid";
         }
       } catch (_) { /* Lease is released below for retry. */ }
+      stage = "queue_completion";
       const done = await db.rpc("complete_temperature_push", { p_id: item.delivery_id, p_result: result });
       if (done.error) throw done.error;
       if (result === "sent") sent++; else if (result === "invalid") invalid++; else retry++;
@@ -54,7 +58,7 @@ Deno.serve(async (request) => {
     return Response.json({ sent, retry, invalid });
   } catch (_) {
     // Do not log errors that could echo service-account or device-token data.
-    console.error("Temperature push run failed; check server configuration and service logs.");
-    return new Response("Temperature push unavailable", { status: 500 });
+    console.error(`Temperature push run failed at ${stage}.`);
+    return Response.json({ error: "Temperature push unavailable", stage }, { status: 500 });
   }
 });

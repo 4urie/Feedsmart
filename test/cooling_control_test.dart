@@ -24,6 +24,7 @@ class _Repository extends CoolingRepository {
   Completer<int>? heldStart;
   final requests = <String>[];
   final actions = <bool>[];
+  final durations = <int>[];
   @override
   Stream<CoolingStatus> watch() => Stream.value(
     CoolingStatus({
@@ -40,9 +41,11 @@ class _Repository extends CoolingRepository {
     required bool start,
     required String requestId,
     required int expectedAckId,
+    required int durationSeconds,
   }) async {
     requests.add(requestId);
     actions.add(start);
+    durations.add(durationSeconds);
     if (start && heldStart != null) return heldStart!.future;
     if (fail) throw TimeoutException('simulated lost response');
     return 1;
@@ -75,7 +78,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Start Cooling (5 seconds)'));
+    await tester.tap(find.text('Start Cooling'));
     await tester.pumpAndSettle();
     expect(
       tester.widget<OutlinedButton>(find.byType(OutlinedButton)).onPressed,
@@ -141,8 +144,17 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      await tester.tap(find.text('5 seconds'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('20 seconds'),
+        200,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.tap(find.text('20 seconds').last);
+      await tester.pumpAndSettle();
       repository.fail = true;
-      await tester.tap(find.text('Start Cooling (5 seconds)'));
+      await tester.tap(find.text('Start Cooling'));
       await tester.pumpAndSettle();
       expect(find.text('OFF'), findsOneWidget);
       expect(find.text('RUNNING'), findsNothing);
@@ -152,6 +164,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(repository.requests, hasLength(2));
       expect(repository.requests[0], repository.requests[1]);
+      expect(repository.durations, [20, 20]);
       repository.state = 'RUNNING';
       await tester.tap(find.text('Refresh cooling status'));
       await tester.pumpAndSettle();
@@ -171,3 +184,5 @@ void main() {
     },
   );
 }
+
+

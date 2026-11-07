@@ -1,6 +1,6 @@
 # ESP32 #1 water-cooling integration
 
-This implements explicit **Start Cooling (5 seconds)** and **Stop Cooling** on
+This implements explicit **Start Cooling (1?20 seconds)** and **Stop Cooling** on
 GPIO 13. It does not enable automatic temperature-triggered operation. The
 temperature recommendations in the app are not pump commands. Start/Stop is the
 commissioning scope; no continuous-running or unattended cycle is provided.
@@ -191,15 +191,15 @@ The controller has three independent paths:
 
 Pump-control transitions are OFF → STARTING → RUNNING → STOPPING → OFF.
 Failures transition to ERROR with GPIO LOW. A Stop request clears the error
-after disabling the output. Local shutdown occurs on Wi-Fi loss, a failed cloud
-exchange, no fresh cloud response for six seconds, an open hardware interlock,
+after disabling the output. Local shutdown occurs on Wi-Fi loss, an invalid or
+rejected cloud response, no fresh cloud response for six seconds, an open hardware interlock,
 or low/invalid/stale water. The hardware-interlock condition applies only in
 interlocked mode. Water must exceed 10% and be sampled within 15 seconds.
 No automatic restart occurs after those failures. A fresh accepted Start is
 required. Feeding can continue; if its main-loop delay prevents water sampling,
 cooling fails closed instead of assuming the water reading is still current.
 
-The 5-second limit is measured with a monotonic elapsed counter, including wrap
+The selected duration (up to 20 seconds) is measured with a monotonic elapsed counter, including wrap
 handling. Duplicate/older command IDs cannot reset it. Starts expire after
 15 seconds and are bound to the current boot. Stop supersedes previous starts.
 Server-side locks serialize operators. Expired starts and inactive operators'

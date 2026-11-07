@@ -31,7 +31,8 @@ permissions, Firebase and Google Play services are required.
    screenshots, or SQL. Create a second long random secret in Edge Function
    secrets as `TEMPERATURE_MONITOR_SECRET`. The server function checks this
    secret on every request. Service-account creation and secret provisioning are
-   deployment steps, not automated by this repository.
+   deployment steps. Local service-account downloads matching
+   `feedsmart-*-*.json` are ignored by Git.
 4. Deploy `supabase/functions/temperature-push` to the same Supabase project.
    `supabase/config.toml` disables JWT verification for this function because
    its scheduled caller uses the private monitor secret instead; the handler
@@ -40,7 +41,7 @@ permissions, Firebase and Google Play services are required.
    logged in to the correct project, deploy with:
 
    ```powershell
-   npx supabase functions deploy temperature-push --project-ref YOUR_PROJECT_REF
+   npx supabase functions deploy temperature-push --remote=YOUR_PROJECT_REF --use-api
    ```
 
    The function obtains the standard `SUPABASE_URL` and
@@ -74,8 +75,8 @@ permissions, Firebase and Google Play services are required.
 
 FCM delivery is not guaranteed and Android force-stop requires reopening the
 app. Do not rely on phone push as the sole animal-welfare monitoring method.
-Supabase deployment, real phone delivery, and physical sensor checks are NOT RUN
-until independently verified on the installed system.
+Real phone delivery and physical sensor checks remain NOT RUN until independently
+verified on the installed system.
 
 ## Verification record
 
@@ -85,7 +86,21 @@ until independently verified on the installed system.
 - Edge Function TypeScript check: PASS.
 - Android debug APK build: PASS. Kotlin emitted cross-drive incremental-cache
   warnings on the first build; a subsequent build succeeded.
-- Supabase migration/function deployment and scheduled job: NOT RUN; the
-  Supabase CLI is not signed in and server credentials are not configured.
+- Supabase migration/function deployment: PASS, verified 2026-11-07. Firebase
+  service-account and monitor secrets are configured in Edge Function secrets;
+  matching monitor configuration is stored in Vault. No credentials are stored
+  in this guide.
+- Authenticated monitor invocation: PASS, HTTP 200 with zero sent/retry/invalid
+  deliveries. Firebase OAuth authorization and the database claim RPC succeeded.
+- Scheduled monitor: active every minute, latest cron run succeeded, and a
+  scheduled HTTP response returned 200. Requests without the monitor secret
+  were rejected with HTTP 401.
+- Edge Function errors now identify a fixed failure stage without exposing
+  credentials, phone tokens, database errors, or Firebase response details.
+- Full Flutter suite: 109 passed, 5 failed, including shared-water UI expectations
+  and app-boot teardown/timer errors. No Flutter application code was changed in
+  this deployment; the full suite is not green.
 - FCM delivery, Android permissions/tap on a real phone, and sensor tests:
-  NOT RUN. The Firebase Android app registration alone does not activate alerts.
+  NOT RUN. There were zero registered phones at deployment verification. In the
+  Android app, sign in as an active operator and use Sensors > Temperature &
+  Cooling > Enable phone notifications, then allow Android notifications.

@@ -17,10 +17,12 @@ class _CoolingControlCardState extends ConsumerState<CoolingControlCard> {
   int _operation = 0, _retryAck = 0;
   String? _error, _retryId;
   bool _retryStart = false;
+  int _durationSeconds = 5, _retryDurationSeconds = 5;
 
   Future<void> _send(bool start, {bool retry = false}) async {
     final repository = ref.read(coolingRepositoryProvider);
     if (repository == null || (_sending && start) || _stopping) return;
+    final durationSeconds = retry ? _retryDurationSeconds : _durationSeconds;
     final operation = ++_operation;
     final id = retry ? _retryId! : CoolingRepository.requestId();
     final ack = retry
@@ -34,7 +36,12 @@ class _CoolingControlCardState extends ConsumerState<CoolingControlCard> {
       _error = null;
     });
     try {
-      await repository.request(start: start, requestId: id, expectedAckId: ack);
+      await repository.request(
+        start: start,
+        requestId: id,
+        expectedAckId: ack,
+        durationSeconds: durationSeconds,
+      );
       if (!mounted || operation != _operation) return;
       setState(() {
         _retryId = null;
@@ -46,6 +53,7 @@ class _CoolingControlCardState extends ConsumerState<CoolingControlCard> {
         _retryId = id;
         _retryStart = start;
         _retryAck = ack;
+        _retryDurationSeconds = durationSeconds;
         _error =
             'Request failed or its result is unknown. Retry the same request, or send Stop. Check the connection and cooling setup.';
       });
@@ -98,7 +106,7 @@ class _CoolingControlCardState extends ConsumerState<CoolingControlCard> {
             ),
             const SizedBox(height: 8),
             const Text(
-              'Start runs for at most 5 seconds. Stop is a network command, not an emergency power cutoff.',
+              'Start runs for the selected time, up to 20 seconds. Stop is a network command, not an emergency power cutoff.',
             ),
             if (status?.mosfetOnly == true)
               const Text(
@@ -116,6 +124,23 @@ class _CoolingControlCardState extends ConsumerState<CoolingControlCard> {
                 child: Text(_error!),
               ),
             const SizedBox(height: 12),
+            DropdownButtonFormField<int>(
+              initialValue: _durationSeconds,
+              decoration: const InputDecoration(labelText: 'Cooling time'),
+              items: List.generate(20, (index) {
+                final seconds = index + 1;
+                return DropdownMenuItem(
+                  value: seconds,
+                  child: Text(
+                    '$seconds ${seconds == 1 ? 'second' : 'seconds'}',
+                  ),
+                );
+              }),
+              onChanged: _sending || _retryId != null || !allowed
+                  ? null
+                  : (value) => setState(() => _durationSeconds = value!),
+            ),
+            const SizedBox(height: 12),
             FilledButton.icon(
               onPressed:
                   allowed &&
@@ -127,7 +152,7 @@ class _CoolingControlCardState extends ConsumerState<CoolingControlCard> {
                   ? () => _send(true)
                   : null,
               icon: const Icon(Icons.water_drop),
-              label: const Text('Start Cooling (5 seconds)'),
+              label: const Text('Start Cooling'),
             ),
             const SizedBox(height: 8),
             OutlinedButton.icon(

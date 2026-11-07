@@ -58,3 +58,6 @@ app.*.map.json
 android/app/google-services.json
 ios/Runner/GoogleService-Info.plist
 /supabase/.temp/
+
+# Private Firebase Admin service-account downloads.
+/feedsmart-*-*.json

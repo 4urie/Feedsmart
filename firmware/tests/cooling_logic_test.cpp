@@ -61,8 +61,14 @@ int main() {
   Logic rejects;
   rejects.command(expired, 0, epoch, safe()); assert(!rejects.outputOn());
   Logic invalid;
-  auto tooLong = start(); tooLong.durationMs = 5001;
+  auto tooLong = start(); tooLong.durationMs = 20001;
   invalid.command(tooLong, 0, epoch, safe()); assert(invalid.state == State::Error);
+  Logic maximum;
+  auto maxCommand = start(); maxCommand.durationMs = 20000;
+  maximum.command(maxCommand, 100, epoch, safe());
+  maximum.tick(100, epoch, safe());
+  maximum.tick(20099, epoch + 19, safe()); assert(maximum.outputOn());
+  maximum.tick(20100, epoch + 20, safe()); assert(!maximum.outputOn());
   auto conflict = running(); conflict.command(start(2), 200, epoch, safe());
   assert(conflict.state == State::Error && !conflict.outputOn());
   auto wrapping = running(UINT32_MAX - 1000);
