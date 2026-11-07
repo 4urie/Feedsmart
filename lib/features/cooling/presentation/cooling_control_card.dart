@@ -75,38 +75,113 @@ class _CoolingControlCardState extends ConsumerState<CoolingControlCard> {
     final allowed =
         ref.watch(currentUserProvider)?.can(UserPermission.manageCooling) ==
         true;
+    final colors = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
     final label = data.hasError
-        ? 'ERROR'
-        : status?.state.name.toUpperCase() ?? 'Checking controller...';
-    final color = status?.state == CoolingState.running && !data.hasError
-        ? Colors.blue.shade700
-        : Theme.of(context).colorScheme.onSurface;
+        ? 'Error'
+        : switch (status?.state) {
+            CoolingState.off => status!.canStart ? 'Ready' : 'Not ready',
+            CoolingState.running => 'Running',
+            CoolingState.starting => 'Starting',
+            CoolingState.stopping => 'Stopping',
+            CoolingState.error => 'Error',
+            null => 'Checking',
+          };
+    final statusColor = status?.state == CoolingState.error || data.hasError
+        ? colors.error
+        : colors.primary;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              'Water cooling',
-              style: Theme.of(context).textTheme.titleMedium,
+            Wrap(
+              spacing: 12,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  'Water cooling',
+                  style: textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: statusColor.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(30),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.circle, size: 8, color: statusColor),
+                      const SizedBox(width: 6),
+                      Text(
+                        label,
+                        style: textTheme.labelMedium?.copyWith(
+                          color: statusColor,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: 8),
-            Text(
-              label,
-              style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                color: color,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
+            const SizedBox(height: 10),
             Text(
               data.hasError
                   ? 'Controller status unavailable. Check Wi-Fi, sign-in and the cooling migration.'
                   : status?.detail ?? 'Waiting for controller acknowledgement.',
             ),
+            const SizedBox(height: 16),
+            Text('Cooling duration', style: textTheme.labelLarge),
+            const SizedBox(height: 2),
+            Text(
+              '$_durationSeconds seconds',
+              style: textTheme.headlineSmall?.copyWith(
+                color: colors.primary,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
             const SizedBox(height: 8),
-            const Text(
-              'Start runs for the selected time, up to 20 seconds. Stop is a network command, not an emergency power cutoff.',
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final seconds in [5, 10, 15, 20, 30, 60])
+                  ChoiceChip(
+                    label: Text('${seconds}s'),
+                    selected: _durationSeconds == seconds,
+                    showCheckmark: false,
+                    selectedColor: colors.primary,
+                    labelStyle: TextStyle(
+                      color: _durationSeconds == seconds
+                          ? colors.onPrimary
+                          : null,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    onSelected:
+                        seconds > 20 || _sending || _retryId != null || !allowed
+                        ? null
+                        : (_) => setState(() => _durationSeconds = seconds),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Maximum available duration: 20 seconds.',
+              style: textTheme.bodySmall,
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Stop is a network command, not an emergency power cutoff.',
+              style: textTheme.bodySmall,
             ),
             if (status?.mosfetOnly == true)
               const Text(
@@ -123,23 +198,6 @@ class _CoolingControlCardState extends ConsumerState<CoolingControlCard> {
                 padding: const EdgeInsets.only(top: 8),
                 child: Text(_error!),
               ),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<int>(
-              initialValue: _durationSeconds,
-              decoration: const InputDecoration(labelText: 'Cooling time'),
-              items: List.generate(20, (index) {
-                final seconds = index + 1;
-                return DropdownMenuItem(
-                  value: seconds,
-                  child: Text(
-                    '$seconds ${seconds == 1 ? 'second' : 'seconds'}',
-                  ),
-                );
-              }),
-              onChanged: _sending || _retryId != null || !allowed
-                  ? null
-                  : (value) => setState(() => _durationSeconds = value!),
-            ),
             const SizedBox(height: 12),
             FilledButton.icon(
               onPressed:

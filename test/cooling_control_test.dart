@@ -89,8 +89,8 @@ void main() {
     expect(repository.actions, [true, false]);
     repository.heldStart!.complete(1);
     await tester.pumpAndSettle();
-    expect(find.text('OFF'), findsOneWidget);
-    expect(find.text('RUNNING'), findsNothing);
+    expect(find.text('Ready'), findsOneWidget);
+    expect(find.text('Running'), findsNothing);
   });
   testWidgets('unsigned users cannot issue Start or Stop', (tester) async {
     final repository = _Repository();
@@ -144,20 +144,37 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('5 seconds'));
-      await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(
-        find.text('20 seconds'),
-        200,
-        scrollable: find.byType(Scrollable).last,
+      expect(find.text('Ready'), findsOneWidget);
+      expect(find.text('5 seconds'), findsOneWidget);
+      expect(
+        tester
+            .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '5s'))
+            .selected,
+        isTrue,
       );
-      await tester.tap(find.text('20 seconds').last);
+      for (final label in ['30s', '60s']) {
+        expect(
+          tester
+              .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, label))
+              .onSelected,
+          isNull,
+        );
+      }
+      await tester.tap(find.text('20s'));
       await tester.pumpAndSettle();
+      expect(find.text('20 seconds'), findsOneWidget);
+      expect(
+        tester
+            .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '20s'))
+            .selected,
+        isTrue,
+      );
       repository.fail = true;
+      await tester.ensureVisible(find.text('Start Cooling'));
       await tester.tap(find.text('Start Cooling'));
       await tester.pumpAndSettle();
-      expect(find.text('OFF'), findsOneWidget);
-      expect(find.text('RUNNING'), findsNothing);
+      expect(find.text('Ready'), findsOneWidget);
+      expect(find.text('Running'), findsNothing);
       repository.fail = false;
       await tester.ensureVisible(find.text('Retry same request'));
       await tester.tap(find.text('Retry same request'));
@@ -168,21 +185,19 @@ void main() {
       repository.state = 'RUNNING';
       await tester.tap(find.text('Refresh cooling status'));
       await tester.pumpAndSettle();
-      expect(find.text('RUNNING'), findsOneWidget);
+      expect(find.text('Running'), findsOneWidget);
       await tester.tap(find.text('Stop Cooling'));
       await tester.pumpAndSettle();
       expect(
-        find.text('RUNNING'),
+        find.text('Running'),
         findsOneWidget,
         reason: 'sending Stop is not an OFF acknowledgement',
       );
       repository.state = 'OFF';
       await tester.tap(find.text('Refresh cooling status'));
       await tester.pumpAndSettle();
-      expect(find.text('OFF'), findsOneWidget);
+      expect(find.text('Ready'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
 }
-
-
