@@ -76,6 +76,7 @@ flutter:
   assets:
     - .env
     - assets/image/swinesense/
+    - assets/image/swine profile/swine profile.jpg
     - assets/image/SwineSense IoT Branding Infographic.png
     - assets/image/water container/Transparent Blue Drum with Black Lid.png
 
