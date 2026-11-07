@@ -20,6 +20,20 @@ class _PigsScreenState extends ConsumerState<PigsScreen> {
   String _search = '';
   bool _showArchived = false;
 
+  Future<void> _refreshPigs() async {
+    final notifier = ref.read(pigsNotifierProvider.notifier);
+    await notifier.loadRemotePigs();
+    if (mounted && notifier.lastSyncError != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Could not refresh pigs. Check your connection and try again.',
+          ),
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final allPigs = ref.watch(pigsNotifierProvider);
@@ -151,49 +165,67 @@ class _PigsScreenState extends ConsumerState<PigsScreen> {
               ),
             ),
           Expanded(
-            child: pigs.isEmpty
-                ? EmptyState(
-                    icon: Icons.pets,
-                    title: _showArchived ? 'No archived pigs' : 'No pigs found',
-                    subtitle: _filter != null || _search.isNotEmpty
-                        ? 'Try clearing the filter or search.'
-                        : _showArchived
-                        ? 'Archived pigs will appear here.'
-                        : 'Tap "Add Pig" to register a new pig with a QR ID.',
-                    action: (_filter != null || _search.isNotEmpty)
-                        ? TextButton(
-                            onPressed: () => setState(() {
-                              _filter = null;
-                              _search = '';
-                            }),
-                            child: const Text('Clear filters'),
-                          )
-                        : null,
-                  )
-                : ListView.builder(
-                    padding: const EdgeInsets.only(bottom: 100),
-                    itemCount: pigs.length,
-                    itemBuilder: (context, i) {
-                      final pig = pigs[i];
-                      final encodedRfid = Uri.encodeComponent(pig.rfid);
-                      if (pig.isArchived) {
-                        return Card(
-                          child: ListTile(
-                            title: Text(pig.name),
-                            subtitle: Text(
-                              '${pig.archiveReason!.label} ? ${pig.archivedAt == null ? 'Date unavailable' : '${pig.archivedAt!.month}/${pig.archivedAt!.day}/${pig.archivedAt!.year}'}',
+            child: RefreshIndicator(
+              onRefresh: _refreshPigs,
+              child: pigs.isEmpty
+                  ? LayoutBuilder(
+                      builder: (context, constraints) => ListView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        children: [
+                          SizedBox(
+                            height: constraints.maxHeight,
+                            child: EmptyState(
+                              icon: Icons.pets,
+                              title: _showArchived
+                                  ? 'No archived pigs'
+                                  : 'No pigs found',
+                              subtitle: _filter != null || _search.isNotEmpty
+                                  ? 'Try clearing the filter or search.'
+                                  : _showArchived
+                                  ? 'Archived pigs will appear here.'
+                                  : 'Tap "Add Pig" to register a new pig with a QR ID.',
+                              action: (_filter != null || _search.isNotEmpty)
+                                  ? TextButton(
+                                      onPressed: () => setState(() {
+                                        _filter = null;
+                                        _search = '';
+                                      }),
+                                      child: const Text('Clear filters'),
+                                    )
+                                  : null,
                             ),
-                            trailing: const Icon(Icons.chevron_right),
-                            onTap: () => context.push('/app/pigs/$encodedRfid'),
                           ),
+                        ],
+                      ),
+                    )
+                  : ListView.builder(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      padding: const EdgeInsets.only(bottom: 100),
+                      itemCount: pigs.length,
+                      itemBuilder: (context, i) {
+                        final pig = pigs[i];
+                        final detailPath = pig.rfid.isEmpty
+                            ? '/app/pigs?missingQr=1'
+                            : '/app/pigs/${Uri.encodeComponent(pig.rfid)}';
+                        if (pig.isArchived) {
+                          return Card(
+                            child: ListTile(
+                              title: Text(pig.name),
+                              subtitle: Text(
+                                '${pig.archiveReason!.label} ? ${pig.archivedAt == null ? 'Date unavailable' : '${pig.archivedAt!.month}/${pig.archivedAt!.day}/${pig.archivedAt!.year}'}',
+                              ),
+                              trailing: const Icon(Icons.chevron_right),
+                              onTap: () => context.push(detailPath),
+                            ),
+                          );
+                        }
+                        return PigCard(
+                          pig: pig,
+                          onTap: () => context.push(detailPath),
                         );
-                      }
-                      return PigCard(
-                        pig: pig,
-                        onTap: () => context.push('/app/pigs/$encodedRfid'),
-                      );
-                    },
-                  ),
+                      },
+                    ),
+            ),
           ),
         ],
       ),

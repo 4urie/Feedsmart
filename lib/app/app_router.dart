@@ -127,7 +127,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             routes: [
               GoRoute(
                 path: '/app/pigs',
-                builder: (_, _) => const PigsScreen(),
+                builder: (_, state) => state.uri.queryParameters['missingQr'] == '1'
+                    ? const PigDetailScreen(rfid: '')
+                    : const PigsScreen(),
                 routes: [
                   GoRoute(
                     path: 'add',

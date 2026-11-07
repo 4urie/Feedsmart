@@ -43,4 +43,20 @@ void main() {
     expect(third.state, isEmpty);
     third.dispose();
   });
+
+  test('a pig with an empty QR ID can be deleted without deleting others', () async {
+    SharedPreferences.setMockInitialValues({});
+    final missingQrPig = pig.copyWith(rfid: '', name: 'Nico');
+    final notifier = PigsNotifier([missingQrPig, pig], null);
+    await Future<void>.delayed(Duration.zero);
+
+    await notifier.deletePigPermanently('');
+    expect(notifier.state.map((p) => p.name), ['Penny']);
+    notifier.dispose();
+
+    final reloaded = PigsNotifier([missingQrPig, pig], null);
+    await Future<void>.delayed(Duration.zero);
+    expect(reloaded.state.map((p) => p.name), ['Penny']);
+    reloaded.dispose();
+  });
 }

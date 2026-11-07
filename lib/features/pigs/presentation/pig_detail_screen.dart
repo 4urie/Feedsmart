@@ -80,7 +80,7 @@ class _PigDetailView extends ConsumerWidget {
       appBar: AppBar(
         title: Text(pig.name),
         actions: [
-          if (canManage && !pig.isArchived)
+          if (canManage && !pig.isArchived && pig.rfid.isNotEmpty)
             IconButton(
               icon: const Icon(Icons.edit_outlined),
               tooltip: 'Edit pig',
@@ -265,7 +265,7 @@ class _PigDetailView extends ConsumerWidget {
           PigCarePlanSection(pig: pig),
           if (user?.can(UserPermission.viewHealthGuide) ?? false)
             const SizedBox(height: 14),
-          _PigQrCard(pig: pig),
+          if (pig.rfid.isNotEmpty) _PigQrCard(pig: pig),
           const SizedBox(height: 14),
 
           _WeightHistorySection(
