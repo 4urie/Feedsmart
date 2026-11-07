@@ -181,13 +181,24 @@ Upload the normal `FeedSmart_ESP32_1.ino`, not the earlier alternating test sket
 The pump pin is forced LOW before other setup, and a new 128-bit boot ID is
 generated for every boot. No previous cooling operation resumes after reset.
 
-The controller has three independent paths:
+The controller has four independent paths:
 
 - Existing feeding, RFID, temperature, water, Wi-Fi setup and heartbeat behavior.
 - A high-priority pump-control task runs every 10 ms, with no HTTP requests,
   sensor reads or feeding delays. It owns GPIO13 after initialization.
 - A separate cooling network task exchanges commands/reports over verified TLS.
   Its requests have timeouts; blocked networking does not extend pump runtime.
+- A dedicated water-sensor task samples about once per second, independently
+  of HTTP and feeding delays. It retries invalid echoes up to three times,
+  100 ms apart. A valid reading at or below 10% is never retried or averaged away.
+
+Cooling exchanges run at task priority 2, ahead of background HTTP work (1)
+and below GPIO control (3). Background requests use the configured cooling CA
+and a three-second TLS handshake timeout; feeder polling releases the network
+mutex before claiming a command. Timestamp checks read `millis()` while holding
+the timestamp lock to avoid a cross-core update appearing older than it is.
+Commands are dequeued before sampling those inputs, so a newly received Start
+cannot be rejected using the cloud freshness from before its response arrived.
 
 Pump-control transitions are OFF → STARTING → RUNNING → STOPPING → OFF.
 Failures transition to ERROR with GPIO LOW. A Stop request clears the error
@@ -196,8 +207,37 @@ rejected cloud response, no fresh cloud response for six seconds, an open hardwa
 or low/invalid/stale water. The hardware-interlock condition applies only in
 interlocked mode. Water must exceed 10% and be sampled within 15 seconds.
 No automatic restart occurs after those failures. A fresh accepted Start is
-required. Feeding can continue; if its main-loop delay prevents water sampling,
-cooling fails closed instead of assuming the water reading is still current.
+required. Feeding and HTTP requests do not block water sampling. If the sensor
+task stalls for 15 seconds or all three echo attempts fail, cooling still stops.
+The sensor upload uses the same cached reading as cooling and publishes null
+for invalid or stale data instead of reusing the last good level.
+
+Firmware `feedsmart-ap-1.2.2-cooling` distinguishes `water_low`,
+`water_sensor_invalid`, `water_stale`, and `water_unavailable`. The app explains
+each reason, and `Cooling water at fault` logs the level and age captured at
+the fault. A dashboard percentage can lag behind these local samples because
+it is uploaded and fetched separately. No SQL migration is needed.
+
+For `cloud_timeout`, check Serial Monitor for `Cooling slow exchange` and
+`Cooling timing`. These show network-lock wait, request duration, HTTP status,
+and cloud age captured when the fault occurred. Transport/server failures can
+retry within the six-second freshness window, but do not extend it. After
+uploading the latest fix, the startup line should identify
+`feedsmart-ap-1.2.2-cooling`. Send Stop to clear a latched error before starting
+another run. No database migration is required for this firmware fix.
+
+Cloud-timing fix validation (2026-11-07, firmware 1.2.1): native C++ cooling tests passed, including
+20-second runs with periodic cloud refreshes, the six-second cloud cutoff,
+no automatic restart, and clock wrap. Arduino compilation for
+`esp32:esp32:esp32` with ESP32 core 3.3.8 passed (1,171,795 bytes flash;
+51,332 bytes global RAM). Hardware upload and pump testing: **NOT RUN**;
+verification here was local only.
+
+Water-sampling fix validation (2026-11-07, firmware 1.2.2): both native C++
+cooling test programs passed; all 10 targeted Flutter cooling tests passed;
+analysis of the changed Dart files reported no issues. ESP32 compilation passed
+(1,172,607 bytes flash; 51,356 bytes global RAM). Hardware upload and pump
+testing: **NOT RUN**; verification here was local only.
 
 The selected duration (up to 20 seconds) is measured with a monotonic elapsed counter, including wrap
 handling. Duplicate/older command IDs cannot reset it. Starts expire after
@@ -284,6 +324,9 @@ Automated checks live in:
   Wi-Fi/cloud loss, interlock/water failure, conflicting starts and counter wrap.
   Advancing only the control task simulates a blocked feeder/network path; it
   does not test ESP32 scheduler behavior or an entire frozen CPU.
+- `firmware/tests/cooling_water_test.cpp`: invalid-echo retries, immediate
+  low-water shutdown, independent refresh during a simulated main-loop stall,
+  invalid/stale data, clock wrap, and no automatic restart after recovery.
 - `test/cooling_status_test.dart` and `test/cooling_control_test.dart`: stale and
   invalid reports, all five states, permission gating, pending acknowledgements,
   mobile layout and idempotent retries after lost command responses.
@@ -295,6 +338,8 @@ node scripts/tests/sql/cooling_control.test.mjs
 # With a native C++ compiler, for example Zig:
 zig c++ -std=c++11 firmware/tests/cooling_logic_test.cpp -o .build/cooling_logic_test.exe
 .build/cooling_logic_test.exe
+zig c++ -std=c++11 firmware/tests/cooling_water_test.cpp -o .build/cooling_water_test.exe
+.build/cooling_water_test.exe
 # Compile only; no upload:
 arduino-cli compile --fqbn esp32:esp32:esp32 firmware/FeedSmart_ESP32_1
 ```

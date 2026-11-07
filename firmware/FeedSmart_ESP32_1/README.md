@@ -36,6 +36,13 @@ and HX711. Serial baud rate: 115200.
 
 For water level, set `WATER_EMPTY_CM` and `WATER_FULL_CM` in the sketch to the measured probe-to-surface distances in cm. Empty must be farther than full. The percentage assumes a constant tank cross-section; the app estimates volume using 60 L capacity. Apply `supabase/add_current_water_level.sql` first. Uncalibrated or missing echoes show as unavailable.
 
+Water sampling runs in its own task about once per second, so HTTP requests and
+feeding delays cannot make the local reading stale. Invalid echoes receive up
+to three attempts, 100 ms apart; valid low-water readings stop cooling without
+retry. Cooling errors distinguish low water (10% or less), invalid sensor
+readings, and readings older than 15 seconds. Serial Monitor records the water
+level and age at the fault. The dashboard may show an earlier uploaded reading.
+
 The existing sensor, heartbeat, provisioning, and timed feeding behavior is
 preserved. See the [mobile connection guide](../../docs/hardware/mobile-app-connection.md).
 

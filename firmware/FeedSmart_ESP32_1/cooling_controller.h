@@ -5,6 +5,7 @@
 #include <freertos/queue.h>
 #include <esp_system.h>
 #include "cooling_logic.h"
+#include "cooling_water.h"
 #if __has_include("cooling_config.h")
 #include "cooling_config.h"
 #else
@@ -28,46 +29,73 @@ struct CoolingReport {
   uint64_t seq = 0, ackId = 0;
   bool output = false, ready = false;
   const char* reason = "boot_off";
+  uint32_t cloudAgeMs = 0;
+  bool cloudSeen = false;
+  uint32_t waterAgeMs = 0;
+  double waterLevel = NAN;
 };
 static portMUX_TYPE coolingMux = portMUX_INITIALIZER_UNLOCKED;
 static QueueHandle_t coolingQueue = nullptr;
 static CoolingReport coolingReport;
-static uint32_t coolingCloudAt = 0, coolingWaterAt = 0;
-static bool coolingServerEnabled = false, coolingWaterValid = false, coolingCloudSeen = false;
+static uint32_t coolingCloudAt = 0;
+static bool coolingServerEnabled = false, coolingCloudSeen = false;
+static cooling::WaterReading coolingWater;
 static char coolingBootId[33];
 
 void coolingObserveWater(double level) {
   portENTER_CRITICAL(&coolingMux);
-  coolingWaterValid = isfinite(level) && level > 10 && level <= 100;
-  coolingWaterAt = millis();
+  coolingWater.observe(level, millis());
   portEXIT_CRITICAL(&coolingMux);
+}
+
+double coolingLatestWaterLevel() {
+  portENTER_CRITICAL(&coolingMux);
+  const double level = coolingWater.currentLevel(millis());
+  portEXIT_CRITICAL(&coolingMux);
+  return level;
 }
 
 // The only task that can raise GPIO13. No networking, sensor reads, or delays
 // from feeder operation are executed here. This is NOT a hardware fail-safe.
 void coolingControlTask(void*) {
   cooling::Logic logic;
+  CoolingReport report;
   uint64_t seq = 0;
   TickType_t next = xTaskGetTickCount();
   for (;;) {
-    const uint32_t now = millis();
+    // A newly queued command must use inputs sampled after its cloud response.
+    cooling::Command command;
+    const bool hasCommand = xQueueReceive(coolingQueue, &command, 0) == pdTRUE;
     cooling::Inputs in;
     portENTER_CRITICAL(&coolingMux);
+    // Read the clock under the same lock as the timestamps. Otherwise another
+    // core can publish a newer timestamp and unsigned subtraction wraps.
+    const uint32_t now = millis();
+    const uint32_t cloudAgeMs = now - coolingCloudAt;
+    const bool cloudSeen = coolingCloudSeen;
     in.commissioned = coolingOutputEnabled && coolingServerEnabled;
     in.interlockRequired = coolingNeedsInterlock;
-    in.cloudFresh = coolingCloudSeen && uint32_t(now - coolingCloudAt) < 6000;
-    in.waterSafe = coolingWaterValid && uint32_t(now - coolingWaterAt) < 15000;
+    in.cloudFresh = cloudSeen && cloudAgeMs < cooling::cloudTimeoutMs;
+    in.waterFault = coolingWater.fault(now);
+    in.waterSafe = in.waterFault == nullptr;
+    const uint32_t waterAgeMs = now - coolingWater.sampledAt;
+    const double waterLevel = coolingWater.level;
     portEXIT_CRITICAL(&coolingMux);
     in.interlock = coolingNeedsInterlock && COOLING_HARDWARE_VERIFIED &&
                    digitalRead(COOLING_INTERLOCK_PIN) == HIGH;
     in.wifi = WiFi.status() == WL_CONNECTED;
     logic.tick(now, time(nullptr), in);
-    cooling::Command command;
-    if (xQueueReceive(coolingQueue, &command, 0) == pdTRUE) {
+    if (hasCommand) {
       logic.command(command, now, time(nullptr), in);
     }
     digitalWrite(COOLING_PUMP_PIN, logic.outputOn() ? HIGH : LOW);
-    CoolingReport report;
+    // Keep the age at the fault, even if the network recovers before reporting.
+    if (logic.state != cooling::State::Error || report.state != cooling::State::Error) {
+      report.cloudAgeMs = cloudAgeMs;
+      report.cloudSeen = cloudSeen;
+      report.waterAgeMs = waterAgeMs;
+      report.waterLevel = waterLevel;
+    }
     report.seq = ++seq;
     report.state = logic.state;
     report.ackId = logic.ackId;
@@ -85,13 +113,17 @@ void coolingNetworkTask(void*) {
   bool registered = false;
   uint64_t lastLoggedCommand = 0;
   cooling::State lastLogged = cooling::State::Error;
+  uint32_t lastExchangeMs = 0;
+  int lastCode = 0;
   for (;;) {
     if (WiFi.status() != WL_CONNECTED || time(nullptr) < 1700000000 ||
         strlen(COOLING_DEVICE_TOKEN) < 64 || strlen(COOLING_ROOT_CA) < 100) {
       vTaskDelay(pdMS_TO_TICKS(500));
       continue;
     }
+    const uint32_t waitingAt = millis();
     CloudRequestGuard networkGuard;
+    const uint32_t lockWaitMs = millis() - waitingAt;
     if (!networkGuard) {
       vTaskDelay(pdMS_TO_TICKS(50));
       continue;
@@ -104,6 +136,14 @@ void coolingNetworkTask(void*) {
       Serial.printf("Cooling: %s (%s), ack=%llu\n", cooling::name(report.state), report.reason,
                     static_cast<unsigned long long>(report.ackId));
       lastLogged = report.state;
+      if (report.state == cooling::State::Error) {
+        Serial.printf("Cooling timing: cloud_seen=%d, age_at_fault=%lu ms, lock_wait=%lu ms, last_exchange=%lu ms, last_HTTP=%d\n",
+                      int(report.cloudSeen), static_cast<unsigned long>(report.cloudAgeMs),
+                      static_cast<unsigned long>(lockWaitMs),
+                      static_cast<unsigned long>(lastExchangeMs), lastCode);
+        Serial.printf("Cooling water at fault: level=%.1f%%, age=%lu ms\n",
+                      report.waterLevel, static_cast<unsigned long>(report.waterAgeMs));
+      }
     }
     JsonDocument payload;
     payload["p_token"] = COOLING_DEVICE_TOKEN;
@@ -128,6 +168,7 @@ void coolingNetworkTask(void*) {
     http.setTimeout(2500);
     const String url = String(supabaseUrl) + "/rest/v1/rpc/cooling_exchange";
     int code = -1;
+    const uint32_t exchangeAt = millis();
     if (url.startsWith("https://") && http.begin(tls, url)) {
       http.addHeader("apikey", supabaseAnonKey);
       http.addHeader("Authorization", String("Bearer ") + supabaseAnonKey);
@@ -198,6 +239,13 @@ void coolingNetworkTask(void*) {
     }
     http.end();
     tls.stop();
+    lastExchangeMs = millis() - exchangeAt;
+    lastCode = code;
+    if (lockWaitMs >= 2000 || lastExchangeMs >= 2000) {
+      Serial.printf("Cooling slow exchange: lock_wait=%lu ms, request=%lu ms, HTTP=%d\n",
+                    static_cast<unsigned long>(lockWaitMs),
+                    static_cast<unsigned long>(lastExchangeMs), code);
+    }
     networkGuard.release();
     vTaskDelay(pdMS_TO_TICKS(500));
   }
@@ -211,8 +259,9 @@ void beginCooling() {
     static_cast<unsigned long>(esp_random()), static_cast<unsigned long>(esp_random()),
     static_cast<unsigned long>(esp_random()), static_cast<unsigned long>(esp_random()));
   coolingQueue = xQueueCreate(1, sizeof(cooling::Command));
+  // Above background HTTP tasks (1), below the GPIO control task (3).
   if (!coolingQueue || xTaskCreate(coolingControlTask, "cooling-control", 4096, nullptr, 3, nullptr) != pdPASS ||
-      xTaskCreate(coolingNetworkTask, "cooling-network", 16384, nullptr, 1, nullptr) != pdPASS) {
+      xTaskCreate(coolingNetworkTask, "cooling-network", 16384, nullptr, 2, nullptr) != pdPASS) {
     digitalWrite(COOLING_PUMP_PIN, LOW);
     Serial.println("Cooling task initialization failed; restarting with output OFF.");
     ESP.restart();

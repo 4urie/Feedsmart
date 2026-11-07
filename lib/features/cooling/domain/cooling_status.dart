@@ -60,6 +60,20 @@ class CoolingStatus {
       row['commissioned'] == true &&
       row['hardware_ready'] == true;
 
+  static String? _waterFaultDetail(Object? reason) => switch (reason) {
+    'water_low' =>
+      'Cooling stopped: water level is 10% or lower. Refill the tank, then send Stop to clear the fault.',
+    'water_sensor_invalid' =>
+      'Cooling stopped: the water sensor returned no valid reading after retries. Check the sensor, then send Stop to clear the fault.',
+    'water_stale' =>
+      'Cooling stopped: no fresh water reading for 15 seconds. Check the controller, then send Stop to clear the fault.',
+    'water_unavailable' =>
+      'Cooling is waiting for its first water reading. Wait for the sensor, then send Stop to clear the fault.',
+    'water_low_or_stale' =>
+      'Cooling stopped: water is low, unavailable, or stale. The displayed water level may be older than the controller reading. Check the tank and sensor, then send Stop to clear the fault.',
+    _ => null,
+  };
+
   String get detail {
     if (!fresh) {
       return 'Controller status is stale or unavailable. Pump output cannot be confirmed.';
@@ -68,7 +82,8 @@ class CoolingStatus {
       return 'Command expired without confirmation. Send Stop or refresh.';
     }
     if (command?['status'] == 'rejected') {
-      return 'Controller rejected the command: ${command?['result'] ?? 'unknown reason'}';
+      return _waterFaultDetail(command?['result']) ??
+          'Controller rejected the command: ${command?['result'] ?? 'unknown reason'}';
     }
     if (pending) {
       return '${command?['action'] == 'stop' ? 'Stop' : 'Start'} requested; waiting for controller acknowledgement.';
@@ -86,7 +101,8 @@ class CoolingStatus {
         'Controller reports output ON. Water flow is not measured.',
       CoolingState.stopping => 'Controller reports output OFF; finishing Stop.',
       CoolingState.error =>
-        'Controller fault: ${row['reason'] ?? 'invalid report'}',
+        _waterFaultDetail(row['reason']) ??
+            'Controller fault: ${row['reason'] ?? 'invalid report'}',
     };
   }
 }

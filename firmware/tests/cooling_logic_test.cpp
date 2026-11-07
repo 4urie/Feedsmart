@@ -1,6 +1,7 @@
 #include "../FeedSmart_ESP32_1/cooling_logic.h"
 #include <assert.h>
 #include <stdio.h>
+#include <string.h>
 
 using namespace cooling;
 static const int64_t epoch = 1800000000;
@@ -69,6 +70,37 @@ int main() {
   maximum.tick(100, epoch, safe());
   maximum.tick(20099, epoch + 19, safe()); assert(maximum.outputOn());
   maximum.tick(20100, epoch + 20, safe()); assert(!maximum.outputOn());
+  // Slow but successful cloud exchanges must allow the full 20-second run,
+  // including across millis wrap. A missing exchange must still stop at 6 s.
+  const uint32_t beginnings[] = {100, UINT32_MAX - 1000};
+  for (uint32_t began : beginnings) {
+    Logic refreshed;
+    Inputs in = safe();
+    uint32_t cloudAt = began;
+    refreshed.command(maxCommand, began, epoch, in);
+    for (uint32_t elapsed = 0; elapsed <= 20000; elapsed += 10) {
+      const uint32_t now = began + elapsed;
+      if (elapsed % 4000 == 0) cloudAt = now;
+      in.cloudFresh = uint32_t(now - cloudAt) < cloudTimeoutMs;
+      refreshed.tick(now, epoch + elapsed / 1000, in);
+      assert(refreshed.outputOn() == (elapsed < 20000));
+    }
+    assert(strcmp(refreshed.reason, "runtime_complete") == 0);
+
+    Logic disconnected;
+    disconnected.command(maxCommand, began, epoch, safe());
+    disconnected.tick(began, epoch, safe());
+    uint32_t now = began + cloudTimeoutMs - 1;
+    in.cloudFresh = uint32_t(now - began) < cloudTimeoutMs;
+    disconnected.tick(now, epoch + 5, in);
+    assert(disconnected.outputOn());
+    ++now;
+    in.cloudFresh = uint32_t(now - began) < cloudTimeoutMs;
+    disconnected.tick(now, epoch + 6, in);
+    assert(!disconnected.outputOn() && strcmp(disconnected.reason, "cloud_timeout") == 0);
+    disconnected.tick(began + cloudTimeoutMs + 10, epoch + 6, safe());
+    assert(!disconnected.outputOn());
+  }
   auto conflict = running(); conflict.command(start(2), 200, epoch, safe());
   assert(conflict.state == State::Error && !conflict.outputOn());
   auto wrapping = running(UINT32_MAX - 1000);

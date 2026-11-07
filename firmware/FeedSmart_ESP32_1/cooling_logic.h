@@ -3,6 +3,7 @@
 
 // Hardware-free state machine, shared by the ESP32 task and host fault tests.
 namespace cooling {
+constexpr uint32_t cloudTimeoutMs = 6000;
 enum class State { Off, Starting, Running, Stopping, Error };
 inline const char* name(State state) {
   switch (state) {
@@ -20,6 +21,7 @@ struct Inputs {
   bool wifi = false;
   bool cloudFresh = false;
   bool waterSafe = false;
+  const char* waterFault = "water_low_or_stale";
 };
 struct Command {
   uint64_t id = 0;
@@ -75,7 +77,7 @@ class Logic {
     if (in.interlockRequired && !in.interlock) return "hardware_interlock_open";
     if (!in.wifi) return "wifi_disconnected";
     if (!in.cloudFresh) return "cloud_timeout";
-    if (!in.waterSafe) return "water_low_or_stale";
+    if (!in.waterSafe) return in.waterFault ? in.waterFault : "water_low_or_stale";
     return nullptr;
   }
 };

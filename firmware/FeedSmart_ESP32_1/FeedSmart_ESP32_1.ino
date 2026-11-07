@@ -7,6 +7,7 @@ constexpr char HOTSPOT_PASSWORD[] = "";
 #endif
 
 #include <WiFi.h>
+#include <WiFiClientSecure.h>
 #include "wifi_fallback.h"
 #include "wifi_provisioning.h"
 #if __has_include("wifi_setup_secrets.h")
@@ -65,7 +66,7 @@ const char* supabaseUrl = SUPABASE_URL; // no trailing slash
 const char* supabaseAnonKey = SUPABASE_ANON_KEY;
 const char* deviceId = "esp32_1";
 const char* deviceName = "FeedSmart Feeder 1";
-const char* firmwareVersion = "feedsmart-ap-1.2.0-cooling";
+const char* firmwareVersion = "feedsmart-ap-1.2.2-cooling";
 
 // Independent cooling task; commissioning defaults to disabled.
 const int COOLING_PUMP_PIN = 13;
@@ -218,6 +219,20 @@ String readUid() {
   return uid;
 }
 
+// All requests share the TLS-memory mutex. Bound background handshakes too,
+// so they cannot hold cooling updates behind the default 120-second timeout.
+bool beginCloudHttp(HTTPClient& http, WiFiClientSecure& tls, const String& url) {
+  http.setReuse(false);
+  http.setConnectTimeout(2500);
+  http.setTimeout(2500);
+  if (strlen(COOLING_ROOT_CA) >= 100) {
+    tls.setCACert(COOLING_ROOT_CA);
+    tls.setHandshakeTimeout(3);
+    return url.startsWith("https://") && http.begin(tls, url);
+  }
+  return http.begin(url); // Preserve non-cooling installations without a CA.
+}
+
 void postRfidScan(const String& uid) {
   if (WiFi.status() != WL_CONNECTED) return;
 
@@ -225,11 +240,9 @@ void postRfidScan(const String& uid) {
 
   CloudRequestGuard networkGuard;
   if (!networkGuard) return;
+  WiFiClientSecure tls;
   HTTPClient http;
-  http.setReuse(false);
-  http.setConnectTimeout(2500);
-  http.setTimeout(2500);
-  http.begin(url);
+  if (!beginCloudHttp(http, tls, url)) return;
   http.addHeader("apikey", supabaseAnonKey);
   http.addHeader("Authorization", String("Bearer ") + supabaseAnonKey);
   http.addHeader("Content-Type", "application/json");
@@ -255,18 +268,7 @@ void sendHeartbeat() {
   if (!networkGuard) return;
   WiFiClientSecure tls;
   HTTPClient http;
-  http.setReuse(false);
-  http.setConnectTimeout(2500);
-  http.setTimeout(2500);
-  bool begun;
-  if (strlen(COOLING_ROOT_CA) >= 100) {
-    tls.setCACert(COOLING_ROOT_CA);
-    tls.setHandshakeTimeout(3);
-    begun = url.startsWith("https://") && http.begin(tls, url);
-  } else {
-    begun = http.begin(url); // Preserve heartbeat support on non-cooling builds.
-  }
-  if (!begun) {
+  if (!beginCloudHttp(http, tls, url)) {
     Serial.println("HEARTBEAT: HTTP initialization failed; check Supabase URL/configuration.");
     return;
   }
@@ -334,7 +336,19 @@ double readWaterLevel() {
                    (WATER_EMPTY_CM - WATER_FULL_CM), 0.0f, 100.0f);
 }
 
-void upsertCurrent(double ambientC, double objectC, double feedKg, double waterLevel) {
+// This is the only task that reads the ultrasonic pins. Cloud requests and
+// the feeder's blocking motor delay cannot prevent local water sampling.
+void waterSensorTask(void*) {
+  for (;;) {
+    const double level = cooling::readWaterWithRetry(
+      []() { return readWaterLevel(); },
+      []() { vTaskDelay(pdMS_TO_TICKS(100)); });
+    coolingObserveWater(level);
+    vTaskDelay(pdMS_TO_TICKS(1000));
+  }
+}
+
+void upsertCurrent(double ambientC, double objectC, double feedKg) {
   if (WiFi.status() != WL_CONNECTED) return;
 
   String url = String(supabaseUrl) +
@@ -342,11 +356,10 @@ void upsertCurrent(double ambientC, double objectC, double feedKg, double waterL
 
   CloudRequestGuard networkGuard;
   if (!networkGuard) return;
+  const double waterLevel = coolingLatestWaterLevel();
+  WiFiClientSecure tls;
   HTTPClient http;
-  http.setReuse(false);
-  http.setConnectTimeout(2500);
-  http.setTimeout(2500);
-  http.begin(url);
+  if (!beginCloudHttp(http, tls, url)) return;
   http.addHeader("apikey", supabaseAnonKey);
   http.addHeader("Authorization", String("Bearer ") + supabaseAnonKey);
   http.addHeader("Content-Type", "application/json");
@@ -378,11 +391,9 @@ void postHistory(double ambientC, double objectC, double feedKg) {
 
   CloudRequestGuard networkGuard;
   if (!networkGuard) return;
+  WiFiClientSecure tls;
   HTTPClient http;
-  http.setReuse(false);
-  http.setConnectTimeout(2500);
-  http.setTimeout(2500);
-  http.begin(url);
+  if (!beginCloudHttp(http, tls, url)) return;
   http.addHeader("apikey", supabaseAnonKey);
   http.addHeader("Authorization", String("Bearer ") + supabaseAnonKey);
   http.addHeader("Content-Type", "application/json");
@@ -405,6 +416,7 @@ void setup() {
   digitalWrite(COOLING_PUMP_PIN, LOW);
   pinMode(COOLING_PUMP_PIN, OUTPUT);
   Serial.begin(115200);
+  Serial.printf("Firmware: %s\n", firmwareVersion);
   cloudRequestMutex = xSemaphoreCreateMutex();
   if (!cloudRequestMutex) {
     Serial.println("Network mutex allocation failed; restarting with outputs OFF.");
@@ -426,6 +438,12 @@ pinMode(MOTOR_LEN, OUTPUT);
   pinMode(WATER_TRIG, OUTPUT);
   digitalWrite(WATER_TRIG, LOW);
   pinMode(WATER_ECHO, INPUT);
+  if (xTaskCreate(waterSensorTask, "water-sensor", 4096, nullptr, 2, nullptr) != pdPASS) {
+    digitalWrite(COOLING_PUMP_PIN, LOW);
+    Serial.println("Water sensor task failed; restarting with output OFF.");
+    ESP.restart();
+    return;
+  }
 
   analogReadResolution(12);
 
@@ -505,8 +523,6 @@ void loop() {
   if (millis() - lastCurrentAt >= currentInterval) {
     lastCurrentAt = millis();
 
-    double waterLevel = readWaterLevel();
-    coolingObserveWater(waterLevel);
     double ambientC = mlx.readAmbientTempC();
     double objectC  = mlx.readObjectTempC();
     double feedKg = scale.is_ready() ? scale.get_units(1) / 1000.0 : NAN;
@@ -526,7 +542,7 @@ void loop() {
     Serial.print(feedKg);
     Serial.println(" kg");
 
-    upsertCurrent(ambientC, objectC, feedKg, waterLevel);
+    upsertCurrent(ambientC, objectC, feedKg);
 
     bool tempChanged = isnan(lastAmbient) || isnan(lastObject) ||
                        fabs(ambientC - lastAmbient) >= minTempDelta ||
@@ -570,11 +586,9 @@ void loop() {
 
   CloudRequestGuard networkGuard;
   if (!networkGuard) return;
+  WiFiClientSecure tls;
   HTTPClient http;
-  http.setReuse(false);
-  http.setConnectTimeout(2500);
-  http.setTimeout(2500);
-  http.begin(url);
+  if (!beginCloudHttp(http, tls, url)) return;
   http.addHeader("apikey", supabaseAnonKey);
   http.addHeader("Authorization", String("Bearer ") + supabaseAnonKey);
   http.addHeader("Accept", "application/json");
@@ -584,6 +598,8 @@ void loop() {
   if (code == 200) {
     String payload = http.getString();
     http.end(); // Release TLS buffers before claim/feeding requests.
+    tls.stop();
+    networkGuard.release(); // Let a waiting cooling exchange run before claim.
 
     if (payload.length() > 3) {
       DynamicJsonDocument doc(1024);
@@ -599,11 +615,9 @@ void loop() {
         if (id > 0 && strcmp(action, "feed") == 0) {
           String updateUrl = String(supabaseUrl) + "/rest/v1/feed_commands?id=eq." + String(id);
 
+          if (!networkGuard.acquire()) return;
           HTTPClient claimHttp;
-          claimHttp.setReuse(false);
-          claimHttp.setConnectTimeout(2500);
-          claimHttp.setTimeout(2500);
-          claimHttp.begin(updateUrl);
+          if (!beginCloudHttp(claimHttp, tls, updateUrl)) return;
           claimHttp.addHeader("apikey", supabaseAnonKey);
           claimHttp.addHeader("Authorization", String("Bearer ") + supabaseAnonKey);
           claimHttp.addHeader("Content-Type", "application/json");
@@ -615,6 +629,7 @@ void loop() {
           Serial.println(claimCode);
 
           claimHttp.end();
+          tls.stop();
 
           if (claimCode != 200 && claimCode != 204) {
             Serial.println("Could not claim command, skipping motor.");
@@ -627,10 +642,7 @@ void loop() {
           if (!networkGuard.acquire()) return;
 
           HTTPClient http2;
-          http2.setReuse(false);
-          http2.setConnectTimeout(2500);
-          http2.setTimeout(2500);
-          http2.begin(updateUrl);
+          if (!beginCloudHttp(http2, tls, updateUrl)) return;
           http2.addHeader("apikey", supabaseAnonKey);
           http2.addHeader("Authorization", String("Bearer ") + supabaseAnonKey);
           http2.addHeader("Content-Type", "application/json");

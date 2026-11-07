@@ -66,6 +66,25 @@ void main() {
       false,
     );
   });
+  test('water faults explain low, invalid and stale readings', () {
+    const messages = {
+      'water_low': '10% or lower',
+      'water_sensor_invalid': 'no valid reading after retries',
+      'water_stale': 'no fresh water reading for 15 seconds',
+      'water_unavailable': 'first water reading',
+      'water_low_or_stale': 'displayed water level may be older',
+    };
+    for (final entry in messages.entries) {
+      final report = row('ERROR')..['reason'] = entry.key;
+      var status = CoolingStatus(report, now: now);
+      expect(status.detail, contains(entry.value));
+      expect(status.canStart, false);
+      report['command'] = {'status': 'rejected', 'result': entry.key};
+      status = CoolingStatus(report, now: now);
+      expect(status.detail, contains(entry.value));
+      expect(status.detail, contains('Stop'));
+    }
+  });
   test('server clock handles device skew and snapshots still expire', () {
     final report = row('OFF')..['server_now'] = now.toIso8601String();
     expect(CoolingStatus(report).fresh, true);
