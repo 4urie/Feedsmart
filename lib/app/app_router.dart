@@ -27,6 +27,8 @@ import '../features/sensors/presentation/water_sensor_screen.dart';
 import '../features/settings/presentation/settings_screen.dart';
 import '../features/shell/main_shell.dart';
 import '../features/shell/more_screen.dart';
+import '../features/app_update/data/app_update_providers.dart';
+import '../features/app_update/presentation/app_update_screen.dart';
 
 /// ChangeNotifier that bridges Riverpod auth state → GoRouter refresh.
 ///
@@ -37,9 +39,18 @@ class _RouterNotifier extends ChangeNotifier {
 
   _RouterNotifier(this._ref) {
     _ref.listen<dynamic>(authNotifierProvider, (_, _) => notifyListeners());
+    _ref.listen(
+      appUpdateProvider.select((update) => update.requiredUpdate),
+      (_, _) => notifyListeners(),
+    );
   }
 
   String? redirect(BuildContext context, GoRouterState state) {
+    final isUpdatePath = state.uri.path == '/update';
+    if (_ref.read(appUpdateProvider).requiredUpdate) {
+      return isUpdatePath ? null : '/update';
+    }
+    if (isUpdatePath) return null;
     final authValue = _ref.read(authNotifierProvider);
     final isLoading = authValue.isLoading;
     final user = authValue.valueOrNull;
@@ -104,6 +115,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     refreshListenable: notifier,
     redirect: notifier.redirect,
     routes: [
+      GoRoute(
+        path: '/update',
+        builder: (_, state) => AppUpdateScreen(
+          checkOnOpen: state.uri.queryParameters['check'] == '1',
+        ),
+      ),
       GoRoute(path: '/splash', builder: (_, _) => const SplashScreen()),
       GoRoute(path: '/login', builder: (_, _) => const LoginScreen()),
       GoRoute(path: '/register', builder: (_, _) => const RegisterScreen()),
@@ -127,7 +144,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             routes: [
               GoRoute(
                 path: '/app/pigs',
-                builder: (_, state) => state.uri.queryParameters['missingQr'] == '1'
+                builder: (_, state) =>
+                    state.uri.queryParameters['missingQr'] == '1'
                     ? const PigDetailScreen(rfid: '')
                     : const PigsScreen(),
                 routes: [

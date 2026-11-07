@@ -1,5 +1,10 @@
 # FeedSmart Supabase Setup
 
+For Android in-app updates, apply [`app_updates_migration.sql`](app_updates_migration.sql)
+once after the base schema. It creates a private `app-releases` bucket and read-only
+published release metadata. See [the release guide](../docs/android-app-updates.md)
+for signing checks, upload/publish steps, and device verification requirements.
+
 For Android temperature push notifications, see the [temperature push guide](../docs/notifications/temperature-push.md).
 
 For ESP32 #1 water cooling, apply `cooling_control.sql` after the existing schema. For an existing cooling installation, deploy the updated ESP32 firmware and apply `cooling_duration_20_seconds.sql` to support durations up to 20 seconds.

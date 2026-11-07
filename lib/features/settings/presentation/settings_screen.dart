@@ -5,6 +5,7 @@ import '../../../features/auth/domain/user_role.dart';
 import '../../../features/auth/presentation/auth_providers.dart';
 import '../../../core/config/app_config.dart';
 import 'wifi_setup_page.dart';
+import '../../app_update/data/app_update_providers.dart';
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -218,7 +219,19 @@ class SettingsScreen extends ConsumerWidget {
                 _InfoTile(
                   icon: Icons.info_outline,
                   label: 'App Version',
-                  value: '1.0.0 (Capstone)',
+                  value:
+                      ref.watch(appUpdateProvider).installed?.label ??
+                      'Unavailable',
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: Icon(Icons.system_update, color: cs.primary),
+                  title: const Text('Check for Updates'),
+                  subtitle: const Text(
+                    'Download the latest SwineSense Android release',
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => context.push('/update?check=1'),
                 ),
                 const Divider(height: 1),
                 _InfoTile(
