@@ -6,7 +6,9 @@ import '../../../models/pig.dart';
 import '../../../shared/widgets/empty_state.dart';
 import '../../cages/data/cages_repository.dart';
 import '../../pigs/data/pigs_repository.dart';
+import '../../reminders/data/farm_reminder_providers.dart';
 import '../data/health_guide_seed.dart';
+import '../data/health_notification_preferences.dart';
 import '../data/health_repository.dart';
 import '../domain/health_guide_entry.dart';
 import '../domain/health_reminder.dart';
@@ -17,7 +19,8 @@ import 'health_reminder_editor_dialog.dart';
 /// (reference only) plus user-managed reminders. Nothing here
 /// administers treatment; it only shows information and reminders.
 class HealthGuideScreen extends ConsumerStatefulWidget {
-  const HealthGuideScreen({super.key});
+  const HealthGuideScreen({super.key, this.initialReminders = false});
+  final bool initialReminders;
 
   @override
   ConsumerState<HealthGuideScreen> createState() => _HealthGuideScreenState();
@@ -30,7 +33,19 @@ class _HealthGuideScreenState extends ConsumerState<HealthGuideScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
+    _tabController = TabController(
+      length: 2,
+      vsync: this,
+      initialIndex: widget.initialReminders ? 1 : 0,
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant HealthGuideScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialReminders != widget.initialReminders) {
+      _tabController.index = widget.initialReminders ? 1 : 0;
+    }
   }
 
   @override
@@ -532,9 +547,59 @@ class _RemindersTab extends ConsumerStatefulWidget {
 class _RemindersTabState extends ConsumerState<_RemindersTab> {
   _ReminderFilter _filter = _ReminderFilter.all;
 
+  Future<void> _toggleNotifications() async {
+    try {
+      final notifications = ref.read(reminderNotificationsProvider);
+      if (ref.read(healthNotificationPreferencesProvider) == true) {
+        await ref
+            .read(healthNotificationPreferencesProvider.notifier)
+            .setEnabled(false);
+        await notifications.scheduleHealth([]);
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Health reminder notifications disabled.'),
+          ),
+        );
+        return;
+      }
+      final granted = await notifications.requestPermission();
+      if (granted) {
+        await ref
+            .read(healthNotificationPreferencesProvider.notifier)
+            .setEnabled(true);
+        await notifications.scheduleHealth(
+          ref.read(healthRemindersNotifierProvider),
+        );
+      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            granted
+                ? 'Daily reminders enabled around 8:00 AM.'
+                : 'Notifications are unavailable or not permitted on this device.',
+          ),
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Could not enable reminders. Check device notification settings.',
+          ),
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final reminders = ref.watch(healthRemindersNotifierProvider);
+    final notificationsEnabled = ref.watch(
+      healthNotificationPreferencesProvider,
+    );
 
     final filtered = reminders.where((r) {
       final display = r.displayStatus;
@@ -554,6 +619,20 @@ class _RemindersTabState extends ConsumerState<_RemindersTab> {
 
     return Column(
       children: [
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton.icon(
+            onPressed: notificationsEnabled == null
+                ? null
+                : _toggleNotifications,
+            icon: const Icon(Icons.notifications_active_outlined),
+            label: Text(
+              notificationsEnabled == true
+                  ? 'Disable health notifications'
+                  : 'Enable daily notifications',
+            ),
+          ),
+        ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           child: SingleChildScrollView(

@@ -18,6 +18,7 @@ import '../domain/pig_qr_id.dart';
 import '../domain/pig_qr_label.dart';
 import '../../../features/cages/data/cages_repository.dart';
 import '../../../features/health/presentation/pig_health_section.dart';
+import '../../../features/health/presentation/pig_health_timeline.dart';
 import '../../reminders/presentation/pig_care_plan_section.dart';
 import '../../../shared/widgets/empty_state.dart';
 
@@ -309,8 +310,12 @@ class _PigDetailView extends ConsumerWidget {
           ],
 
           // ── Health guide relevance ──────────────────────────────
-          PigHealthSection(pig: pig),
-          const SizedBox(height: 14),
+          if (user?.can(UserPermission.viewHealthGuide) ?? false) ...[
+            PigHealthTimeline(pig: pig),
+            const SizedBox(height: 14),
+            PigHealthSection(pig: pig),
+            const SizedBox(height: 14),
+          ],
 
           // ── Notes ────────────────────────────────────────────────
           if (pig.notes.isNotEmpty) ...[

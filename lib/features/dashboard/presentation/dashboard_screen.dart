@@ -10,7 +10,7 @@ import '../../../app/app_theme.dart';
 import '../../../features/auth/presentation/auth_providers.dart';
 import '../../../features/cages/data/cages_repository.dart';
 import '../../../features/health/data/health_repository.dart';
-import '../../../features/health/domain/health_reminder.dart';
+import '../../../features/health/data/health_guide_seed.dart';
 import '../../../features/iot/iot_providers.dart';
 import '../../../features/pigs/data/pigs_repository.dart';
 import '../../../models/alert_item.dart';
@@ -20,6 +20,7 @@ import '../../../models/sensor_reading.dart';
 import '../../../shared/widgets/kpi_card.dart';
 import '../../../shared/widgets/section_header.dart';
 import '../../../shared/widgets/status_badge.dart';
+import 'dashboard_health_reminders.dart';
 
 class DashboardScreen extends ConsumerWidget {
   const DashboardScreen({super.key});
@@ -287,28 +288,37 @@ class DashboardScreen extends ConsumerWidget {
                   onTap: () => context.push('/app/more/reminders'),
                 ),
               ),
-            Consumer(
-              builder: (context, ref, child) {
-                final healthReminders = ref.watch(
-                  healthRemindersNotifierProvider,
-                );
-                if (healthReminders.isEmpty) return const SizedBox.shrink();
-                return Column(
-                  children: [
-                    const SizedBox(height: 14),
-                    SectionHeader(
-                      title: 'Health Reminders',
-                      trailing: TextButton.icon(
-                        icon: const Icon(Icons.open_in_new, size: 16),
-                        label: const Text('Open Guide'),
-                        onPressed: () => context.go('/app/more/health'),
+            if (user?.can(UserPermission.viewHealthGuide) ?? false)
+              Consumer(
+                builder: (context, ref, child) {
+                  final healthReminders = ref.watch(
+                    healthRemindersNotifierProvider,
+                  );
+                  if (healthReminders.isEmpty) return const SizedBox.shrink();
+                  return Column(
+                    children: [
+                      const SizedBox(height: 14),
+                      SectionHeader(
+                        title: 'Health Reminders',
+                        trailing: TextButton.icon(
+                          icon: const Icon(Icons.open_in_new, size: 16),
+                          label: const Text('Open Guide'),
+                          onPressed: () => context.go('/app/more/health'),
+                        ),
                       ),
-                    ),
-                    _HealthRemindersCard(reminders: healthReminders),
-                  ],
-                );
-              },
-            ),
+                      DashboardHealthReminders(
+                        reminders: healthReminders,
+                        pigs: ref.watch(pigsNotifierProvider),
+                        cages: ref.watch(cagesNotifierProvider),
+                        catalog:
+                            ref.watch(healthGuideCatalogProvider).value ??
+                            seedHealthGuideCatalog,
+                        onOpenGuide: () => context.go('/app/more/health'),
+                      ),
+                    ],
+                  );
+                },
+              ),
             const SizedBox(height: 8),
           ],
         ),
@@ -940,85 +950,6 @@ class _SensorGrid extends StatelessWidget {
           onTap: () => GoRouter.of(context).go('/app/sensors/feed'),
         ),
       ],
-    );
-  }
-}
-
-// ── Health reminders card ─────────────────────────────────────────────────────
-
-class _HealthRemindersCard extends StatelessWidget {
-  final List<HealthReminder> reminders;
-  const _HealthRemindersCard({required this.reminders});
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
-    int count(HealthReminderDisplayStatus display) =>
-        reminders.where((r) => r.displayStatus == display).length;
-
-    Widget row(IconData icon, Color color, String label, int value) {
-      return Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.15),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Icon(icon, color: color, size: 20),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              label,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-          Text(
-            '$value',
-            style: theme.textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.w800,
-              color: color,
-            ),
-          ),
-        ],
-      );
-    }
-
-    return GestureDetector(
-      onTap: () => GoRouter.of(context).go('/app/more/health'),
-      child: Card(
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Column(
-            children: [
-              row(
-                Icons.warning_amber_rounded,
-                Colors.orange.shade700,
-                'Due Today',
-                count(HealthReminderDisplayStatus.due),
-              ),
-              const SizedBox(height: 10),
-              row(
-                Icons.event_available,
-                Colors.blue.shade600,
-                'Upcoming',
-                count(HealthReminderDisplayStatus.upcoming),
-              ),
-              const SizedBox(height: 10),
-              row(
-                Icons.check_circle_outline,
-                Colors.green.shade600,
-                'Completed',
-                count(HealthReminderDisplayStatus.completed),
-              ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }

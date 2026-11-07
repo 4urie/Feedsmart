@@ -5,6 +5,9 @@ import '../../../app/app_router.dart';
 import '../../auth/domain/user_permission.dart';
 import '../../auth/presentation/auth_providers.dart';
 import '../data/farm_reminder_providers.dart';
+import '../data/reminder_notifications.dart';
+import '../../health/data/health_repository.dart';
+import '../../health/data/health_notification_preferences.dart';
 
 /// Keeps schedules current regardless of which tab is visible.
 class ReminderRuntime extends ConsumerStatefulWidget {
@@ -17,17 +20,40 @@ class ReminderRuntime extends ConsumerStatefulWidget {
 class _ReminderRuntimeState extends ConsumerState<ReminderRuntime>
     with WidgetsBindingObserver {
   Timer? _timer;
+  late final ReminderNotifications _notifications;
   bool get _allowed =>
       ref.read(currentUserProvider)?.can(UserPermission.viewHealthGuide) ??
       false;
   @override
   void initState() {
     super.initState();
+    _notifications = ref.read(reminderNotificationsProvider);
     WidgetsBinding.instance.addObserver(this);
     _timer = Timer.periodic(const Duration(minutes: 15), (_) => _refresh());
-    ref.read(reminderNotificationsProvider).onTap = () {
+    _notifications.onTap = () {
       if (_allowed) ref.read(appRouterProvider).go('/app/more/reminders');
     };
+    _notifications.onHealthTap = () {
+      if (_allowed) {
+        ref.read(appRouterProvider).go('/app/more/health?tab=reminders');
+      }
+    };
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _allowed) _scheduleHealth();
+    });
+  }
+
+  void _scheduleHealth() {
+    final enabled = ref.read(healthNotificationPreferencesProvider);
+    if (enabled == null) return;
+    unawaited(
+      ref
+          .read(reminderNotificationsProvider)
+          .scheduleHealth(
+            enabled ? ref.read(healthRemindersNotifierProvider) : [],
+          )
+          .catchError((Object _) {}),
+    );
   }
 
   void _refresh() {
@@ -45,6 +71,8 @@ class _ReminderRuntimeState extends ConsumerState<ReminderRuntime>
   void dispose() {
     _timer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
+    _notifications.onTap = null;
+    _notifications.onHealthTap = null;
     super.dispose();
   }
 
@@ -61,10 +89,28 @@ class _ReminderRuntimeState extends ConsumerState<ReminderRuntime>
               .catchError((Object _) {}),
         );
         ref.invalidate(farmReminderControllerProvider);
+        if (next?.can(UserPermission.viewHealthGuide) ?? false) {
+          _scheduleHealth();
+        }
       }
     });
     if (user?.can(UserPermission.viewHealthGuide) ?? false) {
       ref.watch(farmReminderControllerProvider);
+      ref.watch(healthRemindersNotifierProvider);
+      ref.watch(healthNotificationPreferencesProvider);
+      ref.listen(healthRemindersNotifierProvider, (_, next) {
+        if (ref.read(healthNotificationPreferencesProvider) != true) return;
+        unawaited(
+          ref
+              .read(reminderNotificationsProvider)
+              .scheduleHealth(next)
+              .catchError((Object _) {}),
+        );
+      });
+      ref.listen(
+        healthNotificationPreferencesProvider,
+        (_, next) => _scheduleHealth(),
+      );
     }
     return widget.child;
   }

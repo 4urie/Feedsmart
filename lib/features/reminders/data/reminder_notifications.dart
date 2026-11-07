@@ -4,12 +4,24 @@ import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 import '../domain/farm_reminder.dart';
+import '../../health/domain/health_reminder.dart';
+
+int healthRemindersDueOn(List<HealthReminder> reminders, DateTime date) =>
+    reminders
+        .where(
+          (r) =>
+              r.status == HealthReminderStatus.upcoming &&
+              !day(r.reminderDate).isAfter(day(date)),
+        )
+        .length;
 
 /// One daily digest avoids exceeding iOS's 64 pending notification limit.
 class ReminderNotifications {
   final _plugin = FlutterLocalNotificationsPlugin();
   bool _ready = false;
   Future<void> _queue = Future.value();
+  List<FarmReminder> _farmTasks = [];
+  List<HealthReminder> _healthReminders = [];
   Future<void> _serialize(Future<void> Function() action) {
     final next = _queue.then((_) => action());
     _queue = next.catchError((Object _) {});
@@ -18,10 +30,13 @@ class ReminderNotifications {
 
   VoidCallback? onTap;
   VoidCallback? onTemperatureTap;
+  VoidCallback? onHealthTap;
 
   void _handleTap(String? payload) {
     if (payload == "/app/sensors/temperature") {
       onTemperatureTap?.call();
+    } else if (payload == '/app/more/health?tab=reminders') {
+      onHealthTap?.call();
     } else {
       onTap?.call();
     }
@@ -98,7 +113,11 @@ class ReminderNotifications {
     );
   }
 
-  Future<void> cancel() => _serialize(_cancel);
+  Future<void> cancel() => _serialize(() async {
+    _farmTasks = [];
+    _healthReminders = [];
+    await _cancel();
+  });
   Future<void> _cancel() async {
     if (!supported) return;
     await initialize();
@@ -107,9 +126,16 @@ class ReminderNotifications {
     }
   }
 
-  Future<void> schedule(List<FarmReminder> tasks) =>
-      _serialize(() => _schedule(tasks));
-  Future<void> _schedule(List<FarmReminder> tasks) async {
+  Future<void> schedule(List<FarmReminder> tasks) => _serialize(() async {
+    _farmTasks = List.of(tasks);
+    await _schedule();
+  });
+  Future<void> scheduleHealth(List<HealthReminder> reminders) =>
+      _serialize(() async {
+        _healthReminders = List.of(reminders);
+        await _schedule();
+      });
+  Future<void> _schedule() async {
     if (!supported) return;
     await initialize();
     final zone = await FlutterTimezone.getLocalTimezone();
@@ -118,7 +144,7 @@ class ReminderNotifications {
     final now = tz.TZDateTime.now(tz.local);
     for (var i = 0; i < 60; i++) {
       final date = tz.TZDateTime(tz.local, now.year, now.month, now.day + i, 8);
-      final due = tasks
+      final due = _farmTasks
           .where(
             (r) =>
                 r.completedAt == null &&
@@ -126,11 +152,17 @@ class ReminderNotifications {
                 !day(r.dueDate).isAfter(day(date)),
           )
           .length;
-      if (due == 0 || !date.isAfter(now)) continue;
+      final healthDue = healthRemindersDueOn(_healthReminders, date);
+      if ((due == 0 && healthDue == 0) || !date.isAfter(now)) continue;
+      final parts = <String>[
+        if (due > 0) '$due farm task${due == 1 ? "" : "s"}',
+        if (healthDue > 0)
+          '$healthDue health reminder${healthDue == 1 ? "" : "s"}',
+      ];
       await _plugin.zonedSchedule(
         710000 + i,
         'Farm Reminders',
-        '$due task${due == 1 ? "" : "s"} due. Open SwineSense to review your farm plan.',
+        '${parts.join(' and ')} due. Open SwineSense to review.',
         date,
         const NotificationDetails(
           android: AndroidNotificationDetails(
@@ -143,7 +175,9 @@ class ReminderNotifications {
           iOS: DarwinNotificationDetails(),
         ),
         androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-        payload: '/app/more/reminders',
+        payload: healthDue > 0
+            ? '/app/more/health?tab=reminders'
+            : '/app/more/reminders',
       );
     }
   }

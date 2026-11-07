@@ -5,14 +5,18 @@ import 'package:feedsmart/app/app_theme.dart';
 import 'package:feedsmart/app/feed_smart_app.dart';
 import 'package:feedsmart/features/pigs/data/pigs_repository.dart';
 import 'package:feedsmart/features/pigs/presentation/pig_detail_screen.dart';
+import 'package:feedsmart/features/auth/domain/app_user.dart';
+import 'package:feedsmart/features/auth/domain/user_permission.dart';
+import 'package:feedsmart/features/auth/domain/user_role.dart';
+import 'package:feedsmart/features/auth/presentation/auth_providers.dart';
 import 'package:feedsmart/models/pig.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
-  testWidgets('FeedSmart app boots without crashing', (WidgetTester tester) async {
-    await tester.pumpWidget(
-      const ProviderScope(child: FeedSmartApp()),
-    );
+  testWidgets('FeedSmart app boots without crashing', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(const ProviderScope(child: FeedSmartApp()));
     // Allow the splash screen to render.
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.byType(MaterialApp), findsOneWidget);
@@ -37,6 +41,14 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          currentUserProvider.overrideWithValue(
+            const AppUser(
+              id: 'operator',
+              username: 'Operator',
+              role: UserRole.caretaker,
+              permissions: {UserPermission.viewHealthGuide},
+            ),
+          ),
           pigsNotifierProvider.overrideWith(
             (ref) => PigsNotifier(const [pig], null),
           ),
@@ -51,7 +63,10 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Long Named Grower Pig With RFID Characters'), findsWidgets);
+    expect(
+      find.text('Long Named Grower Pig With RFID Characters'),
+      findsWidgets,
+    );
     expect(tester.takeException(), isNull);
 
     await tester.scrollUntilVisible(

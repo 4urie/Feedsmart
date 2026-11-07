@@ -218,7 +218,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                   ),
                   GoRoute(
                     path: 'health',
-                    builder: (_, _) => const HealthGuideScreen(),
+                    builder: (_, state) => HealthGuideScreen(
+                      initialReminders:
+                          state.uri.queryParameters['tab'] == 'reminders',
+                    ),
                   ),
                   GoRoute(
                     path: 'notifications',

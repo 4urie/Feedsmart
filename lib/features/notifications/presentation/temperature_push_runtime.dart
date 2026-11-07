@@ -5,6 +5,7 @@ import '../../../app/app_router.dart';
 import '../../auth/domain/user_permission.dart';
 import '../../auth/presentation/auth_providers.dart';
 import '../../reminders/data/farm_reminder_providers.dart';
+import '../../reminders/data/reminder_notifications.dart';
 import '../data/temperature_push_service.dart';
 
 class TemperaturePushRuntime extends ConsumerStatefulWidget {
@@ -18,6 +19,7 @@ class TemperaturePushRuntime extends ConsumerStatefulWidget {
 class _TemperaturePushRuntimeState
     extends ConsumerState<TemperaturePushRuntime> {
   final service = TemperaturePushService.instance;
+  late final ReminderNotifications _notifications;
   bool _pending = false;
   void _open() {
     if (!(ref.read(currentUserProvider)?.can(UserPermission.manageCooling) ??
@@ -34,6 +36,7 @@ class _TemperaturePushRuntimeState
   @override
   void initState() {
     super.initState();
+    _notifications = ref.read(reminderNotificationsProvider);
     service.onOpen = _open;
     service.onMessage = (message) {
       final notification = message.notification;
@@ -49,7 +52,7 @@ class _TemperaturePushRuntimeState
         );
       }
     };
-    ref.read(reminderNotificationsProvider).onTemperatureTap = _open;
+    _notifications.onTemperatureTap = _open;
     unawaited(
       service
           .initialize()
@@ -62,7 +65,7 @@ class _TemperaturePushRuntimeState
   void dispose() {
     service.onOpen = null;
     service.onMessage = null;
-    ref.read(reminderNotificationsProvider).onTemperatureTap = null;
+    _notifications.onTemperatureTap = null;
     super.dispose();
   }
 

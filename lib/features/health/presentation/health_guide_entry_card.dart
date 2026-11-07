@@ -81,20 +81,18 @@ class HealthGuideEntryCard extends StatelessWidget {
         children: [
           const Divider(height: 16),
           Text(entry.title, style: theme.textTheme.bodyMedium),
-          if (conditional) ...[
-            const SizedBox(height: 8),
-            Text(
-              'Confirm with a veterinarian.',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: accent,
-                fontWeight: FontWeight.w600,
-              ),
+          const SizedBox(height: 8),
+          Text(
+            'Confirm with a veterinarian.',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: accent,
+              fontWeight: FontWeight.w600,
             ),
-          ],
+          ),
           if (entry.dosage.isNotEmpty)
             _GuideDetail(
               icon: Icons.medication_outlined,
-              label: 'Dosage',
+              label: 'Guide dosage (reference only)',
               text: entry.dosage,
             ),
           if (entry.instructions.isNotEmpty)
@@ -109,6 +107,11 @@ class HealthGuideEntryCard extends StatelessWidget {
               label: 'Notes',
               text: entry.notes,
             ),
+          _GuideDetail(
+            icon: Icons.source_outlined,
+            label: 'Source',
+            text: entry.source,
+          ),
           if (onAddReminder != null) ...[
             const SizedBox(height: 8),
             Align(
