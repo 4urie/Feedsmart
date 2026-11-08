@@ -1,3 +1,5 @@
+import '../../auth/domain/user_role.dart';
+import '../../auth/presentation/auth_providers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -24,8 +26,7 @@ class PigHealthSection extends ConsumerWidget {
     final catalog = catalogAsync.value ?? seedHealthGuideCatalog;
     final reminders = ref.watch(healthRemindersNotifierProvider);
 
-    final matching =
-        catalog.where((e) => e.appliesToAge(pig.ageDays)).toList();
+    final matching = catalog.where((e) => e.appliesToAge(pig.ageDays)).toList();
 
     HealthGuideEntry? nextEntry;
     for (final entry in catalog) {
@@ -33,17 +34,17 @@ class PigHealthSection extends ConsumerWidget {
       if (entry.isConditional || entryAgeMin == null) continue;
       if (entryAgeMin <= pig.ageDays) continue;
       final nextAgeMin = nextEntry?.ageMin;
-      if (nextEntry == null ||
-          nextAgeMin == null ||
-          entryAgeMin < nextAgeMin) {
+      if (nextEntry == null || nextAgeMin == null || entryAgeMin < nextAgeMin) {
         nextEntry = entry;
       }
     }
 
     final activeReminders = reminders
-        .where((r) =>
-            r.pigRfid == pig.rfid &&
-            r.status == HealthReminderStatus.upcoming)
+        .where(
+          (r) =>
+              r.pigRfid == pig.rfid &&
+              r.status == HealthReminderStatus.upcoming,
+        )
         .length;
 
     return Column(
@@ -54,8 +55,9 @@ class PigHealthSection extends ConsumerWidget {
             Expanded(
               child: Text(
                 'Health Guide',
-                style: theme.textTheme.titleSmall
-                    ?.copyWith(fontWeight: FontWeight.w700),
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
             TextButton.icon(
@@ -73,12 +75,15 @@ class PigHealthSection extends ConsumerWidget {
               child: HealthGuideEntryCard(
                 entry: entry,
                 dense: true,
-                onAddReminder: () => showHealthReminderEditor(
-                  context,
-                  ref,
-                  presetGuide: entry,
-                  presetPig: pig,
-                ),
+                onAddReminder:
+                    ref.watch(currentUserProvider)?.role != UserRole.admin
+                    ? null
+                    : () => showHealthReminderEditor(
+                        context,
+                        ref,
+                        presetGuide: entry,
+                        presetPig: pig,
+                      ),
               ),
             ),
           )

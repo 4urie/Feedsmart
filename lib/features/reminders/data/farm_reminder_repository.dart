@@ -6,7 +6,12 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 /// A durable outbox per account; cloud rows are shared by this single-farm app.
 /// Only explicit user edits overwrite existing remote occurrences.
 class FarmReminderRepository {
-  FarmReminderRepository(this.scope, this.client);
+  FarmReminderRepository(
+    this.scope,
+    this.client, {
+    this.completionOnly = false,
+  });
+  final bool completionOnly;
   final String scope;
   final SupabaseClient? client;
   Map<String, Map<String, dynamic>> rows = {};
@@ -57,13 +62,24 @@ class FarmReminderRepository {
           .toList();
       for (var start = 0; start < keys.length; start += 200) {
         final batch = keys.skip(start).take(200).toList();
-        await remote
-            .from('farm_reminder_records')
-            .upsert(
-              batch.map((key) => rows[key]!).toList(),
-              onConflict: 'id',
-              ignoreDuplicates: !explicit,
-            );
+        if (completionOnly) {
+          for (final key in batch) {
+            final updated = await remote
+                .from('farm_reminder_records')
+                .update({'payload': rows[key]!['payload']})
+                .eq('id', key)
+                .select('id');
+            if (updated.isEmpty) throw StateError('Reminder not available');
+          }
+        } else {
+          await remote
+              .from('farm_reminder_records')
+              .upsert(
+                batch.map((key) => rows[key]!).toList(),
+                onConflict: 'id',
+                ignoreDuplicates: !explicit,
+              );
+        }
         for (final key in batch) {
           pending.remove(key);
         }

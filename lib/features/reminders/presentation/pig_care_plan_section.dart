@@ -1,3 +1,4 @@
+import 'treatment_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -153,7 +154,7 @@ class PigCarePlanSection extends ConsumerWidget {
                 if (plan.awaitingApproval.isNotEmpty) ...[
                   _heading(
                     context,
-                    'Awaiting veterinarian approval',
+                    'Awaiting protocol approval',
                     plan.awaitingApproval.length,
                   ),
                   const Text(
@@ -236,7 +237,7 @@ class PigCarePlanSection extends ConsumerWidget {
     dense: true,
     title: Text(preview.rule.title),
     subtitle: Text(
-      'Planned age: ${preview.rule.startAge} days · ${DateFormat.yMMMd().format(preview.date)}\n$status${preview.rule.medication ? (preview.rule.active ? " · veterinarian approval: ${preview.rule.approval}" : " · veterinarian approval needed") : ""}',
+      'Planned age: ${preview.rule.startAge} days · ${DateFormat.yMMMd().format(preview.date)}\n$status${preview.rule.medication ? (preview.rule.active ? " · protocol approval: ${preview.rule.approval}" : " · protocol approval needed") : ""}',
     ),
     isThreeLine: true,
   );
@@ -251,7 +252,7 @@ class PigCarePlanSection extends ConsumerWidget {
     dense: true,
     title: Text(task.title),
     subtitle: Text(
-      '${DateFormat.yMMMd().format(task.dueDate)} · ${task.statusAt(now)}${task.medication ? "\nVeterinarian approval: ${task.approval.isEmpty ? "Pending" : task.approval}" : ""}',
+      '${DateFormat.yMMMd().format(task.dueDate)} · ${task.statusAt(now)}${task.medication ? "\nProtocol approval: ${task.approval.isEmpty ? "Pending" : task.approval}" : ""}',
     ),
     isThreeLine: task.medication,
     onTap: () => _showDetails(context, ref, task),
@@ -259,9 +260,7 @@ class PigCarePlanSection extends ConsumerWidget {
         ? IconButton(
             tooltip: 'Complete ${task.title}',
             icon: const Icon(Icons.check_circle_outline),
-            onPressed: () => ref
-                .read(farmReminderControllerProvider.notifier)
-                .saveTask(task.copyWith(completedAt: DateTime.now())),
+            onPressed: () => recordTreatment(context, ref, task),
           )
         : const Icon(Icons.chevron_right),
   );
@@ -287,10 +286,11 @@ class PigCarePlanSection extends ConsumerWidget {
               if (task.medication) ...[
                 const SizedBox(height: 12),
                 Text(
-                  'Veterinarian approval: ${task.approval.isEmpty ? "Pending" : task.approval}',
+                  'Protocol approval: ${task.approval.isEmpty ? "Pending" : task.approval}',
                 ),
               ],
               if (task.completedAt != null) ...[
+                Text(treatmentDetails(task)),
                 const SizedBox(height: 12),
                 Text(
                   'Completed ${DateFormat.yMMMd().add_jm().format(task.completedAt!.toLocal())}',
@@ -304,9 +304,7 @@ class PigCarePlanSection extends ConsumerWidget {
             TextButton(
               onPressed: () {
                 Navigator.pop(dialogContext);
-                ref
-                    .read(farmReminderControllerProvider.notifier)
-                    .saveTask(task.copyWith(completedAt: DateTime.now()));
+                recordTreatment(context, ref, task);
               },
               child: const Text('Complete'),
             ),

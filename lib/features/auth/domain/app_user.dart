@@ -30,7 +30,7 @@ class AppUser {
     username: json['username'] as String,
     role: UserRole.values.firstWhere(
       (r) => r.storageKey == json['role'],
-      orElse: () => UserRole.caretaker,
+      orElse: () => throw const FormatException('Unsupported account role'),
     ),
     permissions: _permissionsFromJson(json),
   );
@@ -39,7 +39,7 @@ class AppUser {
 Set<String> _permissionsFromJson(Map<String, dynamic> json) {
   final role = UserRole.values.firstWhere(
     (r) => r.storageKey == json['role'],
-    orElse: () => UserRole.caretaker,
+    orElse: () => throw const FormatException('Unsupported account role'),
   );
   return role == UserRole.admin
       ? UserPermission.all

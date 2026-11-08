@@ -215,7 +215,7 @@ class AuthRepository {
     final profile = Map<String, dynamic>.from(row);
     final role = UserRole.values.firstWhere(
       (r) => r.storageKey == profile['role'],
-      orElse: () => UserRole.caretaker,
+      orElse: () => throw const FormatException('Unsupported account role'),
     );
     profile['permissions'] = _defaultPermissionsForRole(role);
 

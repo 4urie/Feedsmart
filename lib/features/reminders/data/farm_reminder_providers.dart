@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/supabase_config.dart';
 import '../../../models/pig.dart';
 import '../../auth/presentation/auth_providers.dart';
-import '../../auth/domain/user_permission.dart';
+import '../../auth/domain/user_role.dart';
 import '../../pigs/data/pigs_repository.dart';
 import '../domain/farm_reminder.dart';
 import 'farm_reminder_repository.dart';
@@ -34,14 +34,16 @@ class FarmReminderController extends StateNotifier<FarmReminderState> {
     this.repository,
     this.notifications,
     this.getPigs,
-    this.canManage,
-  ) : super(const FarmReminderState()) {
+    this.canManage, {
+    this.canComplete,
+  }) : super(const FarmReminderState()) {
     unawaited(refresh());
   }
   final FarmReminderRepository repository;
   final ReminderNotifications notifications;
   final List<Pig> Function() getPigs;
   final bool Function() canManage;
+  final bool Function()? canComplete;
   Future<void> _queue = Future.value();
   bool _loaded = false;
   Future<void> _serialize(Future<void> Function() action) {
@@ -154,11 +156,51 @@ class FarmReminderController extends StateNotifier<FarmReminderState> {
   Future<void> saveTask(FarmReminder task) => _serialize(() async {
     if (!canManage()) throw StateError('Not authorized');
     if (task.medication && task.approval.trim().isEmpty) {
-      throw StateError('Veterinarian approval is required');
+      throw StateError('Protocol approval is required');
     }
     await repository.put('task', task.toJson());
     await _finish();
   });
+  Future<void> completeTask(
+    String id, {
+    required DateTime date,
+    String product = '',
+    String dosage = '',
+    String observations = '',
+  }) => _serialize(() async {
+    if (!(canComplete?.call() ?? canManage())) {
+      throw StateError('Not authorized');
+    }
+    final task = state.tasks.where((t) => t.id == id).firstOrNull;
+    if (task == null || !task.actionable || task.completedAt != null) {
+      throw StateError('Task is not active');
+    }
+    if (day(date).isAfter(day(DateTime.now()))) {
+      throw StateError('Future treatment date');
+    }
+    if (task.medication && (product.trim().isEmpty || dosage.trim().isEmpty)) {
+      throw StateError('Actual product and dosage required');
+    }
+    await repository.put(
+      'task',
+      task
+          .copyWith(
+            completedAt: date,
+            product: product.trim(),
+            dosage: dosage.trim(),
+            observations: observations.trim(),
+          )
+          .toJson(),
+    );
+    await _finish();
+  });
+  Future<void> deleteRule(ReminderRule rule) => saveRule(
+    ReminderRule.fromJson({
+      ...rule.toJson(),
+      'deleted': true,
+      'enabled': false,
+    }),
+  );
   Future<void> saveRule(ReminderRule rule) => _serialize(() async {
     if (!canManage()) throw StateError('Not authorized');
     await repository.put('rule', rule.toJson());
@@ -177,14 +219,15 @@ final farmReminderControllerProvider =
       final scope =
           '${client == null ? "local" : client.rest.url}:${user?.id ?? "signed_out"}';
       final controller = FarmReminderController(
-        FarmReminderRepository(scope, client),
+        FarmReminderRepository(
+          scope,
+          client,
+          completionOnly: user?.role != UserRole.admin,
+        ),
         ref.watch(reminderNotificationsProvider),
         () => ref.read(pigsNotifierProvider),
-        () =>
-            ref
-                .read(currentUserProvider)
-                ?.can(UserPermission.viewHealthGuide) ??
-            false,
+        () => ref.read(currentUserProvider)?.role == UserRole.admin,
+        canComplete: () => ref.read(currentUserProvider) != null,
       );
       ref.listen(pigsNotifierProvider, (_, _) {
         unawaited(controller.reconcile());

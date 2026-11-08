@@ -1,3 +1,6 @@
+import '../../auth/domain/user_role.dart';
+import '../../auth/presentation/auth_providers.dart';
+import 'treatment_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -19,6 +22,7 @@ class _FarmRemindersScreenState extends ConsumerState<FarmRemindersScreen> {
   int _limit = 50;
   @override
   Widget build(BuildContext context) {
+    final canManage = ref.watch(currentUserProvider)?.role == UserRole.admin;
     final data = ref.watch(farmReminderControllerProvider);
     final controller = ref.read(farmReminderControllerProvider.notifier);
     final pigs = ref
@@ -49,22 +53,25 @@ class _FarmRemindersScreenState extends ConsumerState<FarmRemindersScreen> {
       appBar: AppBar(
         title: const Text('Farm Reminders'),
         actions: [
-          IconButton(
-            tooltip: 'Customize schedules',
-            icon: const Icon(Icons.tune),
-            onPressed: () => showModalBottomSheet<void>(
-              context: context,
-              isScrollControlled: true,
-              builder: (_) => const _ScheduleSheet(),
+          if (canManage)
+            IconButton(
+              tooltip: 'Customize schedules',
+              icon: const Icon(Icons.tune),
+              onPressed: () => showModalBottomSheet<void>(
+                context: context,
+                isScrollControlled: true,
+                builder: (_) => const _ScheduleSheet(),
+              ),
             ),
-          ),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: data.loading ? null : () => _editTask(context, pigs),
-        icon: const Icon(Icons.add),
-        label: const Text('Add reminder'),
-      ),
+      floatingActionButton: !canManage
+          ? null
+          : FloatingActionButton.extended(
+              onPressed: data.loading ? null : () => _editTask(context, pigs),
+              icon: const Icon(Icons.add),
+              label: const Text('Add reminder'),
+            ),
       body: data.loading
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(
@@ -158,7 +165,7 @@ class _FarmRemindersScreenState extends ConsumerState<FarmRemindersScreen> {
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 12),
                       child: Text(
-                        '${data.rules.where((r) => r.enabled && !r.active).length} medical schedules await veterinarian approval. Open Customize schedules to review.',
+                        '${data.rules.where((r) => r.enabled && !r.active).length} medical schedules await protocol approval. Open Customize schedules to review.',
                       ),
                     ),
                   const SizedBox(height: 16),
@@ -212,7 +219,7 @@ class _FarmRemindersScreenState extends ConsumerState<FarmRemindersScreen> {
                                 Text(DateFormat.yMMMd().format(task.dueDate)),
                                 Chip(label: Text(task.statusAt(now))),
                                 if (!task.actionable)
-                                  const Text('Veterinarian approval needed'),
+                                  const Text('Protocol approval needed'),
                               ],
                             ),
                             Wrap(
@@ -221,10 +228,10 @@ class _FarmRemindersScreenState extends ConsumerState<FarmRemindersScreen> {
                                 if (task.completedAt == null)
                                   FilledButton.tonalIcon(
                                     onPressed: task.actionable
-                                        ? () => controller.saveTask(
-                                            task.copyWith(
-                                              completedAt: DateTime.now(),
-                                            ),
+                                        ? () => recordTreatment(
+                                            context,
+                                            ref,
+                                            task,
                                           )
                                         : null,
                                     icon: const Icon(Icons.check, size: 18),
@@ -297,8 +304,9 @@ class _FarmRemindersScreenState extends ConsumerState<FarmRemindersScreen> {
               ),
               if (task.medication)
                 Text(
-                  '\nVeterinarian approval: ${task.approval.isEmpty ? "Pending" : task.approval}',
+                  '\nProtocol approval: ${task.approval.isEmpty ? "Pending" : task.approval}',
                 ),
+              if (task.completedAt != null) Text(treatmentDetails(task)),
               if (task.completedAt != null)
                 Text(
                   '\nCompleted ${DateFormat.yMMMd().add_jm().format(task.completedAt!.toLocal())}',
@@ -307,32 +315,15 @@ class _FarmRemindersScreenState extends ConsumerState<FarmRemindersScreen> {
           ),
         ),
         actions: [
-          TextButton(
-            onPressed: () {
-              Navigator.pop(ctx);
-              _editTask(context, pigs, task);
-            },
-            child: const Text('Edit'),
-          ),
-          if (task.completedAt != null)
+          if (ref.read(currentUserProvider)?.role == UserRole.admin &&
+              task.completedAt == null)
             TextButton(
               onPressed: () {
                 Navigator.pop(ctx);
-                ref
-                    .read(farmReminderControllerProvider.notifier)
-                    .saveTask(task.copyWith(reopen: true));
+                _editTask(context, pigs, task);
               },
-              child: const Text('Reopen'),
+              child: const Text('Edit'),
             ),
-          TextButton(
-            onPressed: () {
-              Navigator.pop(ctx);
-              ref
-                  .read(farmReminderControllerProvider.notifier)
-                  .saveTask(task.copyWith(dismissed: true));
-            },
-            child: const Text('Dismiss'),
-          ),
           TextButton(
             onPressed: () => Navigator.pop(ctx),
             child: const Text('Close'),
@@ -360,7 +351,7 @@ class _TaskEditorState extends State<_TaskEditor> {
   late String _pig = widget.task?.pigId ?? '';
   late FarmTaskCategory _category =
       widget.task?.category ?? FarmTaskCategory.health;
-  late bool _vet = widget.task?.medication ?? false;
+  late bool _medical = widget.task?.medication ?? false;
   @override
   void dispose() {
     _title.dispose();
@@ -415,9 +406,10 @@ class _TaskEditorState extends State<_TaskEditor> {
                 ],
                 onChanged: (v) => setState(() {
                   _category = v!;
-                  if (v == FarmTaskCategory.vaccination ||
+                  if (v == FarmTaskCategory.medication ||
+                      v == FarmTaskCategory.vaccination ||
                       v == FarmTaskCategory.deworming) {
-                    _vet = true;
+                    _medical = true;
                   }
                 }),
               ),
@@ -444,22 +436,21 @@ class _TaskEditorState extends State<_TaskEditor> {
               ),
               CheckboxListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text(
-                  'Medication / veterinarian approval required',
-                ),
-                value: _vet,
+                title: const Text('Medication / protocol approval required'),
+                value: _medical,
                 onChanged:
-                    _category == FarmTaskCategory.vaccination ||
+                    _category == FarmTaskCategory.medication ||
+                        _category == FarmTaskCategory.vaccination ||
                         _category == FarmTaskCategory.deworming ||
                         widget.task?.medication == true
                     ? null
-                    : (v) => setState(() => _vet = v!),
+                    : (v) => setState(() => _medical = v!),
               ),
-              if (_vet)
+              if (_medical)
                 TextFormField(
                   controller: _approval,
                   decoration: const InputDecoration(
-                    labelText: 'Veterinarian name, approval date / reference',
+                    labelText: 'Admin verification date / protocol reference',
                   ),
                   validator: _required,
                 ),
@@ -490,7 +481,7 @@ class _TaskEditorState extends State<_TaskEditor> {
               notes: _notes.text.trim(),
               completedAt: widget.task?.completedAt,
               customized: true,
-              requiresVet: _vet,
+              requiresApproval: _medical,
               approval: _approval.text.trim(),
             ),
           );
@@ -508,7 +499,10 @@ class _ScheduleSheet extends ConsumerWidget {
   const _ScheduleSheet();
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final rules = ref.watch(farmReminderControllerProvider).rules;
+    final rules = ref
+        .watch(farmReminderControllerProvider)
+        .rules
+        .where((r) => !r.deleted);
     Future<void> edit([ReminderRule? rule]) async {
       final result = await showDialog<ReminderRule>(
         context: context,
@@ -537,7 +531,7 @@ class _ScheduleSheet extends ConsumerWidget {
             const Padding(
               padding: EdgeInsets.symmetric(horizontal: 16),
               child: Text(
-                'Feed age bands and care dates are editable planning defaults. Record actual veterinarian approval before enabling medication tasks. No approval is implied by this app.',
+                'Feed age bands and care dates are editable planning defaults. Record actual protocol approval before enabling medication tasks. No approval is implied by this app.',
               ),
             ),
             TextButton.icon(
@@ -556,9 +550,15 @@ class _ScheduleSheet extends ConsumerWidget {
                             ? "Disabled"
                             : r.active
                             ? "Active"
-                            : "Awaiting veterinarian approval"}',
+                            : "Awaiting protocol approval"}',
                       ),
-                      trailing: const Icon(Icons.edit_outlined),
+                      trailing: IconButton(
+                        tooltip: 'Delete schedule',
+                        icon: const Icon(Icons.delete_outline),
+                        onPressed: () => ref
+                            .read(farmReminderControllerProvider.notifier)
+                            .deleteRule(r),
+                      ),
                       onTap: () => edit(r),
                     ),
                 ],
@@ -594,9 +594,10 @@ class _RuleEditorState extends State<_RuleEditor> {
   late final _approval = TextEditingController(text: widget.rule?.approval);
   late FarmTaskCategory _category =
       widget.rule?.category ?? FarmTaskCategory.vaccination;
+  late String _group = widget.rule?.group ?? 'all';
   late bool _enabled = widget.rule?.enabled ?? true;
   late bool _farm = widget.rule?.farmWide ?? false;
-  late bool _vet = widget.rule?.medication ?? true;
+  late bool _medical = widget.rule?.medication ?? true;
   @override
   void dispose() {
     for (final c in [_title, _start, _end, _repeat, _notes, _approval]) {
@@ -631,9 +632,10 @@ class _RuleEditorState extends State<_RuleEditor> {
                 ],
                 onChanged: (v) => setState(() {
                   _category = v!;
-                  if (v == FarmTaskCategory.vaccination ||
+                  if (v == FarmTaskCategory.medication ||
+                      v == FarmTaskCategory.vaccination ||
                       v == FarmTaskCategory.deworming) {
-                    _vet = true;
+                    _medical = true;
                   }
                 }),
               ),
@@ -652,6 +654,20 @@ class _RuleEditorState extends State<_RuleEditor> {
                     : null,
               ),
               if (!_farm) ...[
+                DropdownButtonFormField<String>(
+                  initialValue: _group,
+                  decoration: const InputDecoration(labelText: 'Pig group'),
+                  items: const [
+                    DropdownMenuItem(value: 'all', child: Text('All pigs')),
+                    DropdownMenuItem(value: 'piglets', child: Text('Piglets')),
+                    DropdownMenuItem(value: 'growers', child: Text('Growers')),
+                    DropdownMenuItem(
+                      value: 'breeding',
+                      child: Text('Breeding pigs'),
+                    ),
+                  ],
+                  onChanged: (v) => setState(() => _group = v!),
+                ),
                 TextFormField(
                   controller: _start,
                   keyboardType: TextInputType.number,
@@ -695,20 +711,21 @@ class _RuleEditorState extends State<_RuleEditor> {
               ),
               CheckboxListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('Requires veterinarian approval'),
-                value: _vet,
+                title: const Text('Requires protocol approval'),
+                value: _medical,
                 onChanged:
-                    _category == FarmTaskCategory.vaccination ||
+                    _category == FarmTaskCategory.medication ||
+                        _category == FarmTaskCategory.vaccination ||
                         _category == FarmTaskCategory.deworming ||
                         widget.rule?.medication == true
                     ? null
-                    : (v) => setState(() => _vet = v!),
+                    : (v) => setState(() => _medical = v!),
               ),
-              if (_vet)
+              if (_medical)
                 TextFormField(
                   controller: _approval,
                   decoration: const InputDecoration(
-                    labelText: 'Veterinarian, approval date / reference',
+                    labelText: 'Admin verification date / protocol reference',
                     helperText: 'Leave blank to keep medical tasks inactive.',
                   ),
                   maxLines: 2,
@@ -739,7 +756,8 @@ class _RuleEditorState extends State<_RuleEditor> {
               repeatDays: int.parse(_repeat.text),
               farmWide: _farm,
               enabled: _enabled,
-              requiresVet: _vet,
+              group: _group,
+              requiresApproval: _medical,
               approval: _approval.text.trim(),
               notes: _notes.text.trim(),
             ),

@@ -1,3 +1,5 @@
+import '../../auth/domain/user_role.dart';
+import '../../auth/presentation/auth_providers.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -25,8 +27,10 @@ class HealthRepository {
       final decoded = jsonDecode(raw) as List<dynamic>;
       return decoded
           .whereType<Map>()
-          .map((entry) =>
-              HealthReminder.fromJson(Map<String, dynamic>.from(entry)))
+          .map(
+            (entry) =>
+                HealthReminder.fromJson(Map<String, dynamic>.from(entry)),
+          )
           .toList();
     } catch (_) {
       return const [];
@@ -37,7 +41,7 @@ class HealthRepository {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
       _remindersKey,
-      jsonEncode(reminders.take(100).map((r) => r.toJson()).toList()),
+      jsonEncode(reminders.map((r) => r.toJson()).toList()),
     );
   }
 }
@@ -51,14 +55,16 @@ class HealthRemindersNotifier extends StateNotifier<List<HealthReminder>> {
     super.initial,
     this._supabaseRepository,
     this._localRepository,
-    this._activityRepository,
-  ) {
+    this._activityRepository, {
+    this.canManage,
+  }) {
     unawaited(_loadAll());
   }
 
   final SupabaseHealthRepository? _supabaseRepository;
   final HealthRepository _localRepository;
   final ActivityRepository _activityRepository;
+  final bool Function()? canManage;
   Object? lastSyncError;
 
   Future<void> _loadAll() async {
@@ -83,11 +89,14 @@ class HealthRemindersNotifier extends StateNotifier<List<HealthReminder>> {
   }
 
   void addReminder(HealthReminder reminder) {
+    if (canManage != null && !canManage!()) return;
     state = [...state, reminder];
     unawaited(_persist(reminder, action: 'create_health_reminder'));
   }
 
   void updateReminder(HealthReminder updated) {
+    if (canManage != null && !canManage!()) return;
+    if (findById(updated.id)?.completedAt != null) return;
     state = [
       for (final r in state)
         if (r.id == updated.id) updated else r,
@@ -95,13 +104,23 @@ class HealthRemindersNotifier extends StateNotifier<List<HealthReminder>> {
     unawaited(_persist(updated, action: 'update_health_reminder'));
   }
 
-  void completeReminder(String id, {String? notes}) {
+  void completeReminder(
+    String id, {
+    String? notes,
+    DateTime? date,
+    String product = '',
+    String dosage = '',
+    String observations = '',
+  }) {
     final existing = findById(id);
-    if (existing == null) return;
+    if (existing == null || existing.completedAt != null) return;
     final completed = existing.copyWith(
       status: HealthReminderStatus.completed,
       notes: _mergedNotes(existing.notes, notes),
-      completedAt: DateTime.now(),
+      completedAt: date ?? DateTime.now(),
+      product: product,
+      dosage: dosage,
+      observations: observations,
     );
     state = [
       for (final r in state)
@@ -112,7 +131,7 @@ class HealthRemindersNotifier extends StateNotifier<List<HealthReminder>> {
 
   void skipReminder(String id, {String? notes}) {
     final existing = findById(id);
-    if (existing == null) return;
+    if (existing == null || existing.completedAt != null) return;
     final skipped = existing.copyWith(
       status: HealthReminderStatus.skipped,
       notes: _mergedNotes(existing.notes, notes),
@@ -126,8 +145,9 @@ class HealthRemindersNotifier extends StateNotifier<List<HealthReminder>> {
 
   /// "Dismiss" — removes the reminder entirely.
   void deleteReminder(String id) {
+    if (canManage != null && !canManage!()) return;
     final existing = findById(id);
-    if (existing == null) return;
+    if (existing == null || existing.completedAt != null) return;
     state = state.where((r) => r.id != id).toList();
     unawaited(_deleteRemote(id));
     unawaited(_localRepository.writeLocalReminders(state));
@@ -142,7 +162,10 @@ class HealthRemindersNotifier extends StateNotifier<List<HealthReminder>> {
     }
   }
 
-  Future<void> _persist(HealthReminder reminder, {required String action}) async {
+  Future<void> _persist(
+    HealthReminder reminder, {
+    required String action,
+  }) async {
     final repository = _supabaseRepository;
     if (repository != null) {
       try {
@@ -190,8 +213,9 @@ class HealthRemindersNotifier extends StateNotifier<List<HealthReminder>> {
   }
 }
 
-final supabaseHealthRepositoryProvider =
-    Provider<SupabaseHealthRepository?>((ref) {
+final supabaseHealthRepositoryProvider = Provider<SupabaseHealthRepository?>((
+  ref,
+) {
   final client = SupabaseConfig.client;
   if (client == null) return null;
   return SupabaseHealthRepository(client);
@@ -199,8 +223,9 @@ final supabaseHealthRepositoryProvider =
 
 /// Guide catalog: the bundled seed list when Supabase is unconfigured or
 /// the fetch fails/returns empty; the database catalog otherwise.
-final healthGuideCatalogProvider =
-    FutureProvider<List<HealthGuideEntry>>((ref) async {
+final healthGuideCatalogProvider = FutureProvider<List<HealthGuideEntry>>((
+  ref,
+) async {
   final repository = ref.watch(supabaseHealthRepositoryProvider);
   if (repository == null) return seedHealthGuideCatalog;
 
@@ -215,10 +240,11 @@ final healthGuideCatalogProvider =
 
 final healthRemindersNotifierProvider =
     StateNotifierProvider<HealthRemindersNotifier, List<HealthReminder>>((ref) {
-  return HealthRemindersNotifier(
-    const [],
-    ref.watch(supabaseHealthRepositoryProvider),
-    HealthRepository(),
-    ref.watch(activityRepositoryProvider),
-  );
-});
+      return HealthRemindersNotifier(
+        const [],
+        ref.watch(supabaseHealthRepositoryProvider),
+        HealthRepository(),
+        ref.watch(activityRepositoryProvider),
+        canManage: () => ref.read(currentUserProvider)?.role == UserRole.admin,
+      );
+    });

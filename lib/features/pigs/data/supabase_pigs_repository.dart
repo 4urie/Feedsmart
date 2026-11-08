@@ -51,6 +51,7 @@ class SupabasePigsRepository {
       breed: row['breed'] as String? ?? '',
       ageDays: row['age_days'] as int? ?? 0,
       birthDate: _dateTimeOrNull(row['birth_date']),
+      healthGroup: row['health_group'] as String?,
       status: _enumByName(
         FeedingStatus.values,
         row['feeding_status'] as String?,
@@ -83,6 +84,7 @@ class SupabasePigsRepository {
       'birth_date': pig.birthDate?.toIso8601String().split('T').first,
       'feeding_status': pig.status.name,
       'stage': pig.stage.name,
+      'health_group': pig.healthGroup,
       'weight_kg': pig.weightKg,
       'cage_id': pig.cageId,
       'weight_history': pig.weightHistory

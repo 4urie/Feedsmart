@@ -70,10 +70,7 @@ void main() {
       expect(find.textContaining('21 days old'), findsOneWidget);
       expect(find.text('Pre-Starter feeding check'), findsWidgets);
       expect(find.textContaining('Past milestones to review'), findsOneWidget);
-      expect(
-        find.textContaining('Awaiting veterinarian approval'),
-        findsOneWidget,
-      );
+      expect(find.textContaining('Awaiting protocol approval'), findsOneWidget);
       expect(find.text('Hog Cholera vaccination'), findsOneWidget);
       expect(
         controller.state.allTasks.any(
@@ -87,6 +84,8 @@ void main() {
       );
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Complete Check drinking water'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save treatment'));
       await tester.pumpAndSettle();
       expect(
         controller.state.allTasks

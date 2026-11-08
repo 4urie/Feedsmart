@@ -18,7 +18,7 @@ void main() {
     title: 'Iron',
     category: FarmTaskCategory.piglet,
     startAge: 3,
-    requiresVet: true,
+    requiresApproval: true,
   );
   const vaccine = ReminderRule(
     id: 'vaccine',
@@ -104,7 +104,7 @@ void main() {
         pigId: 'p1',
         ruleId: 'iron',
         completedAt: today,
-        requiresVet: true,
+        requiresApproval: true,
         approval: 'Dr Smith',
       );
       for (final item in [

@@ -24,20 +24,37 @@ class SupabaseHealthRepository {
   }
 
   Future<List<HealthReminder>> fetchReminders() async {
-    final rows = await _client
-        .from(remindersTable)
-        .select()
-        .order('reminder_date');
-    return rows
-        .map((row) => HealthReminder.fromJson(Map<String, dynamic>.from(row)))
-        .toList();
+    final records = <HealthReminder>[];
+    for (var start = 0; ; start += 500) {
+      final rows = await _client
+          .from(remindersTable)
+          .select()
+          .order('id')
+          .range(start, start + 499);
+      records.addAll(
+        rows.map(
+          (row) => HealthReminder.fromJson(Map<String, dynamic>.from(row)),
+        ),
+      );
+      if (rows.length < 500) break;
+    }
+    return records..sort((a, b) => a.reminderDate.compareTo(b.reminderDate));
   }
 
   Future<void> upsertReminder(HealthReminder reminder) async {
     // created_at is left to the server default so re-syncs never
     // rewrite the original creation time.
     final row = reminder.toJson()..remove('created_at');
-    await _client.from(remindersTable).upsert(row, onConflict: 'id');
+    if (reminder.status != HealthReminderStatus.upcoming) {
+      final updated = await _client
+          .from(remindersTable)
+          .update(row)
+          .eq('id', reminder.id)
+          .select('id');
+      if (updated.isEmpty) throw StateError('Reminder is no longer available');
+    } else {
+      await _client.from(remindersTable).upsert(row, onConflict: 'id');
+    }
   }
 
   Future<void> deleteReminder(String id) async {

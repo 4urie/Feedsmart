@@ -1,3 +1,5 @@
+import '../../auth/domain/user_role.dart';
+import '../../auth/presentation/auth_providers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -19,6 +21,7 @@ Future<void> showHealthReminderEditor(
   HealthGuideEntry? presetGuide,
   Pig? presetPig,
 }) async {
+  if (ref.read(currentUserProvider)?.role != UserRole.admin) return;
   final formKey = GlobalKey<FormState>();
   final notesController = TextEditingController(text: existing?.notes ?? '');
 
@@ -275,41 +278,78 @@ Future<void> showReminderStatusDialog(
   HealthReminder reminder, {
   required bool complete,
 }) async {
+  final product = TextEditingController();
+  final dosage = TextEditingController();
+  var date = _today();
   final notesController = TextEditingController();
   final confirmed = await showDialog<bool>(
     context: context,
-    builder: (dialogContext) => AlertDialog(
-      title: Text(complete ? 'Mark as completed?' : 'Skip this reminder?'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            complete
-                ? 'Record this reminder as done. SwineSense only tracks the '
-                      'task — follow the guide and veterinarian advice.'
-                : 'Skip this reminder for now. You can still see it under '
-                      'the Skipped filter.',
+    builder: (dialogContext) => StatefulBuilder(
+      builder: (dialogContext, setState) => AlertDialog(
+        title: Text(complete ? 'Mark as completed?' : 'Skip this reminder?'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (complete) ...[
+                ListTile(
+                  title: Text(
+                    'Actual date: ${DateFormat.yMMMd().format(date)}',
+                  ),
+                  onTap: () async {
+                    final picked = await showDatePicker(
+                      context: dialogContext,
+                      initialDate: date,
+                      firstDate: DateTime(2000),
+                      lastDate: DateTime.now(),
+                    );
+                    if (picked != null) setState(() => date = picked);
+                  },
+                ),
+                TextField(
+                  controller: product,
+                  decoration: const InputDecoration(
+                    labelText: 'Product administered',
+                  ),
+                ),
+                TextField(
+                  controller: dosage,
+                  decoration: const InputDecoration(
+                    labelText: 'Actual dosage and units',
+                  ),
+                ),
+              ],
+              Text(
+                complete
+                    ? 'Record this reminder as done. SwineSense only tracks the '
+                          'task — follow the guide and veterinarian advice.'
+                    : 'Skip this reminder for now. You can still see it under '
+                          'the Skipped filter.',
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: notesController,
+                decoration: InputDecoration(
+                  labelText: complete
+                      ? 'Notes (optional)'
+                      : 'Reason (optional)',
+                ),
+                maxLines: 2,
+              ),
+            ],
           ),
-          const SizedBox(height: 12),
-          TextFormField(
-            controller: notesController,
-            decoration: InputDecoration(
-              labelText: complete ? 'Notes (optional)' : 'Reason (optional)',
-            ),
-            maxLines: 2,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(complete ? 'Mark Completed' : 'Skip Reminder'),
           ),
         ],
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(dialogContext).pop(false),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.of(dialogContext).pop(true),
-          child: Text(complete ? 'Mark Completed' : 'Skip Reminder'),
-        ),
-      ],
     ),
   );
 
@@ -318,7 +358,14 @@ Future<void> showReminderStatusDialog(
   final notifier = ref.read(healthRemindersNotifierProvider.notifier);
   final notes = notesController.text.trim();
   if (complete) {
-    notifier.completeReminder(reminder.id, notes: notes.isEmpty ? null : notes);
+    notifier.completeReminder(
+      reminder.id,
+      date: date,
+      product: product.text.trim(),
+      dosage: dosage.text.trim(),
+      observations: notes,
+      notes: notes.isEmpty ? null : notes,
+    );
   } else {
     notifier.skipReminder(reminder.id, notes: notes.isEmpty ? null : notes);
   }

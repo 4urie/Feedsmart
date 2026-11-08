@@ -75,6 +75,7 @@ class Pig {
   int get ageDays => ageDaysAt(DateTime.now());
   final FeedingStatus status;
   final PigStage stage;
+  final String? healthGroup;
 
   /// Current body weight in kilograms.
   final double weightKg;
@@ -107,6 +108,7 @@ class Pig {
     this.birthDate,
     required this.status,
     required this.stage,
+    this.healthGroup,
     required this.weightKg,
     this.breed = '',
     this.cageId,
@@ -129,6 +131,7 @@ class Pig {
     DateTime? birthDate,
     FeedingStatus? status,
     PigStage? stage,
+    String? healthGroup,
     double? weightKg,
     String? cageId,
     List<WeightEntry>? weightHistory,
@@ -148,6 +151,7 @@ class Pig {
     birthDate: birthDate ?? this.birthDate,
     status: status ?? this.status,
     stage: stage ?? this.stage,
+    healthGroup: healthGroup ?? this.healthGroup,
     weightKg: weightKg ?? this.weightKg,
     cageId: clearCageId ? null : (cageId ?? this.cageId),
     weightHistory: weightHistory ?? this.weightHistory,

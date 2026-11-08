@@ -1,5 +1,12 @@
 # FeedSmart Supabase Setup
 
+For the Admin/Caretaker health module, apply `farm_reminders_migration.sql`, then
+[`health_management_migration.sql`](health_management_migration.sql), after the base
+schema (including for new installations). Deploy the migration before the updated
+app. Do not rerun the destructive base schema on an existing database.
+See [health management changes and verification](../docs/health-management.md).
+
+
 For Android in-app updates, apply [`app_updates_migration.sql`](app_updates_migration.sql)
 once after the base schema. It creates a private `app-releases` bucket and read-only
 published release metadata. See [the release guide](../docs/android-app-updates.md)

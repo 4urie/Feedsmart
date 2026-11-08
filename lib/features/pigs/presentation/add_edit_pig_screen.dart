@@ -28,6 +28,7 @@ class _AddEditPigScreenState extends ConsumerState<AddEditPigScreen> {
   late final TextEditingController _notesCtrl;
 
   DateTime? _birthDate;
+  String _healthGroup = 'automatic';
   PigStage _stage = PigStage.grower;
   String? _selectedCageId;
   bool _isEditing = false;
@@ -56,6 +57,7 @@ class _AddEditPigScreenState extends ConsumerState<AddEditPigScreen> {
     if (existing != null) {
       _birthDate = existing.birthDate;
       _stage = existing.stage;
+      _healthGroup = existing.healthGroup ?? 'automatic';
       _selectedCageId = existing.cageId;
     }
   }
@@ -108,6 +110,7 @@ class _AddEditPigScreenState extends ConsumerState<AddEditPigScreen> {
           birthDate: _birthDate,
           weightKg: double.tryParse(_weightCtrl.text) ?? 0,
           stage: _stage,
+          healthGroup: _healthGroup,
           cageId: _selectedCageId,
           clearCageId: _selectedCageId == null,
           notes: _notesCtrl.text.trim(),
@@ -121,6 +124,7 @@ class _AddEditPigScreenState extends ConsumerState<AddEditPigScreen> {
           status: FeedingStatus.canEatNow,
           weightKg: double.tryParse(_weightCtrl.text) ?? 0,
           stage: _stage,
+          healthGroup: _healthGroup,
           cageId: _selectedCageId,
           notes: _notesCtrl.text.trim(),
         );
@@ -303,6 +307,26 @@ class _AddEditPigScreenState extends ConsumerState<AddEditPigScreen> {
             ),
             const SizedBox(height: 20),
             _sectionLabel(context, 'Stage & Status'),
+            DropdownButtonFormField<String>(
+              initialValue: _healthGroup,
+              decoration: const InputDecoration(
+                labelText: 'Health schedule group',
+              ),
+              items: const [
+                DropdownMenuItem(
+                  value: 'automatic',
+                  child: Text('Use feeding stage'),
+                ),
+                DropdownMenuItem(value: 'piglets', child: Text('Piglets')),
+                DropdownMenuItem(value: 'growers', child: Text('Growers')),
+                DropdownMenuItem(
+                  value: 'breeding',
+                  child: Text('Breeding pigs'),
+                ),
+              ],
+              onChanged: (v) => setState(() => _healthGroup = v!),
+            ),
+            const SizedBox(height: 16),
             DropdownButtonFormField<PigStage>(
               value: _stage, // ignore: deprecated_member_use
               decoration: const InputDecoration(

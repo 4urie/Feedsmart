@@ -38,6 +38,7 @@ class HealthReminder {
   final DateTime reminderDate;
   final HealthReminderStatus status;
   final String notes;
+  final String product, dosage, observations;
   final DateTime? completedAt;
   final DateTime createdAt;
 
@@ -50,6 +51,9 @@ class HealthReminder {
     this.cageId,
     this.guideId,
     this.notes = '',
+    this.product = '',
+    this.dosage = '',
+    this.observations = '',
     this.completedAt,
   });
 
@@ -64,6 +68,9 @@ class HealthReminder {
           DateTime.now(),
       status: _statusByName(json['status'] as String?),
       notes: (json['notes'] as String?) ?? '',
+      product: json['product'] as String? ?? '',
+      dosage: json['dosage'] as String? ?? '',
+      observations: json['observations'] as String? ?? '',
       completedAt: _dateTimeOrNull(json['completed_at']),
       createdAt:
           DateTime.tryParse((json['created_at'] ?? '').toString()) ??
@@ -81,6 +88,9 @@ class HealthReminder {
     'reminder_date': _dateOnlyString(reminderDate),
     'status': status.name,
     'notes': notes,
+    'product': product,
+    'dosage': dosage,
+    'observations': observations,
     'completed_at': completedAt?.toUtc().toIso8601String(),
     'created_at': createdAt.toUtc().toIso8601String(),
   };
@@ -107,20 +117,25 @@ class HealthReminder {
     DateTime? reminderDate,
     HealthReminderStatus? status,
     String? notes,
+    String? product,
+    String? dosage,
+    String? observations,
     DateTime? completedAt,
     DateTime? createdAt,
-  }) =>
-      HealthReminder(
-        id: id ?? this.id,
-        pigRfid: pigRfid ?? this.pigRfid,
-        cageId: cageId ?? this.cageId,
-        guideId: guideId ?? this.guideId,
-        reminderDate: reminderDate ?? this.reminderDate,
-        status: status ?? this.status,
-        notes: notes ?? this.notes,
-        completedAt: completedAt ?? this.completedAt,
-        createdAt: createdAt ?? this.createdAt,
-      );
+  }) => HealthReminder(
+    id: id ?? this.id,
+    pigRfid: pigRfid ?? this.pigRfid,
+    cageId: cageId ?? this.cageId,
+    guideId: guideId ?? this.guideId,
+    reminderDate: reminderDate ?? this.reminderDate,
+    status: status ?? this.status,
+    notes: notes ?? this.notes,
+    product: product ?? this.product,
+    dosage: dosage ?? this.dosage,
+    observations: observations ?? this.observations,
+    completedAt: completedAt ?? this.completedAt,
+    createdAt: createdAt ?? this.createdAt,
+  );
 
   static HealthReminderStatus _statusByName(String? name) {
     for (final status in HealthReminderStatus.values) {
@@ -130,7 +145,9 @@ class HealthReminder {
   }
 
   static DateTime? _dateTimeOrNull(Object? value) {
-    if (value is String && value.isNotEmpty) return DateTime.tryParse(value)?.toLocal();
+    if (value is String && value.isNotEmpty) {
+      return DateTime.tryParse(value)?.toLocal();
+    }
     return null;
   }
 }

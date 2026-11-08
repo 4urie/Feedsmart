@@ -1,3 +1,7 @@
+import 'package:feedsmart/features/auth/domain/app_user.dart';
+import 'package:feedsmart/features/auth/domain/user_role.dart';
+import 'package:feedsmart/features/auth/domain/user_permission.dart';
+import 'package:feedsmart/features/auth/presentation/auth_providers.dart';
 import 'package:feedsmart/app/app_theme.dart';
 import 'package:feedsmart/features/pigs/data/pigs_repository.dart';
 import 'package:feedsmart/features/reminders/data/farm_reminder_providers.dart';
@@ -43,6 +47,14 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            currentUserProvider.overrideWithValue(
+              const AppUser(
+                id: 'admin',
+                username: 'admin',
+                role: UserRole.admin,
+                permissions: UserPermission.all,
+              ),
+            ),
             farmReminderControllerProvider.overrideWith((ref) => controller),
             pigsNotifierProvider.overrideWith(
               (ref) => PigsNotifier(pigs, null),
@@ -94,6 +106,8 @@ void main() {
       await Scrollable.ensureVisible(tester.element(complete), alignment: 0.5);
       await tester.pumpAndSettle();
       await tester.tap(complete);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save treatment'));
       await tester.pumpAndSettle();
       expect(
         controller.state.tasks.firstWhere((r) => r.id == 'manual').completedAt,

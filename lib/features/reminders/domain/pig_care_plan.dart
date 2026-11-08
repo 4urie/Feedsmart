@@ -86,7 +86,13 @@ PigCarePlan buildPigCarePlan({
   if (validAge && !pig.isArchived) {
     final records = {for (final task in allTasks) task.id: task};
     for (final rule in rules) {
-      if (!rule.enabled || rule.farmWide || rule.repeatDays != 0) continue;
+      if (rule.deleted ||
+          !rule.enabled ||
+          !matchesHealthGroup(rule, pig) ||
+          rule.farmWide ||
+          rule.repeatDays != 0) {
+        continue;
+      }
       final id = 'auto:${rule.id}:${pig.rfid}:${rule.startAge}';
       final existing = records[id];
       if (existing != null) {

@@ -1,3 +1,5 @@
+import '../../auth/domain/user_role.dart';
+import '../../auth/presentation/auth_providers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -72,7 +74,9 @@ class _HealthGuideScreenState extends ConsumerState<HealthGuideScreen>
       ),
       floatingActionButton: ListenableBuilder(
         listenable: _tabController,
-        builder: (context, _) => _tabController.index == 1
+        builder: (context, _) =>
+            _tabController.index == 1 &&
+                ref.watch(currentUserProvider)?.role == UserRole.admin
             ? FloatingActionButton.extended(
                 icon: const Icon(Icons.add),
                 label: const Text('Add Reminder'),
@@ -219,8 +223,14 @@ class _GuideTabState extends ConsumerState<_GuideTab> {
               entries: section.entries,
               itemBuilder: (entry) => HealthGuideEntryCard(
                 entry: entry,
-                onAddReminder: () =>
-                    showHealthReminderEditor(context, ref, presetGuide: entry),
+                onAddReminder:
+                    ref.watch(currentUserProvider)?.role != UserRole.admin
+                    ? null
+                    : () => showHealthReminderEditor(
+                        context,
+                        ref,
+                        presetGuide: entry,
+                      ),
               ),
             ),
           ),
@@ -834,6 +844,10 @@ class _ReminderTile extends ConsumerWidget {
                       _StatusChip(display: display),
                     ],
                   ),
+                  if (reminder.completedAt != null)
+                    Text(
+                      'Actual date: ${DateFormat.yMMMd().format(reminder.completedAt!)}\nProduct: ${reminder.product}\nActual dosage: ${reminder.dosage}\nObservations: ${reminder.observations}',
+                    ),
                   if (reminder.notes.isNotEmpty) ...[
                     const SizedBox(height: 6),
                     Text(
@@ -862,14 +876,18 @@ class _ReminderTile extends ConsumerWidget {
                     value: _ReminderAction.skip,
                     child: Text('Skip'),
                   ),
-                const PopupMenuItem(
-                  value: _ReminderAction.reschedule,
-                  child: Text('Reschedule'),
-                ),
-                const PopupMenuItem(
-                  value: _ReminderAction.dismiss,
-                  child: Text('Dismiss'),
-                ),
+                if (ref.watch(currentUserProvider)?.role == UserRole.admin &&
+                    reminder.completedAt == null)
+                  const PopupMenuItem(
+                    value: _ReminderAction.reschedule,
+                    child: Text('Reschedule'),
+                  ),
+                if (ref.watch(currentUserProvider)?.role == UserRole.admin &&
+                    reminder.completedAt == null)
+                  const PopupMenuItem(
+                    value: _ReminderAction.dismiss,
+                    child: Text('Dismiss'),
+                  ),
               ],
             ),
           ],

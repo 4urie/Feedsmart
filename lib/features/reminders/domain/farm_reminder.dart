@@ -17,6 +17,8 @@ enum FarmTaskCategory {
   health,
   piglet,
   cleaning,
+  medication,
+  disinfection,
 }
 
 class ReminderRule {
@@ -29,30 +31,38 @@ class ReminderRule {
     this.repeatDays = 0,
     this.farmWide = false,
     this.enabled = true,
-    this.requiresVet = false,
+    this.requiresApproval = false,
     this.approval = '',
     this.notes = '',
+    this.deleted = false,
+    this.group = 'all',
   });
   final String id, title, approval, notes;
+  final bool deleted;
+  final String group;
   final FarmTaskCategory category;
   final int startAge, repeatDays;
   final int? endAge;
-  final bool farmWide, enabled, requiresVet;
+  final bool farmWide, enabled, requiresApproval;
   bool get medication =>
-      requiresVet ||
+      requiresApproval ||
+      category == FarmTaskCategory.medication ||
       category == FarmTaskCategory.vaccination ||
       category == FarmTaskCategory.deworming;
-  bool get active => enabled && (!medication || approval.trim().isNotEmpty);
+  bool get active =>
+      !deleted && enabled && (!medication || approval.trim().isNotEmpty);
   Map<String, dynamic> toJson() => {
     'id': id,
     'title': title,
     'category': category.name,
+    'group': group,
+    'deleted': deleted,
     'start_age': startAge,
     'end_age': endAge,
     'repeat_days': repeatDays,
     'farm_wide': farmWide,
     'enabled': enabled,
-    'requires_vet': medication,
+    'requires_medical': medication,
     'approval': approval,
     'notes': notes,
   };
@@ -60,12 +70,14 @@ class ReminderRule {
     id: j['id'],
     title: j['title'],
     category: FarmTaskCategory.values.byName(j['category']),
+    group: j['group'] ?? 'all',
+    deleted: j['deleted'] ?? false,
     startAge: j['start_age'],
     endAge: j['end_age'],
     repeatDays: j['repeat_days'],
     farmWide: j['farm_wide'],
     enabled: j['enabled'],
-    requiresVet: j['requires_vet'],
+    requiresApproval: j['requires_medical'],
     approval: j['approval'],
     notes: j['notes'],
   );
@@ -83,17 +95,22 @@ class FarmReminder {
     this.completedAt,
     this.customized = false,
     this.dismissed = false,
-    this.requiresVet = false,
+    this.requiresApproval = false,
     this.approval = '',
+    this.product = '',
+    this.dosage = '',
+    this.observations = '',
   });
   final String id, title, notes, approval;
+  final String product, dosage, observations;
   final String? pigId, ruleId;
   final DateTime dueDate;
   final DateTime? completedAt;
   final FarmTaskCategory category;
-  final bool customized, dismissed, requiresVet;
+  final bool customized, dismissed, requiresApproval;
   bool get medication =>
-      requiresVet ||
+      requiresApproval ||
+      category == FarmTaskCategory.medication ||
       category == FarmTaskCategory.vaccination ||
       category == FarmTaskCategory.deworming;
   bool get actionable =>
@@ -107,6 +124,9 @@ class FarmReminder {
       : 'Upcoming';
   FarmReminder copyWith({
     DateTime? completedAt,
+    String? product,
+    String? dosage,
+    String? observations,
     bool reopen = false,
     bool? dismissed,
   }) => FarmReminder(
@@ -117,10 +137,13 @@ class FarmReminder {
     pigId: pigId,
     ruleId: ruleId,
     notes: notes,
+    product: product ?? this.product,
+    dosage: dosage ?? this.dosage,
+    observations: observations ?? this.observations,
     completedAt: reopen ? null : completedAt ?? this.completedAt,
     customized: customized,
     dismissed: dismissed ?? this.dismissed,
-    requiresVet: requiresVet,
+    requiresApproval: requiresApproval,
     approval: approval,
   );
   Map<String, dynamic> toJson() => {
@@ -131,10 +154,13 @@ class FarmReminder {
     'pig_id': pigId,
     'rule_id': ruleId,
     'notes': notes,
+    'product': product,
+    'dosage': dosage,
+    'observations': observations,
     'completed_at': completedAt?.toUtc().toIso8601String(),
     'customized': customized,
     'dismissed': dismissed,
-    'requires_vet': medication,
+    'requires_medical': medication,
     'approval': approval,
   };
   factory FarmReminder.fromJson(Map<String, dynamic> j) => FarmReminder(
@@ -145,12 +171,15 @@ class FarmReminder {
     pigId: j['pig_id'],
     ruleId: j['rule_id'],
     notes: j['notes'],
+    product: j['product'] ?? '',
+    dosage: j['dosage'] ?? '',
+    observations: j['observations'] ?? '',
     completedAt: j['completed_at'] == null
         ? null
         : DateTime.parse(j['completed_at']),
     customized: j['customized'],
     dismissed: j['dismissed'],
-    requiresVet: j['requires_vet'],
+    requiresApproval: j['requires_medical'],
     approval: j['approval'],
   );
 }
@@ -210,7 +239,7 @@ const defaultReminderRules = [
     title: 'Iron supplementation',
     category: FarmTaskCategory.piglet,
     startAge: 3,
-    requiresVet: true,
+    requiresApproval: true,
     notes:
         'Reference: bundled piglet guide hg_14. Confirm product, timing and dose with veterinarian.',
   ),
@@ -310,14 +339,22 @@ List<FarmReminder> generateReminders({
       pigId: old.pigId,
       ruleId: old.ruleId,
       notes: rule.notes,
-      requiresVet: rule.medication,
+      requiresApproval: rule.medication,
       approval: rule.approval,
     );
   }
   for (final rule in rules.where((r) => r.active)) {
     final targets = rule.farmWide
         ? <Pig?>[null]
-        : pigs.where((p) => !p.isArchived && p.birthDate != null).toList();
+        : pigs
+              .where(
+                (p) =>
+                    !p.isArchived &&
+                    p.birthDate != null &&
+                    !day(p.birthDate!).isAfter(today) &&
+                    matchesHealthGroup(rule, p),
+              )
+              .toList();
     for (final pig in targets) {
       final origin = pig?.birthDate ?? DateTime(2020, 1, 1);
       final age = daysBetween(today, origin);
@@ -347,7 +384,7 @@ List<FarmReminder> generateReminders({
             pigId: pig?.rfid,
             ruleId: rule.id,
             notes: rule.notes,
-            requiresVet: rule.medication,
+            requiresApproval: rule.medication,
             approval: rule.approval,
           );
         }
@@ -376,7 +413,18 @@ List<FarmReminder> visibleReminders(
             (r.pigId == null || activePigs.contains(r.pigId)) &&
             (r.completedAt != null ||
                 r.ruleId == null ||
-                (activeRules.contains(r.ruleId) && _matchesRule(r, rules))),
+                (activeRules.contains(r.ruleId) &&
+                    _matchesRule(r, rules) &&
+                    (r.pigId == null ||
+                        pigs.any(
+                          (p) =>
+                              p.rfid == r.pigId &&
+                              p.birthDate != null &&
+                              matchesHealthGroup(
+                                rules.firstWhere((rule) => rule.id == r.ruleId),
+                                p,
+                              ),
+                        )))),
       )
       .toList();
 }
@@ -392,3 +440,16 @@ bool _matchesRule(FarmReminder task, List<ReminderRule> rules) {
           ? offset == rule.startAge
           : (offset - rule.startAge) % rule.repeatDays == 0);
 }
+
+// Groups are explicit schedule audiences; age windows remain admin-configurable.
+bool matchesHealthGroup(ReminderRule rule, Pig pig) =>
+    rule.group != 'all' &&
+        pig.healthGroup != null &&
+        pig.healthGroup != 'automatic'
+    ? rule.group == pig.healthGroup
+    : switch (rule.group) {
+        'piglets' => pig.stage == PigStage.starter,
+        'growers' => pig.stage == PigStage.grower,
+        'breeding' => pig.stage == PigStage.lactating,
+        _ => true,
+      };
