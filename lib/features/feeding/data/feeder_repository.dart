@@ -129,8 +129,10 @@ class FeederRepository {
           onError: (Object _) => unawaited(refresh()),
         );
         clock = Timer.periodic(const Duration(seconds: 1), (_) => publish());
+        // Realtime notifications still trigger immediate reads; this is the
+        // fallback when notifications are missed or the socket is unavailable.
         fallback = Timer.periodic(
-          const Duration(seconds: 10),
+          const Duration(seconds: 15),
           (_) => unawaited(refresh()),
         );
         unawaited(refresh());

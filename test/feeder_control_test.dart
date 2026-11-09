@@ -17,6 +17,7 @@ class _WidgetRepository extends FeederRepository {
   final sent = <Map<String, dynamic>>[];
   String? status;
   bool failStatus = false;
+  int fetchCount = 0;
   _WidgetRepository() : super(_UnusedClient());
 
   @override
@@ -24,6 +25,7 @@ class _WidgetRepository extends FeederRepository {
 
   @override
   Future<FeederSnapshot> fetchStatus(FeederTarget target) async {
+    fetchCount++;
     if (failStatus) throw StateError('Network unavailable');
     return FeederSnapshot(
       firmwareVersion: 'feedsmart-weight-1.0',
@@ -52,6 +54,21 @@ class _WidgetRepository extends FeederRepository {
 }
 
 void main() {
+  testWidgets('fallback status polling runs every 15 seconds', (tester) async {
+    final repository = _WidgetRepository();
+    final subscription = repository
+        .watchStatus(FeederTarget.all.first)
+        .listen((_) {});
+    await tester.pump();
+    expect(repository.fetchCount, 1);
+    await tester.pump(const Duration(seconds: 14));
+    expect(repository.fetchCount, 1);
+    await tester.pump(const Duration(seconds: 1));
+    expect(repository.fetchCount, 2);
+    subscription.cancel();
+    await tester.pump();
+  });
+
   testWidgets('status clock only emits when the online state changes', (
     tester,
   ) async {

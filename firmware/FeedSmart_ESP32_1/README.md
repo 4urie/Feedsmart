@@ -88,7 +88,7 @@ Deployment order:
 The controller accepts 20-2000 g, checks available feed with a 20 g reserve,
 uses 200 ms pulses (60 ms within 100 g of target), and settles for 400 ms before
 averaging five fresh samples, allowing up to four seconds for slower conversions.
-The motor remains off throughout sampling. A spread above 20 g aborts. Target tolerance is
+The motor remains off throughout sampling. A spread above 30 g aborts. Target tolerance is
 10 g; these defaults need commissioning with actual feed and motor flow.
 It stops on scale failure, added weight, no progress for eight seconds, or a
 target-dependent dispensing deadline: 30 seconds minimum, estimated at 2 g/s
@@ -126,7 +126,7 @@ The sampling task waits up to 500 ms for an HX711 conversion; timeouts print
 DOUT/SCK pin states and saved-setup status. Confirm `Saved scale setup restored`
 after a restart. Persistent timeouts require checking HX711 power,
 common ground, DOUT to GPIO4 and SCK to GPIO15. A separate diagnostic reports
-missing samples versus a weight spread over 20 g. Do not bypass these checks or
+missing samples versus a weight spread over 30 g. Do not bypass these checks or
 retare automatically while food is loaded.
 
 ## Persistent scale setup (Feeder 1 only)

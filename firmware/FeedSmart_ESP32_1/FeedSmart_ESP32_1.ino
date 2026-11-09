@@ -609,8 +609,9 @@ bool settledWeight(double& grams) {
     Serial.printf("Portion blocked: only %d/5 fresh weight samples in %lu ms.\n", count, sampleWindowMs);
     return false;
   }
-  if (high - low > 20) {
-    Serial.printf("Portion blocked: weight spread %.1f g exceeds 20 g; check vibration and platform stability.\n", high - low);
+  const double stabilityThresholdG = 30;
+  if (high - low > stabilityThresholdG) {
+    Serial.printf("Portion blocked: weight spread %.1f g exceeds %.0f g; check vibration and platform stability.\n", high - low, stabilityThresholdG);
     return false;
   }
   grams = sum / count;
