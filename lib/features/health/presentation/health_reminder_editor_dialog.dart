@@ -98,6 +98,7 @@ Future<void> showHealthReminderEditor(
                     ],
                     if (scope == 'pig')
                       DropdownButtonFormField<String>(
+                        isExpanded: true,
                         initialValue: selectedPigRfid,
                         decoration: const InputDecoration(labelText: 'Pig'),
                         items: pigs
@@ -121,6 +122,7 @@ Future<void> showHealthReminderEditor(
                       )
                     else
                       DropdownButtonFormField<String>(
+                        isExpanded: true,
                         initialValue: selectedCageId,
                         decoration: const InputDecoration(labelText: 'Group'),
                         items: cages
@@ -144,6 +146,7 @@ Future<void> showHealthReminderEditor(
                       ),
                     const SizedBox(height: 12),
                     DropdownButtonFormField<String>(
+                      isExpanded: true,
                       initialValue: selectedGuideId,
                       decoration: const InputDecoration(
                         labelText: 'Guide item',

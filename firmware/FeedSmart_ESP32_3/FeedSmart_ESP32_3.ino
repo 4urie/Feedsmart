@@ -28,8 +28,9 @@ WifiFallback wifiFallback;
 // One feeder per ESP32. Index 0 is FEEDER_NUMBER from config.h.
 // GPIO numbers, not header positions.
 constexpr int FEEDER_COUNT = 1;
-const uint8_t RPWM[] = {27};
-const uint8_t LPWM[] = {14};
+// Reverse Feeder 3: PWM drives the BTS7960 LPWM input; RPWM stays low.
+const uint8_t DRIVE_PWM[] = {14};
+const uint8_t INACTIVE_PWM[] = {27};
 const uint8_t ENABLE[] = {25}; // Each goes to BOTH R_EN and L_EN.
 const uint8_t DOUT[] = {34};
 const uint8_t HX_SCK[] = {32};
@@ -74,8 +75,8 @@ String key(const char* prefix, int i) { return String(prefix) + String(i); }
 void motorsOff() {
   for (int i = 0; i < FEEDER_COUNT; ++i) {
     digitalWrite(ENABLE[i], LOW);
-    if (pwmReady) ledcWrite(RPWM[i], 0);
-    digitalWrite(LPWM[i], LOW);
+    if (pwmReady) ledcWrite(DRIVE_PWM[i], 0);
+    digitalWrite(INACTIVE_PWM[i], LOW);
   }
 }
 
@@ -132,7 +133,7 @@ void beginTimedFeed(int i, float seconds) {
   delivered = 0;
   timedRunMs = static_cast<unsigned long>(seconds * 1000);
   digitalWrite(ENABLE[i], HIGH);
-  if (!ledcWrite(RPWM[i], MOTOR_PWM)) {
+  if (!ledcWrite(DRIVE_PWM[i], MOTOR_PWM)) {
     finish(false, "PWM write failed");
     return;
   }
@@ -145,7 +146,7 @@ void startPulse() {
   motorsOff();
   pulseMs = target - delivered > 100 ? 350 : 80;
   digitalWrite(ENABLE[active], HIGH);
-  if (!ledcWrite(RPWM[active], MOTOR_PWM)) {
+  if (!ledcWrite(DRIVE_PWM[active], MOTOR_PWM)) {
     finish(false, "PWM write failed");
     return;
   }
@@ -280,7 +281,7 @@ void handleLine(String line) {
     active = i;
     delivered = 0;
     digitalWrite(ENABLE[i], HIGH);
-    if (!ledcWrite(RPWM[i], MOTOR_PWM)) { finish(false, "PWM write failed"); return; }
+    if (!ledcWrite(DRIVE_PWM[i], MOTOR_PWM)) { finish(false, "PWM write failed"); return; }
     phase = JOG;
     phaseAt = millis();
     timedRunMs = JOG_DURATION_MS;
@@ -528,9 +529,9 @@ void setup() {
   // Pull-down resistors on enables also keep drivers disabled before setup.
   for (int i = 0; i < FEEDER_COUNT; ++i) {
     pinMode(ENABLE[i], OUTPUT); digitalWrite(ENABLE[i], LOW);
-    pinMode(LPWM[i], OUTPUT); digitalWrite(LPWM[i], LOW);
-    pinMode(RPWM[i], OUTPUT); digitalWrite(RPWM[i], LOW);
-    if (!ledcAttach(RPWM[i], 1000, 8)) pwmReady = false;
+    pinMode(INACTIVE_PWM[i], OUTPUT); digitalWrite(INACTIVE_PWM[i], LOW);
+    pinMode(DRIVE_PWM[i], OUTPUT); digitalWrite(DRIVE_PWM[i], LOW);
+    if (!ledcAttach(DRIVE_PWM[i], 1000, 8)) pwmReady = false;
   }
   motorsOff();
   wifiProvisioning.checkBootButton(3, WIFI_SETUP_PASSWORD);

@@ -3,7 +3,7 @@
 Upload `FeedSmart_ESP32_3.ino` with this folder's `config.h` to ESP32 #3.
 It identifies as `esp32_3` / `feeder_3` and controls one motor and one HX711.
 
-- Driver: RPWM 27, LPWM 14, R_EN + L_EN 25.
+- Driver wiring: RPWM 27, LPWM 14, R_EN + L_EN 25. Feeder 3 drives LPWM and keeps RPWM low, reversing its previous motor direction for timed dispensing, calibrated feeding, and jog. No wiring change is required.
 - HX711: DOUT 34, SCK 32.
 - Serial: 115200 baud, Newline; send `arm`, then `jog 3`.
 - Current jog duration: **90 seconds**. Send `stop` to stop early, or change
