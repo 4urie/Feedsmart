@@ -37,6 +37,25 @@ void main() {
     expect(backend.inserts, isEmpty);
   });
 
+  test('Feeder 1 blocks portions until scale setup is saved', () async {
+    backend.assignedId = 'feeder1';
+    backend.calibrated = false;
+    await expectLater(
+      repository.enqueue(cageId: 'cage', grams: 500),
+      throwsA(
+        isA<FormatException>().having(
+          (error) => error.message,
+          'message',
+          contains('Scale setup required'),
+        ),
+      ),
+    );
+    expect(backend.inserts, isEmpty);
+    backend.calibrated = true;
+    await repository.enqueue(cageId: 'cage', grams: 500);
+    expect(backend.inserts.single['grams'], 500);
+  });
+
   for (final target in FeederTarget.all) {
     test('${target.label} command reaches only its assigned ESP32', () async {
       backend.assignedId = target.feederId;

@@ -82,6 +82,7 @@ class FeederRepository {
     Timer? clock;
     Timer? fallback;
     FeederSnapshot? latest;
+    FeederSnapshot? published;
     var stopped = false;
     var fetching = false;
     var dirty = false;
@@ -89,7 +90,11 @@ class FeederRepository {
 
     void publish() {
       if (!stopped && !failed && latest != null) {
-        output.add(latest!.atTime(currentTime()));
+        final next = latest!.atTime(currentTime());
+        final previous = published;
+        if (previous != null && _sameVisibleStatus(previous, next)) return;
+        published = next;
+        output.add(next);
       }
     }
 
@@ -110,6 +115,7 @@ class FeederRepository {
           publish();
         } catch (error, stack) {
           failed = true;
+          published = null;
           if (!stopped) output.addError(error, stack);
         }
       } while (dirty && !stopped);
@@ -138,6 +144,26 @@ class FeederRepository {
     );
     return output.stream;
   }
+
+  bool _sameVisibleStatus(FeederSnapshot a, FeederSnapshot b) =>
+      a.firmwareVersion == b.firmwareVersion &&
+      a.dispensedGrams == b.dispensedGrams &&
+      a.resultReason == b.resultReason &&
+      a.deviceName == b.deviceName &&
+      a.wifiRssi == b.wifiRssi &&
+      a.lastSeenAt == b.lastSeenAt &&
+      a.armed == b.armed &&
+      a.calibrated == b.calibrated &&
+      a.scaleMode == b.scaleMode &&
+      a.commandStatus == b.commandStatus &&
+      a.commandAt == b.commandAt &&
+      a.controlBootId == b.controlBootId &&
+      a.controlStatus == b.controlStatus &&
+      a.requestedEnabled == b.requestedEnabled &&
+      a.controlExpiresAt == b.controlExpiresAt &&
+      a.isOnline == b.isOnline &&
+      a.controlPending == b.controlPending &&
+      a.controlTimedOut == b.controlTimedOut;
 
   Future<FeederSnapshot> fetchStatus(FeederTarget target) async {
     final device = await client

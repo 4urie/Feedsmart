@@ -52,6 +52,29 @@ class _WidgetRepository extends FeederRepository {
 }
 
 void main() {
+  testWidgets('status clock only emits when the online state changes', (
+    tester,
+  ) async {
+    final repository = _WidgetRepository();
+    final base = DateTime.now();
+    var now = base;
+    final statuses = <FeederSnapshot>[];
+    final subscription = repository
+        .watchStatus(FeederTarget.all.first, now: () => now)
+        .listen(statuses.add);
+    await tester.pump();
+    expect(statuses, hasLength(1));
+    now = base.add(const Duration(seconds: 5));
+    await tester.pump(const Duration(seconds: 5));
+    expect(statuses, hasLength(1));
+    now = base.add(const Duration(seconds: 31));
+    await tester.pump(const Duration(seconds: 1));
+    expect(statuses, hasLength(2));
+    expect(statuses.last.isOnline, isFalse);
+    subscription.cancel();
+    await tester.pump();
+  });
+
   for (final feederId in ['feeder1', 'feeder_3']) {
     testWidgets(
       '$feederId sends grams and waits for real completion on a phone',

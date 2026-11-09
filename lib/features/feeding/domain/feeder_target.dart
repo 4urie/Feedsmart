@@ -114,6 +114,9 @@ class FeederSnapshot {
     if (target.number == 1 && firmwareVersion != 'feedsmart-weight-1.0') {
       return 'Update Feeder 1 firmware before feeding by amount.';
     }
+    if (target.number == 1 && calibrated != true) {
+      return 'Scale setup required. Save the empty-hopper tare on Feeder 1.';
+    }
     if (target.usesManagedScale) {
       if (calibrated == true && scaleMode != 'hopper' && scaleMode != 'tray') {
         return 'Choose the scale position during feeder setup.';

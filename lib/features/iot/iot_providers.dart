@@ -341,6 +341,7 @@ final feedCurrentProvider = StreamProvider.autoDispose<FeedWeight?>((ref) {
 
       final row = Map<String, dynamic>.from(rows.first as Map);
       final weight = _toDouble(row['feed_weight_kg']);
+      if (row['feed_weight_kg'] == null || !weight.isFinite) return null;
       final updatedAt = row['updated_at']?.toString();
       final ts = updatedAt == null ? null : DateTime.tryParse(updatedAt);
 

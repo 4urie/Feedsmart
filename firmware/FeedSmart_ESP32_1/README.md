@@ -49,8 +49,8 @@ when the main loop is available; network requests and feeding can delay uploads.
 Snapshots older than one second are skipped.
 
 Feeder 1's load-cell factor is approximately 210.71, corrected from 431 using
-the reported 1.32 kg reading for a 2.70 kg reference. Keep the platform empty
-during startup because the scale automatically tares. After startup, place the
+the reported 1.32 kg reading for a 2.70 kg reference. The scale restores saved settings on startup without taring. After explicitly
+taring the empty platform with `scale tare-empty`, place the
 2.70 kg reference on the platform and check Serial Monitor, then remove it and
 check that the reading returns near zero. This correction still needs hardware
 verification; it assumes the reference was measured after an empty-platform tare.
@@ -80,9 +80,8 @@ the measured weight remains unchanged. Other feeders are unaffected.
 Deployment order:
 1. Apply `supabase/feeder1_weight_portions.sql` after the existing database setup.
    This cancels old pending Feeder 1 commands. Do this while the feeder is idle.
-2. Upload this sketch (`feedsmart-weight-1.0`) to Feeder 1. Start with the hopper
-   empty for startup tare, then add feed. Never restart with feed loaded and
-   assume the previous zero was retained.
+2. Upload this sketch (`feedsmart-weight-1.0`) to Feeder 1. Perform the one-time saved-scale setup below before adding feed.
+   Later restarts restore the saved zero even with food in the hopper.
 3. Rebuild/restart the app. Open a cage assigned to Feeder 1, select **500 g**
    for half a kilogram, and tap **Dispense feed**.
 
@@ -92,7 +91,14 @@ averaging five fresh samples, allowing up to four seconds for slower conversions
 The motor remains off throughout sampling. A spread above 20 g aborts. Target tolerance is
 10 g; these defaults need commissioning with actual feed and motor flow.
 It stops on scale failure, added weight, no progress for eight seconds, or a
-30-second overall deadline. Amounts exceeding tolerance are reported as failed,
+target-dependent dispensing deadline: 30 seconds minimum, estimated at 2 g/s
+overall (including motor-off sampling), and capped at 180 seconds. For 250 g
+this is 125 seconds. This commissioning estimate uses the observed 95 g in about
+34 seconds, not the auger's motor-on rate; verify actual collected feed and tune
+only from measured results. The eight-second no-progress stop still applies.
+Live readings can stop a pulse early at the target threshold, followed by a
+settled measurement; sample latency, feed in the chute, and vibration mean an
+exact instantaneous stop at the physical target cannot be guaranteed. Amounts exceeding tolerance are reported as failed,
 with measured delivery preserved. A timeout is a partial failure, never success.
 Other feeders retain their existing controls.
 
@@ -104,7 +110,9 @@ completion/failure and last measured grams; the database records measured
 amounts in feeding history. Live gram-by-gram progress is not uploaded.
 
 Verification before farm use (NOT RUN on hardware):
-- Empty-start tare; verify the reference weight, then load actual feed.
+- Save the empty-hopper tare; verify a reference weight, then load actual feed.
+- Power-cycle with food still loaded: confirm saved setup restores and weight
+  remains close to its pre-restart reading; motor must remain off.
 - Catch and independently weigh 250 g and 500 g portions; tune pulse widths and
   settling time if overshoot or vibration exceeds tolerance.
 - Verify insufficient-feed rejection, unplugged scale, blocked food flow,
@@ -115,8 +123,42 @@ SQL deployment and physical dispensing have not been performed by the agent.
 
 If Serial Monitor shows `Feed: nan kg`, amount control keeps the motor off.
 The sampling task waits up to 500 ms for an HX711 conversion; timeouts print
-DOUT/SCK pin states and startup-tare status. Confirm `HX711 startup tare complete`
-after an empty-hopper restart. Persistent timeouts require checking HX711 power,
+DOUT/SCK pin states and saved-setup status. Confirm `Saved scale setup restored`
+after a restart. Persistent timeouts require checking HX711 power,
 common ground, DOUT to GPIO4 and SCK to GPIO15. A separate diagnostic reports
 missing samples versus a weight spread over 20 g. Do not bypass these checks or
 retare automatically while food is loaded.
+
+## Persistent scale setup (Feeder 1 only)
+
+The offset and factor are stored together as a versioned, checksummed record in
+ESP32 Preferences (`scale1/config`). Writes happen only for explicit setup,
+not on each reading. Saved records are verified before use; missing or invalid
+settings block portions and publish unavailable weight. The app displays
+**Scale setup required** until the heartbeat reports saved calibration ready.
+No additional SQL migration is needed beyond the existing three-feeder setup.
+
+One-time setup after uploading this firmware:
+1. Make sure there are no queued/running feed commands. Open Serial Monitor at
+   **115200 baud**, with **Newline** or **Both NL & CR** selected.
+2. Empty the hopper, keeping its normal container and mounting in place.
+3. Send `scale tare-empty`. Wait for **Scale settings SAVED**. This explicitly
+   confirms the hopper is empty; the software cannot detect food left inside.
+4. For calibration, place a verified reference on the platform. For a **1.10 kg**
+   reference, send `scale calibrate 1100` (use its actual mass in grams).
+   Wait for **Scale settings SAVED**. The existing factor is retained if you
+   only tare; calibration is recommended to verify portion accuracy.
+5. Remove the reference and verify near zero, then replace it and verify its
+   mass. Send `scale status` to inspect saved configuration.
+6. Add food and power-cycle. Expect **Saved scale setup restored** and roughly
+   the same weight; do not tare again with food loaded.
+
+Setup is rejected while a portion is running; missing conversions, saturation,
+unstable reference readings, and failed storage verification do not silently
+create a usable calibration. Missing storage keeps feeding blocked. Recalibrate
+only after checking the empty zero or changing the mounting/load cell. Erasing
+ESP32 flash/NVS removes saved settings and requires empty-hopper setup again.
+
+Validation: native record restore/corruption tests and targeted app tests run
+locally. Physical power-cycle, interrupted-save, and dispensing checks are
+**NOT RUN**: no hardware was operated. Verify these before farm deployment.
