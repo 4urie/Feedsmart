@@ -27,6 +27,7 @@ WifiFallback wifiFallback;
 #include <Adafruit_MLX90614.h>
 #include <HX711.h>
 #include <math.h>
+#include "portion_control.h"
 #include <time.h>
 #include <WebServer.h>
 
@@ -66,7 +67,7 @@ const char* supabaseUrl = SUPABASE_URL; // no trailing slash
 const char* supabaseAnonKey = SUPABASE_ANON_KEY;
 const char* deviceId = "esp32_1";
 const char* deviceName = "FeedSmart Feeder 1";
-const char* firmwareVersion = "feedsmart-ap-1.2.2-cooling";
+const char* firmwareVersion = "feedsmart-weight-1.0";
 
 // Independent cooling task; commissioning defaults to disabled.
 const int COOLING_PUMP_PIN = 13;
@@ -104,12 +105,25 @@ const float WATER_FULL_CM = 21.0;  // Measured full distance.
 // HX711
 const int HX711_DOUT = 4;
 const int HX711_SCK  = 15;
-const float loadCellCalFactor = 431.0;
-const float feedCapacityKg = 50.0;
+// Previous factor * displayed kg / reference kg (empty platform tared).
+const float loadCellCalFactor = 431.0f * 1.32f / 2.70f;
+const float feedCapacityKg = 9.0; // Feeder 1 full food level in the app.
 
 MFRC522 mfrc522(RFID_SDA, RFID_RST);
 Adafruit_MLX90614 mlx = Adafruit_MLX90614();
 HX711 scale;
+
+const unsigned long sensorSampleInterval = 100;
+portMUX_TYPE sensorSnapshotMux = portMUX_INITIALIZER_UNLOCKED;
+double latestAmbientC = NAN;
+double latestObjectC = NAN;
+double latestFeedKg = NAN;
+unsigned long latestSensorAt = 0;
+bool sensorSnapshotReady = false;
+bool scaleTared = false;
+Preferences portionPrefs;
+String pendingPortionId;
+String pendingPortionResult;
 
 unsigned long lastPoll = 0;
 const unsigned long pollInterval = 2000;
@@ -149,10 +163,10 @@ void testMotor() {
   Serial.println("Motor test start");
   digitalWrite(MOTOR_REN, HIGH);
   digitalWrite(MOTOR_LEN, HIGH);
-  analogWrite(MOTOR_RPWM, MOTOR_SPEED);
-  analogWrite(MOTOR_LPWM, 0);
-  delay(3000);
   analogWrite(MOTOR_RPWM, 0);
+  analogWrite(MOTOR_LPWM, MOTOR_SPEED);
+  delay(3000);
+  analogWrite(MOTOR_LPWM, 0);
   digitalWrite(MOTOR_REN, LOW);
   digitalWrite(MOTOR_LEN, LOW);
   Serial.println("Motor test end");
@@ -161,6 +175,8 @@ void testMotor() {
 void stopMotor() {
   analogWrite(MOTOR_RPWM, 0);
   analogWrite(MOTOR_LPWM, 0);
+  digitalWrite(MOTOR_REN, LOW);
+  digitalWrite(MOTOR_LEN, LOW);
 }
 
 void performFeed(float durationSeconds) {
@@ -179,9 +195,9 @@ void performFeed(float durationSeconds) {
   digitalWrite(MOTOR_REN, HIGH);
   digitalWrite(MOTOR_LEN, HIGH);
 
-  // Forward direction
-  analogWrite(MOTOR_LPWM, 0);
-  analogWrite(MOTOR_RPWM, MOTOR_SPEED);
+  // Reverse direction
+  analogWrite(MOTOR_RPWM, 0);
+  analogWrite(MOTOR_LPWM, MOTOR_SPEED);
 
   delay((unsigned long)(durationSeconds * 1000));
 
@@ -348,6 +364,43 @@ void waterSensorTask(void*) {
   }
 }
 
+// Owns MLX/HX711 reads after setup; never waits for cloud or motor operations.
+void temperatureWeightTask(void*) {
+  for (;;) {
+    const unsigned long started = millis();
+    const double ambientC = mlx.readAmbientTempC();
+    const double objectC = mlx.readObjectTempC();
+    // Wait for the next conversion instead of publishing NAN between samples.
+    // Only this task reads the HX711 after setup; cloud locks are never involved.
+    const bool weightReady = scale.wait_ready_timeout(500, 1);
+    const double feedKg = weightReady ? scale.get_units(1) / 1000.0 : NAN;
+    // Preserve signed readings for detecting scale shifts during dispensing.
+
+    portENTER_CRITICAL(&sensorSnapshotMux);
+    latestAmbientC = ambientC;
+    latestObjectC = objectC;
+    latestFeedKg = feedKg;
+    latestSensorAt = millis();
+    sensorSnapshotReady = true;
+    portEXIT_CRITICAL(&sensorSnapshotMux);
+
+    static unsigned long lastPrint = 0;
+    if (millis() - lastPrint >= 1000) {
+      lastPrint = millis();
+      Serial.printf("MLX Ambient: %.2f C | Object: %.2f C | Feed: %.2f kg\n",
+                  ambientC, objectC, feedKg);
+      if (!weightReady) {
+        Serial.printf("HX711: no conversion within 500 ms; DOUT GPIO%d=%d, SCK GPIO%d=%d, startup tare=%s. Check power, common ground and wiring.\n",
+                      HX711_DOUT, digitalRead(HX711_DOUT), HX711_SCK,
+                      digitalRead(HX711_SCK), scaleTared ? "OK" : "FAILED");
+      }
+    }
+    const unsigned long elapsed = millis() - started;
+    vTaskDelay(pdMS_TO_TICKS(elapsed < sensorSampleInterval
+                             ? sensorSampleInterval - elapsed : 1));
+  }
+}
+
 void upsertCurrent(double ambientC, double objectC, double feedKg) {
   if (WiFi.status() != WL_CONNECTED) return;
 
@@ -412,6 +465,138 @@ void postHistory(double ambientC, double objectC, double feedKg) {
   http.end();
 }
 
+bool settledWeight(double& grams) {
+  const unsigned long started = millis();
+  // Begin with the next conversion, not a snapshot from before settling.
+  portENTER_CRITICAL(&sensorSnapshotMux);
+  unsigned long previous = latestSensorAt;
+  portEXIT_CRITICAL(&sensorSnapshotMux);
+  const unsigned long sampleWindowMs = 4000;
+  double sum = 0, low = INFINITY, high = -INFINITY;
+  int count = 0;
+  while (millis() - started < sampleWindowMs && count < 5) {
+    portENTER_CRITICAL(&sensorSnapshotMux);
+    const double kg = latestFeedKg;
+    const unsigned long at = latestSensorAt;
+    const bool ready = sensorSnapshotReady;
+    portEXIT_CRITICAL(&sensorSnapshotMux);
+    if (ready && at != previous && millis() - at < 750 && isfinite(kg)) {
+      previous = at;
+      const double value = kg * 1000;
+      sum += value;
+      low = fmin(low, value);
+      high = fmax(high, value);
+      ++count;
+    }
+    delay(20);
+  }
+  if (count != 5) {
+    Serial.printf("Portion blocked: only %d/5 fresh weight samples in %lu ms.\n", count, sampleWindowMs);
+    return false;
+  }
+  if (high - low > 20) {
+    Serial.printf("Portion blocked: weight spread %.1f g exceeds 20 g; check vibration and platform stability.\n", high - low);
+    return false;
+  }
+  grams = sum / count;
+  return true;
+}
+
+String dispensePortion(double targetG) {
+  stopMotor();
+  double startG = NAN, currentG = NAN;
+  const unsigned long started = millis();
+  unsigned long lastProgress = started;
+  double progressG = 0;
+  const char* reason = nullptr;
+  if (!scaleTared) reason = "startup tare failed; restart with empty hopper";
+  else if (!settledWeight(startG)) reason = "scale unavailable or unstable";
+  if (!reason) reason = portion::validate(startG, targetG);
+  currentG = startG;
+  // Baseline collection is not time spent attempting to dispense food.
+  lastProgress = millis();
+  if (!reason) {
+    Serial.printf("Portion ready: hopper %.1f g, requested %.1f g.\n", startG, targetG);
+  } else {
+    Serial.printf("Portion blocked: %s; hopper %.1f g, requested %.1f g.\n",
+                  reason, startG, targetG);
+  }
+  bool success = false;
+  while (!reason) {
+    const double delivered = startG - currentG;
+    reason = portion::fault(startG, currentG, millis() - started,
+                             millis() - lastProgress);
+    if (reason) break;
+    if (delivered >= targetG - portion::toleranceG) {
+      success = delivered <= targetG + portion::toleranceG;
+      reason = success ? "target reached" : "amount exceeded tolerance";
+      break;
+    }
+    // Short pulses followed by motor-off settling limit vibration and overshoot.
+    Serial.printf("Motor pulse: %lu ms; dispensed %.1f / %.1f g.\n",
+                  portion::pulseMs(targetG - delivered), delivered, targetG);
+    digitalWrite(MOTOR_REN, HIGH);
+    digitalWrite(MOTOR_LEN, HIGH);
+    analogWrite(MOTOR_LPWM, MOTOR_SPEED);
+    const unsigned long pulseAt = millis();
+    while (millis() - pulseAt < portion::pulseMs(targetG - delivered) &&
+           millis() - started < portion::maxRunMs) delay(5);
+    stopMotor();
+    delay(400);
+    if (!settledWeight(currentG)) {
+      currentG = NAN;
+      reason = "scale unavailable or unstable";
+      break;
+    }
+    if (startG - currentG > progressG + 5) {
+      progressG = startG - currentG;
+      lastProgress = millis();
+    }
+  }
+  stopMotor();
+  JsonDocument result;
+  result["status"] = success ? "done" : "failed";
+  result["result_reason"] = reason;
+  if (isfinite(startG) && isfinite(currentG))
+    result["dispensed_grams"] = fmax(0.0, startG - currentG);
+  result["actual_duration_seconds"] = (millis() - started) / 1000.0;
+  result["handled_at"] = isoNow();
+  String payload;
+  serializeJson(result, payload);
+  Serial.println(payload);
+  return payload;
+}
+
+void flushPortionResult() {
+  if (!pendingPortionId.length() || WiFi.status() != WL_CONNECTED) return;
+  CloudRequestGuard guard;
+  if (!guard) return;
+  WiFiClientSecure tls;
+  HTTPClient http;
+  const String url = String(supabaseUrl) + "/rest/v1/feed_commands?id=eq." +
+    pendingPortionId + "&device_id=eq.esp32_1";
+  if (!beginCloudHttp(http, tls, url)) return;
+  http.addHeader("apikey", supabaseAnonKey);
+  http.addHeader("Authorization", String("Bearer ") + supabaseAnonKey);
+  http.addHeader("Content-Type", "application/json");
+  http.addHeader("Prefer", "return=representation");
+  JsonDocument body;
+  if (deserializeJson(body, pendingPortionResult)) return;
+  if (body["handled_at"].isNull()) body["handled_at"] = isoNow();
+  String payload;
+  serializeJson(body, payload);
+  const int code = http.sendRequest("PATCH", payload);
+  const String response = http.getString();
+  http.end();
+  JsonDocument rows;
+  if (code == 200 && !deserializeJson(rows, response) &&
+      rows.is<JsonArray>() && rows.size() == 1) {
+    portionPrefs.remove("id");
+    pendingPortionId = "";
+    pendingPortionResult = "";
+  }
+}
+
 void setup() {
   digitalWrite(COOLING_PUMP_PIN, LOW);
   pinMode(COOLING_PUMP_PIN, OUTPUT);
@@ -469,9 +654,19 @@ stopMotor();
   pinMode(HX711_DOUT, INPUT_PULLUP);
   scale.set_scale(loadCellCalFactor);
   if (scale.wait_ready_timeout(1000)) {
+    Serial.println("Taring load cell: keep the weighing platform empty at startup.");
     scale.tare();
+    scaleTared = true;
+    Serial.println("HX711 startup tare complete.");
   } else {
     Serial.println("HX711 not found; feed weight unavailable.");
+  }
+
+  if (xTaskCreate(temperatureWeightTask, "temp-weight", 4096, nullptr,
+                  1, nullptr) != pdPASS) {
+    Serial.println("Temperature/weight task failed; restarting.");
+    ESP.restart();
+    return;
   }
 
   // ===== WiFi: use saved credentials, or open the setup portal =====
@@ -499,6 +694,12 @@ stopMotor();
     while (true) delay(1000);
   }
 
+  if (!portionPrefs.begin("portion", false)) {
+    Serial.println("Portion storage unavailable; feeding disabled.");
+    while (true) delay(1000);
+  }
+  pendingPortionId = portionPrefs.getString("id", "");
+  pendingPortionResult = portionPrefs.getString("result", "");
   Serial.println("Ready");
 }
 
@@ -523,24 +724,23 @@ void loop() {
   if (millis() - lastCurrentAt >= currentInterval) {
     lastCurrentAt = millis();
 
-    double ambientC = mlx.readAmbientTempC();
-    double objectC  = mlx.readObjectTempC();
-    double feedKg = scale.is_ready() ? scale.get_units(1) / 1000.0 : NAN;
+    portENTER_CRITICAL(&sensorSnapshotMux);
+    const double ambientC = latestAmbientC;
+    const double objectC = latestObjectC;
+    const double feedKg = isnan(latestFeedKg) ? NAN : fmax(0.0, latestFeedKg);
+    const unsigned long sampledAt = latestSensorAt;
+    const bool sampleReady = sensorSnapshotReady;
+    portEXIT_CRITICAL(&sensorSnapshotMux);
+
+    if (!sampleReady || millis() - sampledAt > 1000) {
+      Serial.println("Temperature/weight sample unavailable or stale.");
+      return;
+    }
 
     if (isnan(ambientC) || isnan(objectC)) {
       Serial.println("MLX90614 temperature read invalid; check sensor power and I2C wiring.");
       return;
     }
-
-    if (feedKg < 0) feedKg = 0;
-
-    Serial.print("MLX Ambient: ");
-    Serial.print(ambientC);
-    Serial.print(" C | Object: ");
-    Serial.print(objectC);
-    Serial.print(" C | Feed: ");
-    Serial.print(feedKg);
-    Serial.println(" kg");
 
     upsertCurrent(ambientC, objectC, feedKg);
 
@@ -580,6 +780,11 @@ void loop() {
     return;
   }
 
+  if (pendingPortionId.length()) {
+    flushPortionResult();
+    return;
+  }
+
   String url = String(supabaseUrl) + "/rest/v1/feed_commands?"
                + "device_id=eq." + deviceId
                + "&status=eq.pending&order=created_at.asc&limit=1";
@@ -608,54 +813,42 @@ void loop() {
       if (!err && doc.is<JsonArray>() && doc.size() > 0) {
         JsonObject obj = doc[0];
 
-        long id = obj["id"] | 0;
+        const int64_t id = obj["id"] | int64_t(0);
         const char* action = obj["action"] | "";
-        float durationSeconds = obj["duration_seconds"] | 5.0;
-
-        if (id > 0 && strcmp(action, "feed") == 0) {
-          String updateUrl = String(supabaseUrl) + "/rest/v1/feed_commands?id=eq." + String(id);
-
-          if (!networkGuard.acquire()) return;
-          HTTPClient claimHttp;
-          if (!beginCloudHttp(claimHttp, tls, updateUrl)) return;
-          claimHttp.addHeader("apikey", supabaseAnonKey);
-          claimHttp.addHeader("Authorization", String("Bearer ") + supabaseAnonKey);
-          claimHttp.addHeader("Content-Type", "application/json");
-
-          String claimBody = "{\"status\":\"processing\"}";
-          int claimCode = claimHttp.sendRequest("PATCH", claimBody.c_str());
-
-          Serial.print("CLAIM PATCH code: ");
-          Serial.println(claimCode);
-
-          claimHttp.end();
-          tls.stop();
-
-          if (claimCode != 200 && claimCode != 204) {
-            Serial.println("Could not claim command, skipping motor.");
-            http.end();
-            return;
-          }
-
-          networkGuard.release();
-          performFeed(durationSeconds);
-          if (!networkGuard.acquire()) return;
-
-          HTTPClient http2;
-          if (!beginCloudHttp(http2, tls, updateUrl)) return;
-          http2.addHeader("apikey", supabaseAnonKey);
-          http2.addHeader("Authorization", String("Bearer ") + supabaseAnonKey);
-          http2.addHeader("Content-Type", "application/json");
-
-          String body = "{\"status\":\"done\",\"handled_at\":\"" + isoNow() + "\"}";
-
-          int patchCode = http2.sendRequest("PATCH", body.c_str());
-
-          Serial.print("PATCH code: ");
-          Serial.println(patchCode);
-
-          http2.end();
+        const double grams = obj["grams"] | 0.0;
+        const char* assigned = obj["feeder_id"] | "";
+        if (id <= 0 || strcmp(action, "feed") != 0) return;
+        const String idString = String((long long)id);
+        const String updateUrl = String(supabaseUrl) +
+          "/rest/v1/feed_commands?id=eq." + idString +
+          "&device_id=eq.esp32_1&status=eq.pending";
+        if (!networkGuard.acquire()) return;
+        HTTPClient claimHttp;
+        if (!beginCloudHttp(claimHttp, tls, updateUrl)) return;
+        claimHttp.addHeader("apikey", supabaseAnonKey);
+        claimHttp.addHeader("Authorization", String("Bearer ") + supabaseAnonKey);
+        claimHttp.addHeader("Content-Type", "application/json");
+        claimHttp.addHeader("Prefer", "return=representation");
+        const int claimCode = claimHttp.sendRequest("PATCH", "{\"status\":\"processing\"}");
+        const String claimResponse = claimHttp.getString();
+        claimHttp.end();
+        tls.stop();
+        networkGuard.release();
+        JsonDocument claimed;
+        if (claimCode != 200 || deserializeJson(claimed, claimResponse) ||
+            !claimed.is<JsonArray>() || claimed.size() != 1) return;
+        // Persist an abort result before energizing; reboot never repeats a portion.
+        pendingPortionId = idString;
+        pendingPortionResult = "{\"status\":\"failed\",\"result_reason\":\"controller restarted or storage failure\"}";
+        if (portionPrefs.putString("result", pendingPortionResult) == 0 ||
+            portionPrefs.putString("id", pendingPortionId) == 0) return;
+        if (strcmp(assigned, "feeder1") != 0 && strcmp(assigned, "feeder_1") != 0) {
+          pendingPortionResult = "{\"status\":\"failed\",\"result_reason\":\"wrong feeder assignment\"}";
+        } else {
+          pendingPortionResult = dispensePortion(grams);
         }
+        portionPrefs.putString("result", pendingPortionResult);
+        flushPortionResult();
       }
     }
   } else {

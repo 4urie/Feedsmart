@@ -13,7 +13,7 @@ class FeederTarget {
   ];
 
   String get label => 'Feeder $number';
-  bool get usesWeight => number != 1;
+  bool get usesManagedScale => number != 1;
 
   static FeederTarget? fromId(String? id) {
     final normalized = id?.trim();
@@ -28,6 +28,9 @@ class FeederTarget {
 class FeederSnapshot {
   static const offlineAfter = Duration(seconds: 30);
   final DateTime? evaluatedAt;
+  final String? firmwareVersion;
+  final double? dispensedGrams;
+  final String? resultReason;
   final String? deviceName;
   final int? wifiRssi;
   final DateTime? lastSeenAt;
@@ -43,6 +46,9 @@ class FeederSnapshot {
 
   const FeederSnapshot({
     this.evaluatedAt,
+    this.firmwareVersion,
+    this.dispensedGrams,
+    this.resultReason,
     this.deviceName,
     this.wifiRssi,
     this.lastSeenAt,
@@ -61,6 +67,9 @@ class FeederSnapshot {
 
   FeederSnapshot atTime(DateTime now) => FeederSnapshot(
     evaluatedAt: now,
+    firmwareVersion: firmwareVersion,
+    dispensedGrams: dispensedGrams,
+    resultReason: resultReason,
     deviceName: deviceName,
     wifiRssi: wifiRssi,
     lastSeenAt: lastSeenAt,
@@ -102,7 +111,10 @@ class FeederSnapshot {
     if (controlPending) return 'Waiting for the feeder state change.';
     if (isBusy) return 'A feeding is already waiting or running.';
     if (!isOnline) return 'Feeder offline. Check its power and Wi-Fi.';
-    if (target.usesWeight) {
+    if (target.number == 1 && firmwareVersion != 'feedsmart-weight-1.0') {
+      return 'Update Feeder 1 firmware before feeding by amount.';
+    }
+    if (target.usesManagedScale) {
       if (calibrated == true && scaleMode != 'hopper' && scaleMode != 'tray') {
         return 'Choose the scale position during feeder setup.';
       }

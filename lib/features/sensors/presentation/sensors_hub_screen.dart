@@ -25,7 +25,7 @@ class SensorsHubScreen extends ConsumerWidget {
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => Center(child: Text('Error: $e')),
         data: (reading) {
-          const capacityKg = 50.0;
+          const capacityKg = feeder1FeedCapacityKg;
           final feedWeightKg = feedCurrentAsync.value?.weightKg;
           final feedLevel = feedWeightKg == null
               ? reading.feedLevel

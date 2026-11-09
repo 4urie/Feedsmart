@@ -46,7 +46,8 @@ class _FeederControlCardState extends ConsumerState<FeederControlCard> {
     final demo = repository == null;
     final state = ref.watch(feederStatusProvider(target.number));
     final snapshot = state.valueOrNull;
-    final timed = !demo && target.usesWeight && snapshot?.calibrated != true;
+    final timed =
+        !demo && target.usesManagedScale && snapshot?.calibrated != true;
     final statusError = state.hasError;
     final canManage =
         ref.watch(currentUserProvider)?.can(UserPermission.manageFeeding) ==
@@ -91,12 +92,12 @@ class _FeederControlCardState extends ConsumerState<FeederControlCard> {
               const SizedBox(height: 6),
               Text(snapshot?.commandLabel ?? 'Checking feeding statusâ€¦'),
             ],
-            if (!demo && !target.usesWeight)
+            if (!demo && !target.usesManagedScale)
               const Padding(
                 padding: EdgeInsets.only(top: 8),
                 child: Text('Feeder 1 does not use the arm control.'),
               ),
-            if (!demo && target.usesWeight) ...[
+            if (!demo && target.usesManagedScale) ...[
               const SizedBox(height: 8),
               Text(
                 snapshot?.armed == null
@@ -160,7 +161,31 @@ class _FeederControlCardState extends ConsumerState<FeederControlCard> {
               const Text(
                 'Scale uncalibrated: timed dispensing cannot measure grams.',
               ),
-            if (target.usesWeight && !timed)
+            if (target.number == 1) ...[
+              const Text(
+                'Feed by amount (500 g = 1/2 kg). Stops within 30 seconds.',
+              ),
+              Wrap(
+                spacing: 8,
+                children: [250, 500, 1000]
+                    .map(
+                      (grams) => ActionChip(
+                        label: Text('$grams g'),
+                        onPressed: blocked
+                            ? null
+                            : () => setState(() => _amount.text = '$grams'),
+                      ),
+                    )
+                    .toList(),
+              ),
+              if (snapshot?.dispensedGrams != null)
+                Text(
+                  'Last measured amount: ${snapshot!.dispensedGrams!.toStringAsFixed(0)} g',
+                ),
+              if (snapshot?.resultReason != null)
+                Text('Result: ${snapshot!.resultReason}'),
+            ],
+            if (!timed)
               TextField(
                 controller: _amount,
                 enabled: !blocked,
@@ -170,7 +195,7 @@ class _FeederControlCardState extends ConsumerState<FeederControlCard> {
                   helperText: '20â€“2000 g per portion',
                 ),
               ),
-            if (timed && !demo || !target.usesWeight) ...[
+            if (timed && !demo) ...[
               Text('Motor duration: ${_seconds.round()} seconds'),
               Slider(
                 value: _seconds,
@@ -245,12 +270,10 @@ class _FeederControlCardState extends ConsumerState<FeederControlCard> {
     final grams = int.tryParse(_amount.text.trim());
     final timed =
         ref.read(feederRepositoryProvider) != null &&
-        target.usesWeight &&
+        target.usesManagedScale &&
         ref.read(feederStatusProvider(target.number)).valueOrNull?.calibrated !=
             true;
-    if (target.usesWeight &&
-        !timed &&
-        (grams == null || grams < 20 || grams > 2000)) {
+    if (!timed && (grams == null || grams < 20 || grams > 2000)) {
       setState(() => _message = 'Enter a whole number from 20 to 2000 grams.');
       return;
     }
@@ -274,7 +297,7 @@ class _FeederControlCardState extends ConsumerState<FeederControlCard> {
         await repository.enqueue(
           cageId: widget.cage.id,
           expectedFeederId: widget.cage.feederId,
-          grams: target.usesWeight && !timed ? grams! : 0,
+          grams: !timed ? grams! : 0,
           durationSeconds: _seconds,
         );
         if (mounted) {

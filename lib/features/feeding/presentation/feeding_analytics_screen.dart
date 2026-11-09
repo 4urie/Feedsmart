@@ -125,7 +125,7 @@ class FeedingAnalyticsScreen extends ConsumerWidget {
             loading: () => const SizedBox.shrink(),
             error: (_, _) => const SizedBox.shrink(),
             data: (reading) {
-              const capacityKg = 50.0;
+              const capacityKg = feeder1FeedCapacityKg;
               final feedWeightKg = feedCurrentAsync.value?.weightKg;
               final feedPct = feedWeightKg == null
                   ? reading.feedLevel

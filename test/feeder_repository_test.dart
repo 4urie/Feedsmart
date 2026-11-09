@@ -13,6 +13,30 @@ void main() {
   });
   tearDown(() async => backend.client.dispose());
 
+  test('Feeder 1 requests half a kilo with a fixed safety deadline', () async {
+    backend.assignedId = 'feeder1';
+    await repository.enqueue(cageId: 'cage', grams: 500);
+    expect(backend.inserts.single['grams'], 500);
+    expect(backend.inserts.single['duration_seconds'], 30);
+  });
+
+  test('Feeder 1 rejects old firmware and invalid portions', () async {
+    backend.assignedId = 'feeder1';
+    backend.firmwareVersion = 'feedsmart-ap-1.2.2-cooling';
+    await expectLater(
+      repository.enqueue(cageId: 'cage', grams: 500),
+      throwsFormatException,
+    );
+    backend.firmwareVersion = 'feedsmart-weight-1.0';
+    for (final grams in [0, 19, 2001]) {
+      await expectLater(
+        repository.enqueue(cageId: 'cage', grams: grams),
+        throwsFormatException,
+      );
+    }
+    expect(backend.inserts, isEmpty);
+  });
+
   for (final target in FeederTarget.all) {
     test('${target.label} command reaches only its assigned ESP32', () async {
       backend.assignedId = target.feederId;

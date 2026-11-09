@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 /// A local HTTP double. No test requests reach Supabase or physical devices.
 class FeederTestBackend {
   String? assignedId = 'feeder_3';
+  String firmwareVersion = 'feedsmart-weight-1.0';
   bool online = true;
   bool calibrated = true;
   bool armed = true;
@@ -72,6 +73,7 @@ class FeederTestBackend {
               .subtract(Duration(minutes: online ? 0 : 10))
               .toUtc()
               .toIso8601String(),
+          'firmware_version': firmwareVersion,
           'armed': armed,
           'calibrated': calibrated,
           'scale_mode': mode,

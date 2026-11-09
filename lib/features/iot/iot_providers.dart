@@ -321,7 +321,10 @@ final farmTemperatureProvider = StreamProvider.autoDispose<FarmTemperature?>((
   });
 });
 
-/// Latest feed weight from Supabase sensor_current.
+/// Capacity for the esp32_1 load-cell displays only.
+const feeder1FeedCapacityKg = 9.0;
+
+/// Latest Feeder 1 feed weight from Supabase sensor_current.
 final feedCurrentProvider = StreamProvider.autoDispose<FeedWeight?>((ref) {
   return Stream.periodic(const Duration(seconds: 10)).asyncMap((_) async {
     final client = SupabaseConfig.client;

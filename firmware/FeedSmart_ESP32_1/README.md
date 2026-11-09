@@ -43,8 +43,19 @@ retry. Cooling errors distinguish low water (10% or less), invalid sensor
 readings, and readings older than 15 seconds. Serial Monitor records the water
 level and age at the fault. The dashboard may show an earlier uploaded reading.
 
-The existing sensor, heartbeat, provisioning, and timed feeding behavior is
-preserved. See the [mobile connection guide](../../docs/hardware/mobile-app-connection.md).
+Temperature and weight sample independently about ten times per second and
+print to Serial Monitor once per second. Cloud uploads use a shared snapshot every five seconds
+when the main loop is available; network requests and feeding can delay uploads.
+Snapshots older than one second are skipped.
+
+Feeder 1's load-cell factor is approximately 210.71, corrected from 431 using
+the reported 1.32 kg reading for a 2.70 kg reference. Keep the platform empty
+during startup because the scale automatically tares. After startup, place the
+2.70 kg reference on the platform and check Serial Monitor, then remove it and
+check that the reading returns near zero. This correction still needs hardware
+verification; it assumes the reference was measured after an empty-platform tare.
+
+See the [mobile connection guide](../../docs/hardware/mobile-app-connection.md).
 
 ## Automatic Wi-Fi fallback
 
@@ -57,3 +68,55 @@ data for app control. See the [connection guide](../../docs/hardware/mobile-app-
 ## Change Wi-Fi from the app
 
 See the [feeder Wi-Fi setup guide](../WIFI_SETUP.md) for setup-password provisioning, BOOT-button instructions, and hardware verification.
+
+## Feeder 1 food capacity
+
+The app converts Feeder 1 weight to food level using a 9 kg capacity: 2.70 kg
+is 30%, 4.50 kg is 50%, and 9 kg is 100%. Percentages are capped at 100%;
+the measured weight remains unchanged. Other feeders are unaffected.
+
+## Feed by amount
+
+Deployment order:
+1. Apply `supabase/feeder1_weight_portions.sql` after the existing database setup.
+   This cancels old pending Feeder 1 commands. Do this while the feeder is idle.
+2. Upload this sketch (`feedsmart-weight-1.0`) to Feeder 1. Start with the hopper
+   empty for startup tare, then add feed. Never restart with feed loaded and
+   assume the previous zero was retained.
+3. Rebuild/restart the app. Open a cage assigned to Feeder 1, select **500 g**
+   for half a kilogram, and tap **Dispense feed**.
+
+The controller accepts 20-2000 g, checks available feed with a 20 g reserve,
+uses 200 ms pulses (60 ms within 100 g of target), and settles for 400 ms before
+averaging five fresh samples, allowing up to four seconds for slower conversions.
+The motor remains off throughout sampling. A spread above 20 g aborts. Target tolerance is
+10 g; these defaults need commissioning with actual feed and motor flow.
+It stops on scale failure, added weight, no progress for eight seconds, or a
+30-second overall deadline. Amounts exceeding tolerance are reported as failed,
+with measured delivery preserved. A timeout is a partial failure, never success.
+Other feeders retain their existing controls.
+
+Results are saved locally before reporting and retried after network failure.
+A restart aborts a claimed feeding instead of replaying it. A restart between
+cloud claim and local persistence can leave the command processing; inspect
+and resolve that command manually, never automatically repeat it. The app shows
+completion/failure and last measured grams; the database records measured
+amounts in feeding history. Live gram-by-gram progress is not uploaded.
+
+Verification before farm use (NOT RUN on hardware):
+- Empty-start tare; verify the reference weight, then load actual feed.
+- Catch and independently weigh 250 g and 500 g portions; tune pulse widths and
+  settling time if overshoot or vibration exceeds tolerance.
+- Verify insufficient-feed rejection, unplugged scale, blocked food flow,
+  Wi-Fi loss, and restart behavior under controlled conditions.
+- Confirm results/history arrive once after network recovery.
+
+SQL deployment and physical dispensing have not been performed by the agent.
+
+If Serial Monitor shows `Feed: nan kg`, amount control keeps the motor off.
+The sampling task waits up to 500 ms for an HX711 conversion; timeouts print
+DOUT/SCK pin states and startup-tare status. Confirm `HX711 startup tare complete`
+after an empty-hopper restart. Persistent timeouts require checking HX711 power,
+common ground, DOUT to GPIO4 and SCK to GPIO15. A separate diagnostic reports
+missing samples versus a weight spread over 20 g. Do not bypass these checks or
+retare automatically while food is loaded.

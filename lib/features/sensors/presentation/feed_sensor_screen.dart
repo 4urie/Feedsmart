@@ -25,7 +25,7 @@ class FeedSensorScreen extends ConsumerWidget {
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => Center(child: Text('$e')),
         data: (reading) {
-          const capacityKg = 50.0;
+          const capacityKg = feeder1FeedCapacityKg;
           final feedWeightKg = feedCurrentAsync.value?.weightKg;
           final feedPct = _feedPct(feedWeightKg, reading.feedLevel, capacityKg);
           final siloGrams = ((feedWeightKg ?? (capacityKg * feedPct / 100)) * 1000)
@@ -105,7 +105,7 @@ class FeedSensorScreen extends ConsumerWidget {
                     icon: Icons.hourglass_bottom,
                     color: Colors.orange.shade700,
                     label: 'Est. Days Left',
-                    value: _daysLeft(service),
+                    value: _daysLeft(service, siloGrams),
                   ),
                   const SizedBox(width: 10),
                   _StatCard(
@@ -157,15 +157,12 @@ class FeedSensorScreen extends ConsumerWidget {
     return ((feedWeightKg / capacityKg) * 100).clamp(0, 100).toDouble();
   }
 
-  String _daysLeft(MockIotService service) {
+  String _daysLeft(MockIotService service, int remaining) {
     final history = service.penConsumptionHistory;
     if (history.isEmpty) return '—';
     final avg =
         history.map((e) => e.feedGrams).reduce((a, b) => a + b) ~/
             history.length;
-    final remaining = (50000 *
-            ((service.lastReading?.feedLevel ?? 80) / 100))
-        .round();
     if (avg == 0) return '—';
     return '~${(remaining / avg).floor()} days';
   }

@@ -159,3 +159,7 @@ existing database.
 
 See [`docs/farm-reminders.md`](../docs/farm-reminders.md) for defaults,
 notification behavior, offline synchronization, and verification steps.
+
+For Feeder 1 weight-based portions, apply `feeder1_weight_portions.sql` while idle,
+then deploy the updated Feeder 1 firmware and app. See the firmware README for
+startup tare, commissioning, result recovery, and verification instructions.

@@ -105,7 +105,7 @@ class DashboardScreen extends ConsumerWidget {
                           (v) => v.valueOrNull?.feedLevel,
                         ),
                       )
-                    : (weight / 50 * 100).clamp(0, 100).toDouble();
+                    : (weight / feeder1FeedCapacityKg * 100).clamp(0, 100).toDouble();
                 if (feedLevel == null) {
                   final sensor = ref.watch(sensorReadingProvider);
                   if (sensor.hasError) {
@@ -181,6 +181,7 @@ class DashboardScreen extends ConsumerWidget {
                 final waterLevel = ref
                     .watch(sharedWaterLevelProvider)
                     .valueOrNull;
+                final feedWeight = ref.watch(feedCurrentProvider).valueOrNull?.weightKg;
                 final ambientTemp = ref.watch(
                   farmTemperatureProvider.select(
                     (v) => v.valueOrNull?.ambientC,
@@ -192,7 +193,11 @@ class DashboardScreen extends ConsumerWidget {
                   data: (reading) => _ConditionBanner(
                     analysis: AnalysisResult.analyze(
                       SensorReading(
-                        feedLevel: reading.feedLevel,
+                        feedLevel: feedWeight == null
+                            ? reading.feedLevel
+                            : (feedWeight / feeder1FeedCapacityKg * 100)
+                                .clamp(0, 100)
+                                .toDouble(),
                         waterLevel: waterLevel ?? reading.waterLevel,
                         temperature: ambientTemp ?? reading.temperature,
                         objectTemperature: reading.objectTemperature,
@@ -241,7 +246,7 @@ class DashboardScreen extends ConsumerWidget {
                       warm: ambientTemp >= 30 && ambientTemp < 34,
                       feedLevelOverride: weight == null
                           ? null
-                          : (weight / 50 * 100).clamp(0, 100).toDouble(),
+                          : (weight / feeder1FeedCapacityKg * 100).clamp(0, 100).toDouble(),
                     );
                   },
                 );

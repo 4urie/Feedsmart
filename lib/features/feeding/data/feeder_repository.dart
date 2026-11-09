@@ -40,26 +40,28 @@ class FeederRepository {
           // Resync after joining/rejoining; fallback reads cover socket outages.
           if (!events.isClosed) events.add(null);
         });
-        if (target.usesWeight) {
+        if (target.usesManagedScale) {
           // A missing optional control migration must not break heartbeat updates.
           controlChannel = client.channel(
             'feeder-control-${target.deviceId}-${_nextSubscription++}',
           );
-          controlChannel!.onPostgresChanges(
-            event: PostgresChangeEvent.all,
-            schema: 'public',
-            table: 'feeder_control_requests',
-            filter: PostgresChangeFilter(
-              type: PostgresChangeFilterType.eq,
-              column: 'device_id',
-              value: target.deviceId,
-            ),
-            callback: (_) {
-              if (!events.isClosed) events.add(null);
-            },
-          ).subscribe((status, error) {
-            if (!events.isClosed) events.add(null);
-          });
+          controlChannel!
+              .onPostgresChanges(
+                event: PostgresChangeEvent.all,
+                schema: 'public',
+                table: 'feeder_control_requests',
+                filter: PostgresChangeFilter(
+                  type: PostgresChangeFilterType.eq,
+                  column: 'device_id',
+                  value: target.deviceId,
+                ),
+                callback: (_) {
+                  if (!events.isClosed) events.add(null);
+                },
+              )
+              .subscribe((status, error) {
+                if (!events.isClosed) events.add(null);
+              });
         }
       },
       onCancel: () async {
@@ -146,7 +148,7 @@ class FeederRepository {
     // An old unresolved command takes precedence over the latest completed one.
     final active = await client
         .from('feed_commands')
-        .select('status, created_at')
+        .select()
         .eq('device_id', target.deviceId)
         .inFilter('status', ['pending', 'processing'])
         .order('created_at')
@@ -155,7 +157,7 @@ class FeederRepository {
         ? active
         : await client
               .from('feed_commands')
-              .select('status, created_at')
+              .select()
               .eq('device_id', target.deviceId)
               .order('created_at', ascending: false)
               .limit(1);
@@ -173,7 +175,7 @@ class FeederRepository {
     }
     final bootId = device?['control_boot_id'] as String?;
     Map<String, dynamic>? control;
-    if (target.usesWeight && bootId != null) {
+    if (target.usesManagedScale && bootId != null) {
       final controls = await client
           .from('feeder_control_requests')
           .select('status, enabled, expires_at')
@@ -184,6 +186,9 @@ class FeederRepository {
       if (controls.isNotEmpty) control = controls.first;
     }
     return FeederSnapshot(
+      firmwareVersion: device?['firmware_version'] as String?,
+      dispensedGrams: (command?['dispensed_grams'] as num?)?.toDouble(),
+      resultReason: command?['result_reason'] as String?,
       deviceName: device?['name'] as String?,
       wifiRssi: (device?['wifi_rssi'] as num?)?.toInt(),
       lastSeenAt: lastSeenAt,
@@ -255,8 +260,8 @@ class FeederRepository {
     final status = await fetchStatus(target);
     final reason = status.unavailableReason(target);
     if (reason != null) throw FormatException(reason);
-    final timed = target.usesWeight && status.calibrated != true;
-    if (target.usesWeight && !timed && (grams < 20 || grams > 2000)) {
+    final timed = target.usesManagedScale && status.calibrated != true;
+    if (!timed && (grams < 20 || grams > 2000)) {
       throw const FormatException('Enter an amount from 20 to 2000 grams.');
     }
     await client.from('feed_commands').insert({
@@ -266,7 +271,7 @@ class FeederRepository {
       'action': 'feed',
       'status': 'pending',
       'grams': timed ? 0 : grams,
-      'duration_seconds': durationSeconds,
+      'duration_seconds': target.number == 1 ? 30 : durationSeconds,
     });
   }
 }
