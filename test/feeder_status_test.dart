@@ -2,6 +2,35 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:feedsmart/features/feeding/domain/feeder_target.dart';
 
 void main() {
+  test(
+    'quantity outcomes use inclusive 20 g tolerance and valid final weights',
+    () {
+      FeederSnapshot result(double? actual, {String status = 'done'}) =>
+          FeederSnapshot(
+            commandStatus: status,
+            requestedGrams: 300,
+            dispensedGrams: actual,
+          );
+      expect(result(279.9).quantityResult, 'Underfed');
+      expect(result(280).quantityResult, 'Success');
+      expect(result(320).quantityResult, 'Success');
+      expect(result(320.1).quantityResult, 'Overfed');
+      expect(result(100, status: 'failed').quantityResult, 'Underfed');
+      expect(result(300, status: 'failed').quantityResult, isNull);
+      expect(result(300, status: 'processing').quantityResult, isNull);
+      expect(result(null, status: 'failed').quantityResult, isNull);
+      expect(result(double.nan).quantityResult, isNull);
+      expect(
+        const FeederSnapshot(
+          commandStatus: 'failed',
+          requestedGrams: 20,
+          dispensedGrams: 0,
+        ).quantityResult,
+        'Underfed',
+      );
+    },
+  );
+
   final seen = DateTime.utc(2026, 10, 29);
 
   test('idle feeder expires at 30 seconds and recovers on heartbeat', () {

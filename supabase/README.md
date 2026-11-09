@@ -163,3 +163,23 @@ notification behavior, offline synchronization, and verification steps.
 For Feeder 1 weight-based portions, apply `feeder1_weight_portions.sql` while idle,
 then deploy the updated Feeder 1 firmware and app. See the firmware README for
 startup tare, commissioning, result recovery, and verification instructions.
+
+### Tolerance-based hopper portions
+
+After `feeder1_weight_portions.sql`, apply `tolerance_feed_quantities.sql`
+before using the updated Feeder 1 firmware. It preserves the existing command
+API and records requested grams, actual grams (nullable on sensor failure),
+20 g tolerance, quantity result, and fault reason in `feeding_logs`.
+Unknown measurements retain legacy `grams = 0` for compatibility; use
+`actual_dispensed_grams` to distinguish unknown from measured zero.
+
+### Tolerance portions on Feeders 2 and 3
+
+After `tolerance_feed_quantities.sql`, apply
+`tolerance_feed_quantities_all_feeders.sql` and update the two controllers.
+The migration cancels pending measured commands on Feeders 2 and 3 when they
+do not have a recent updated-firmware heartbeat, and rejects new measured
+commands until the relevant updated firmware heartbeat is recent.
+Timed commands (`grams = 0`) retain their existing behavior and are unmeasured.
+Measured command results use the existing `feeding_logs` trigger for all three
+feeders; an unknown final reading is stored as null, with status Unknown.

@@ -1,4 +1,5 @@
 import 'cage_archive_dialog.dart';
+import 'feeder1_level.dart';
 import '../../auth/presentation/auth_providers.dart';
 import '../../auth/domain/user_permission.dart';
 import 'package:feedsmart/shared/widgets/farm_art.dart';
@@ -149,6 +150,10 @@ class _CageDetailView extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 14),
+          if (FeederTarget.fromId(cage.feederId)?.number == 1) ...[
+            const Feeder1LevelCard(),
+            const SizedBox(height: 14),
+          ],
           SectionHeader(title: 'Cage Feed Today'),
           _ConsumptionCard(
             icon: Icons.grass,

@@ -17,6 +17,10 @@ class _WidgetRepository extends FeederRepository {
   final sent = <Map<String, dynamic>>[];
   String? status;
   bool failStatus = false;
+  bool online = true;
+  double? requestedGrams;
+  double? dispensedGrams;
+  String? resultReason;
   int fetchCount = 0;
   _WidgetRepository() : super(_UnusedClient());
 
@@ -28,12 +32,19 @@ class _WidgetRepository extends FeederRepository {
     fetchCount++;
     if (failStatus) throw StateError('Network unavailable');
     return FeederSnapshot(
-      firmwareVersion: 'feedsmart-weight-1.0',
-      lastSeenAt: DateTime.now(),
+      firmwareVersion: target.number == 1
+          ? 'feedsmart-weight-1.0'
+          : 'single-feeder-cloud-1.3',
+      lastSeenAt: online
+          ? DateTime.now()
+          : DateTime.now().subtract(const Duration(minutes: 2)),
       armed: true,
       calibrated: true,
       scaleMode: 'hopper',
       commandStatus: status,
+      requestedGrams: requestedGrams,
+      dispensedGrams: dispensedGrams,
+      resultReason: resultReason,
     );
   }
 
@@ -54,6 +65,186 @@ class _WidgetRepository extends FeederRepository {
 }
 
 void main() {
+  for (final feederId in ['feeder_2', 'feeder_3']) {
+    testWidgets('$feederId displays the measured overfed result', (
+      tester,
+    ) async {
+      final repository = _WidgetRepository()
+        ..status = 'failed'
+        ..requestedGrams = 300
+        ..dispensedGrams = 321
+        ..resultReason = 'amount exceeded tolerance';
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [feederRepositoryProvider.overrideWithValue(repository)],
+          child: MaterialApp(
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: FeederControlCard(
+                  cage: Cage(
+                    id: 'cage',
+                    name: 'Cage',
+                    feederId: feederId,
+                    capacity: 5,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Overfed'), findsOneWidget);
+      expect(find.text('321'), findsOneWidget);
+      expect(find.text('/ 300 g'), findsOneWidget);
+      expect(
+        find.text('The measured portion exceeded the tolerance.'),
+        findsOneWidget,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
+  testWidgets('shows a measured partial result and keeps the button usable', (
+    tester,
+  ) async {
+    final repository = _WidgetRepository()
+      ..status = 'failed'
+      ..requestedGrams = 300
+      ..dispensedGrams = 267.4
+      ..resultReason = 'no feed flow';
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [feederRepositoryProvider.overrideWithValue(repository)],
+        child: const MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: FeederControlCard(
+                cage: Cage(
+                  id: '1',
+                  name: 'Cage',
+                  feederId: 'feeder1',
+                  capacity: 5,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Partially dispensed'), findsOneWidget);
+    expect(find.text('Underfed'), findsOneWidget);
+    expect(find.text('/ 300 g'), findsOneWidget);
+    expect(find.text('267'), findsOneWidget);
+    expect(find.text('Remaining: 33 g'), findsOneWidget);
+    expect(find.text('Feed flow stopped before the target.'), findsOneWidget);
+    expect(
+      tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+      isNotNull,
+    );
+    await tester.tap(find.text('View details'));
+    await tester.pumpAndSettle();
+    expect(find.text('no feed flow'), findsOneWidget);
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets(
+    'offline feeder remains disabled and acknowledged is not completion',
+    (tester) async {
+      final repository = _WidgetRepository()
+        ..online = false
+        ..status = 'processing'
+        ..requestedGrams = 200;
+      tester.view.physicalSize = const Size(320, 700);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [feederRepositoryProvider.overrideWithValue(repository)],
+          child: const MaterialApp(
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: FeederControlCard(
+                  cage: Cage(
+                    id: '1',
+                    name: 'Cage',
+                    feederId: 'feeder1',
+                    capacity: 5,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Offline'), findsOneWidget);
+      expect(find.text('Acknowledged'), findsOneWidget);
+      expect(find.text('Last feeding completed'), findsNothing);
+      expect(
+        find.text('Feeder acknowledged. Measured weight is not yet available.'),
+        findsOneWidget,
+      );
+      expect(
+        tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+        isNull,
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  test('partial result requires a reliable measured shortfall', () {
+    expect(
+      const FeederSnapshot(
+        commandStatus: 'failed',
+        requestedGrams: 300,
+        dispensedGrams: 267,
+        resultReason: 'time limit reached',
+      ).isPartial,
+      isTrue,
+    );
+    expect(
+      const FeederSnapshot(
+        commandStatus: 'failed',
+        requestedGrams: 300,
+        dispensedGrams: 267,
+        resultReason: 'scale unavailable or unstable',
+      ).isPartial,
+      isFalse,
+    );
+    expect(
+      const FeederSnapshot(
+        commandStatus: 'failed',
+        requestedGrams: 300,
+        resultReason: 'no feed flow',
+      ).isPartial,
+      isFalse,
+    );
+    expect(
+      const FeederSnapshot(
+        commandStatus: 'failed',
+        requestedGrams: 300,
+        dispensedGrams: 320,
+        resultReason: 'time limit reached',
+      ).isPartial,
+      isFalse,
+    );
+    expect(
+      const FeederSnapshot(
+        commandStatus: 'processing',
+        requestedGrams: 300,
+        dispensedGrams: 267,
+        resultReason: 'no feed flow',
+      ).isPartial,
+      isFalse,
+    );
+  });
+
   testWidgets('fallback status polling runs every 15 seconds', (tester) async {
     final repository = _WidgetRepository();
     final subscription = repository

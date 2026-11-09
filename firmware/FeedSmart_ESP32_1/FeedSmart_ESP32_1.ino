@@ -28,6 +28,7 @@ WifiFallback wifiFallback;
 #include <HX711.h>
 #include <math.h>
 #include "portion_control.h"
+#include "motor_cutoff.h"
 #include "scale_settings.h"
 #include <atomic>
 #include <time.h>
@@ -115,7 +116,6 @@ MFRC522 mfrc522(RFID_SDA, RFID_RST);
 Adafruit_MLX90614 mlx = Adafruit_MLX90614();
 HX711 scale;
 
-const unsigned long sensorSampleInterval = 100;
 portMUX_TYPE sensorSnapshotMux = portMUX_INITIALIZER_UNLOCKED;
 double latestAmbientC = NAN;
 double latestObjectC = NAN;
@@ -123,6 +123,7 @@ double latestFeedKg = NAN;
 unsigned long latestSensorAt = 0;
 bool sensorSnapshotReady = false;
 std::atomic<bool> scaleTared{false};
+std::atomic<bool> motorStopRequested{false};
 Preferences scalePrefs;
 bool scaleStorageReady = false;
 SemaphoreHandle_t scaleOperationMutex = nullptr;
@@ -162,54 +163,124 @@ void connectWiFi() {
 
 // ===== DC Motor Control =====
 
-// TEMP: 3-second motor test at boot. Call from setup() to debug wiring,
-// remove when the motor works.
-void testMotor() {
-  Serial.println("Motor test start");
-  digitalWrite(MOTOR_REN, HIGH);
-  digitalWrite(MOTOR_LEN, HIGH);
-  analogWrite(MOTOR_RPWM, 0);
-  analogWrite(MOTOR_LPWM, MOTOR_SPEED);
-  delay(3000);
-  analogWrite(MOTOR_LPWM, 0);
-  digitalWrite(MOTOR_REN, LOW);
-  digitalWrite(MOTOR_LEN, LOW);
-  Serial.println("Motor test end");
-}
+// The cutoff task never calls Serial, HTTP, HX711 or analogWrite. Only the
+// feeding owner configures PWM, with the driver disabled. This spinlock covers
+// short GPIO/state updates only; no blocking API is permitted inside it.
+portMUX_TYPE motorMux = portMUX_INITIALIZER_UNLOCKED;
+bool motorActive = false;
+uint32_t motorStartedAt = 0, motorStoppedAt = 0, motorPlannedMs = 0;
+uint32_t motorPortionAt = 0, motorPortionLimit = 0;
+std::atomic<int> motorCutoffFault{0};
+std::atomic<uint32_t> motorFlowAt{0};
+double motorBaselineG = 0, motorTargetG = 0;
+std::atomic<uint32_t> maxHxReadMs{0};
+std::atomic<uint32_t> maxSnapshotUs{0}, maxOwnerGapMs{0};
+TaskHandle_t motorDeadlineHandle = nullptr;
 
 void stopMotor() {
-  analogWrite(MOTOR_RPWM, 0);
-  analogWrite(MOTOR_LPWM, 0);
+  portENTER_CRITICAL(&motorMux);
   digitalWrite(MOTOR_REN, LOW);
   digitalWrite(MOTOR_LEN, LOW);
+  if (motorActive) motorStoppedAt = millis();
+  motorActive = false;
+  portEXIT_CRITICAL(&motorMux);
 }
 
-void performFeed(float durationSeconds) {
+bool motorIsActive() {
+  portENTER_CRITICAL(&motorMux);
+  const bool active = motorActive;
+  portEXIT_CRITICAL(&motorMux);
+  return active;
+}
 
-  // Safety limit
-  if (durationSeconds <= 0 ||
-      durationSeconds > MAX_FEED_SECONDS) {
-    Serial.println("Invalid feed duration");
-    stopMotor();
-    return;
+uint32_t motorStoppedTime() {
+  portENTER_CRITICAL(&motorMux);
+  const uint32_t stoppedAt = motorStoppedAt;
+  portEXIT_CRITICAL(&motorMux);
+  return stoppedAt;
+}
+
+const char* motorFaultReason() {
+  switch (motorCutoffFault.load()) {
+    case 1: return "motor timing fault";
+    case 2: return "scale unavailable";
+    case 3: return "emergency stop";
+    case 4: return "time limit reached";
+    case 5: return "hopper weight fault";
+    case 6: return "no feed flow";
+    default: return nullptr;
   }
+}
 
-  Serial.println("Performing feed");
+void motorDeadlineTask(void*) {
+  for (;;) {
+    // Snapshot sensor state before acquiring motorMux: no nested spinlocks.
+    portENTER_CRITICAL(&sensorSnapshotMux);
+    const bool valid = sensorSnapshotReady && isfinite(latestFeedKg);
+    const double weightG = latestFeedKg * 1000;
+    const uint32_t sampleAt = latestSensorAt;
+    portEXIT_CRITICAL(&sensorSnapshotMux);
+    portENTER_CRITICAL(&motorMux);
+    const uint32_t now = millis();
+    if (motorActive) {
+      const auto decision = portion::cutoffDecision(now, motorStartedAt,
+        motorPlannedMs, motorPortionAt, motorPortionLimit,
+        motorStopRequested.load(), valid, sampleAt, weightG,
+        motorBaselineG, motorTargetG, motorFlowAt.load());
+      int fault = decision.fault;
+      if (decision.stop) {
+        digitalWrite(MOTOR_REN, LOW);
+        digitalWrite(MOTOR_LEN, LOW);
+        motorStoppedAt = millis();
+        motorActive = false;
+        if (portion::motorTimingFault(motorPlannedMs,
+              uint32_t(now - motorStartedAt), uint32_t(motorStoppedAt - now))) fault = 1;
+        if (fault) motorCutoffFault.store(fault);
+      }
+    }
+    portEXIT_CRITICAL(&motorMux);
+    vTaskDelay(1);
+  }
+}
 
-  // Enable the driver
-  digitalWrite(MOTOR_REN, HIGH);
-  digitalWrite(MOTOR_LEN, HIGH);
-
-  // Reverse direction
-  analogWrite(MOTOR_RPWM, 0);
-  analogWrite(MOTOR_LPWM, MOTOR_SPEED);
-
-  delay((unsigned long)(durationSeconds * 1000));
-
-  // Stop the motor
+bool startMotorWindow(uint8_t pwm, uint32_t duration, uint32_t portionAt,
+                      uint32_t portionLimit, double baselineG, double targetG) {
   stopMotor();
+  const uint32_t configAt = millis();
+  analogWrite(MOTOR_RPWM, 0);
+  analogWrite(MOTOR_LPWM, pwm);
+  const uint32_t configMs = millis() - configAt;
+  if (configMs > 20) Serial.printf("Timing: PWM setup (driver OFF) %lu ms\n", (unsigned long)configMs);
+  portENTER_CRITICAL(&motorMux);
+  const uint32_t now = millis();
+  const bool allowed = motorDeadlineHandle && duration && !motorStopRequested.load() &&
+    !motorCutoffFault.load() && !portion::deadlineReached(now, portionAt, portionLimit);
+  if (allowed) {
+    motorStartedAt = now;
+    motorStoppedAt = now;
+    motorPlannedMs = duration;
+    motorTargetG = targetG;
+    motorBaselineG = baselineG;
+    motorPortionAt = portionAt;
+    motorPortionLimit = portionLimit;
+    motorActive = true;
+    digitalWrite(MOTOR_REN, HIGH);
+    digitalWrite(MOTOR_LEN, HIGH);
+  }
+  portEXIT_CRITICAL(&motorMux);
+  return allowed;
+}
 
-  Serial.println("Feed complete");
+// Report the physical enable-pin window, separately from owner-loop latency.
+bool motorWindowFault(uint32_t planned, uint32_t ownerAt, uint32_t ownerStopAt,
+                       uint32_t stopCallMs) {
+  portENTER_CRITICAL(&motorMux);
+  const uint32_t actual = motorStoppedAt - motorStartedAt;
+  portEXIT_CRITICAL(&motorMux);
+  Serial.printf("Motor timing: planned=%lu ms, enable ON=%lu ms, owner elapsed=%lu ms, stop call=%lu ms\n",
+    (unsigned long)planned, (unsigned long)actual,
+    (unsigned long)(ownerStopAt - ownerAt), (unsigned long)stopCallMs);
+  return portion::motorTimingFault(planned, actual, stopCallMs) || motorCutoffFault.load() == 1;
 }
 
 String isoNow() {
@@ -423,6 +494,21 @@ bool saveScaleSettings(int32_t offset, float factor) {
 
 // Executed by the sole HX711-owning task, including while the main loop feeds.
 void handleScaleCommand(const String& command) {
+  if (command == "stop") {
+    motorStopRequested.store(true);
+    Serial.println("Stop requested and latched. Send resume only when safe to accept NEW portions.");
+    return;
+  }
+  if (command == "resume") {
+    if (xSemaphoreTake(scaleOperationMutex, 0) != pdTRUE) {
+      Serial.println("Resume rejected: wait for the active portion to finish stopping.");
+      return;
+    }
+    motorStopRequested.store(false);
+    xSemaphoreGive(scaleOperationMutex);
+    Serial.println("Stop latch cleared. No portion automatically resumed.");
+    return;
+  }
   if (command == "scale status") {
     Serial.printf("Scale: %s; offset=%ld, factor=%.6f; storage=%s.\n",
                   scaleTared.load() ? "saved setup ready" : "SETUP REQUIRED",
@@ -478,41 +564,48 @@ void serviceScaleSerial() {
   }
 }
 
-// Owns MLX/HX711 reads after setup; never waits for cloud or motor operations.
-void temperatureWeightTask(void*) {
+// Sole HX711 owner. Poll readiness without blocking Serial stop handling.
+void weightTask(void*) {
+  unsigned long lastConversion = millis();
   for (;;) {
     serviceScaleSerial();
-    const unsigned long started = millis();
-    const double ambientC = mlx.readAmbientTempC();
-    const double objectC = mlx.readObjectTempC();
-    // Wait for the next conversion instead of publishing NAN between samples.
-    // Only this task reads the HX711 after setup; cloud locks are never involved.
-    const bool weightReady = scale.wait_ready_timeout(500, 1);
-    const double feedKg = (weightReady && scaleTared.load()) ? scale.get_units(1) / 1000.0 : NAN;
-    // Preserve signed readings for detecting scale shifts during dispensing.
-
-    portENTER_CRITICAL(&sensorSnapshotMux);
-    latestAmbientC = ambientC;
-    latestObjectC = objectC;
-    latestFeedKg = feedKg;
-    latestSensorAt = millis();
-    sensorSnapshotReady = true;
-    portEXIT_CRITICAL(&sensorSnapshotMux);
-
-    static unsigned long lastPrint = 0;
-    if (millis() - lastPrint >= 1000) {
-      lastPrint = millis();
-      Serial.printf("MLX Ambient: %.2f C | Object: %.2f C | Feed: %.2f kg\n",
-                  ambientC, objectC, feedKg);
-      if (!weightReady) {
-        Serial.printf("HX711: no conversion within 500 ms; DOUT GPIO%d=%d, SCK GPIO%d=%d, saved scale setup=%s. Check power, common ground and wiring.\n",
-                      HX711_DOUT, digitalRead(HX711_DOUT), HX711_SCK,
-                      digitalRead(HX711_SCK), scaleTared.load() ? "OK" : "REQUIRED");
-      }
+    if (scale.is_ready()) {
+      const uint32_t readAt = millis();
+      const long raw = scale.read();
+      const uint32_t readMs = millis() - readAt;
+      if (readMs > maxHxReadMs.load()) maxHxReadMs.store(readMs);
+      const double factor = scale.get_scale();
+      const bool valid = raw > -8388608L && raw < 8388607L &&
+                         scaleTared.load() && isfinite(factor) && fabs(factor) > 0.001;
+      const double kg = valid ? (double(raw) - scale.get_offset()) / factor / 1000.0 : NAN;
+      lastConversion = millis();
+      portENTER_CRITICAL(&sensorSnapshotMux);
+      latestFeedKg = kg;
+      latestSensorAt = lastConversion;
+      sensorSnapshotReady = true;
+      portEXIT_CRITICAL(&sensorSnapshotMux);
+    } else if (millis() - lastConversion >= 500) {
+      portENTER_CRITICAL(&sensorSnapshotMux);
+      latestFeedKg = NAN;
+      portEXIT_CRITICAL(&sensorSnapshotMux);
     }
-    const unsigned long elapsed = millis() - started;
-    vTaskDelay(pdMS_TO_TICKS(elapsed < sensorSampleInterval
-                             ? sensorSampleInterval - elapsed : 1));
+    vTaskDelay(pdMS_TO_TICKS(10));
+  }
+}
+
+// Temperature I2C and serial output cannot hold up the HX711 task.
+void temperatureTask(void*) {
+  for (;;) {
+    const double ambient = mlx.readAmbientTempC();
+    const double object = mlx.readObjectTempC();
+    portENTER_CRITICAL(&sensorSnapshotMux);
+    latestAmbientC = ambient;
+    latestObjectC = object;
+    const double kg = latestFeedKg;
+    portEXIT_CRITICAL(&sensorSnapshotMux);
+    Serial.printf("MLX Ambient: %.2f C | Object: %.2f C | Feed: %.2f kg\n", ambient, object, kg);
+    if (!isfinite(kg)) Serial.println("HX711 weight unavailable: missing conversion, saturation, or scale setup required.");
+    vTaskDelay(pdMS_TO_TICKS(1000));
   }
 }
 
@@ -580,7 +673,8 @@ void postHistory(double ambientC, double objectC, double feedKg) {
   http.end();
 }
 
-bool settledWeight(double& grams) {
+ScaleBatchResult settledWeightBatch(double& grams, unsigned long dispensingStarted,
+                                   unsigned long timeLimit) {
   const unsigned long started = millis();
   // Begin with the next conversion, not a snapshot from before settling.
   portENTER_CRITICAL(&sensorSnapshotMux);
@@ -590,11 +684,20 @@ bool settledWeight(double& grams) {
   double sum = 0, low = INFINITY, high = -INFINITY;
   int count = 0;
   while (millis() - started < sampleWindowMs && count < 5) {
+    if (motorStopRequested.load()) return ScaleBatchResult::unavailable;
+    if (portion::deadlineReached(millis(), dispensingStarted, timeLimit)) {
+      Serial.println("Scale sampling stopped: portion time limit reached.");
+      return ScaleBatchResult::unavailable;
+    }
     portENTER_CRITICAL(&sensorSnapshotMux);
     const double kg = latestFeedKg;
     const unsigned long at = latestSensorAt;
     const bool ready = sensorSnapshotReady;
     portEXIT_CRITICAL(&sensorSnapshotMux);
+    if (!ready || !isfinite(kg) || millis() - at >= 750) {
+      Serial.println("Portion blocked: missing, invalid or stale HX711 sample.");
+      return ScaleBatchResult::unavailable;
+    }
     if (ready && at != previous && millis() - at < 750 && isfinite(kg)) {
       previous = at;
       const double value = kg * 1000;
@@ -607,26 +710,52 @@ bool settledWeight(double& grams) {
   }
   if (count != 5) {
     Serial.printf("Portion blocked: only %d/5 fresh weight samples in %lu ms.\n", count, sampleWindowMs);
-    return false;
+    return ScaleBatchResult::unavailable;
   }
-  const double stabilityThresholdG = 30;
+  const double stabilityThresholdG = 35;
   if (high - low > stabilityThresholdG) {
-    Serial.printf("Portion blocked: weight spread %.1f g exceeds %.0f g; check vibration and platform stability.\n", high - low, stabilityThresholdG);
-    return false;
+    Serial.printf("Scale batch unstable: weight spread %.1f g exceeds %.0f g.\n", high - low, stabilityThresholdG);
+    return ScaleBatchResult::unstable;
   }
   grams = sum / count;
-  return true;
+  return ScaleBatchResult::stable;
+}
+
+// Retry one unstable batch with the motor disabled. Invalid, stale or missing
+// sensor samples remain immediate faults; never energize during the retry.
+bool settledWeight(double& grams, unsigned long dispensingStarted = 0,
+                   unsigned long timeLimit = 0) {
+  const auto first = settledWeightBatch(grams, dispensingStarted, timeLimit);
+  if (first == ScaleBatchResult::stable) return true;
+  if (first != ScaleBatchResult::unstable || motorStopRequested.load()) return false;
+  Serial.println("Scale unstable; motor off, waiting 500 ms before one fresh retry.");
+  const unsigned long waitStarted = millis();
+  while (millis() - waitStarted < 500) {
+    if (motorStopRequested.load() ||
+        (timeLimit && millis() - dispensingStarted >= timeLimit)) return false;
+    delay(10);
+  }
+  if (timeLimit && millis() - dispensingStarted >= timeLimit) return false;
+  const auto retry = settledWeightBatch(grams, dispensingStarted, timeLimit);
+  if (retry == ScaleBatchResult::stable) {
+    Serial.println("Scale retry stable; proceeding with fresh measurement.");
+    return true;
+  }
+  Serial.println("Scale retry failed; feeding remains stopped.");
+  return false;
 }
 
 String dispensePortion(double targetG) {
   stopMotor();
+  motorCutoffFault.store(0);
   double startG = NAN, currentG = NAN;
   const unsigned long started = millis();
   unsigned long lastProgress = started;
-  double progressG = 0;
+  portion::FlowTracker flow;
   const char* reason = nullptr;
   Serial.println("Feeding: checking scale baseline (5 fresh stable samples).");
-  if (!scaleTared.load()) reason = "scale setup required; use scale tare-empty";
+  if (motorStopRequested.load()) reason = "emergency stop";
+  else if (!scaleTared.load()) reason = "scale setup required; use scale tare-empty";
   else if (!settledWeight(startG)) reason = "scale unavailable or unstable";
   if (!reason) reason = portion::validate(startG, targetG);
   currentG = startG;
@@ -635,6 +764,7 @@ String dispensePortion(double targetG) {
   const unsigned long timeLimit = portion::timeLimitMs(targetG);
   // Baseline collection is not time spent attempting to dispense food.
   lastProgress = millis();
+  motorFlowAt.store(lastProgress);
   if (!reason) {
     Serial.printf("Portion ready: hopper %.1f g, target %.1f g, timeout %lu ms (maximum %lu ms).\n", startG, targetG, timeLimit, (unsigned long)portion::maxRunMs);
   } else {
@@ -643,26 +773,137 @@ String dispensePortion(double targetG) {
   }
   bool success = false;
   while (!reason) {
+    if (motorStopRequested.load()) { reason = "emergency stop"; break; }
     const double delivered = startG - currentG;
+    // Check hard faults before success; allow a reached target to win over the
+    // no-flow watchdog after a slow final settling measurement.
     reason = portion::fault(startG, currentG, millis() - dispensingStarted,
-                             millis() - lastProgress, timeLimit);
+                             0, timeLimit);
     if (reason) break;
-    if (delivered >= targetG - portion::toleranceG) {
+    if (portion::targetReached(delivered, targetG)) {
       success = delivered <= targetG + portion::toleranceG;
       reason = success ? "target reached" : "amount exceeded tolerance";
       break;
     }
+    reason = portion::fault(startG, currentG, millis() - dispensingStarted,
+                             millis() - lastProgress, timeLimit);
+    if (reason) break;
+    if (portion::continuousDispensing(targetG - delivered)) {
+      // Run a bounded cycle while monitoring fresh HX711 conversions and flow.
+      auto runningStage = portion::stage(targetG - delivered);
+      uint8_t runningPwm = runningStage.pwm;
+      const unsigned long runDuration = portion::bulkRunMs(targetG - delivered);
+      unsigned long previousSample = 0;
+      double sum = 0, samples[5];
+      uint32_t sampleTimes[5];
+      int count = 0;
+      Serial.printf("Bulk cycle: remaining %.1f g, stage %s, PWM %u/255, planned ON %lu ms.\n",
+                    targetG - delivered, runningStage.name, unsigned(runningPwm), runDuration);
+      if (!startMotorWindow(runningPwm, runDuration, dispensingStarted, timeLimit, startG, targetG)) {
+        reason = motorFaultReason();
+        if (!reason) reason = "motor start rejected";
+        break;
+      }
+      const unsigned long motorOnAt = motorStartedAt;
+      uint32_t ownerPreviousAt = motorOnAt;
+      while (!reason && motorIsActive()) {
+        const unsigned long now = millis();
+        recordCloudMaximum(maxOwnerGapMs, uint32_t(now - ownerPreviousAt));
+        ownerPreviousAt = now;
+        if (motorStopRequested.load()) { reason = "emergency stop"; break; }
+        if (now - dispensingStarted >= timeLimit) { reason = "time limit reached"; break; }
+        if (now - lastProgress >= 8000) { reason = "no feed flow"; break; }
+        if (now - motorOnAt >= runDuration) break;
+        const uint32_t snapshotAt = micros();
+        portENTER_CRITICAL(&sensorSnapshotMux);
+        const double liveKg = latestFeedKg;
+        const unsigned long liveAt = latestSensorAt;
+        const bool liveReady = sensorSnapshotReady;
+        portEXIT_CRITICAL(&sensorSnapshotMux);
+        recordCloudMaximum(maxSnapshotUs, uint32_t(micros() - snapshotAt));
+        if (!liveReady || !isfinite(liveKg) || now - liveAt >= 750) {
+          reason = "scale unavailable";
+          break;
+        }
+        const double liveG = liveKg * 1000;
+        if (liveG > startG + 50 || liveG < 0) {
+          reason = "hopper weight fault during continuous dispensing";
+          break;
+        }
+        if (liveAt != previousSample && (long)(liveAt - motorOnAt) >= 0) {
+          previousSample = liveAt;
+          const double remaining = targetG - (startG - liveG);
+          // A live threshold stops immediately; settled samples decide the result.
+          if (remaining <= portion::toleranceG) break;
+          samples[count] = liveG;
+          sampleTimes[count] = uint32_t(liveAt);
+          sum += liveG;
+          if (++count == 5) {
+            double deviation = NAN;
+            if (!portion::runningBatchStable(samples, sampleTimes, deviation)) {
+              reason = "scale unstable during continuous dispensing";
+              break;
+            }
+            const double measured = sum / count;
+            if (flow.observe(startG - measured)) { lastProgress = now; motorFlowAt.store(now); }
+            // PWM stays fixed during this bounded window. Reconfigure only
+            // with the enable pins OFF, avoiding driver locks while running.
+            sum = 0; count = 0;
+          }
+        }
+        delay(5);
+      }
+      const unsigned long stopAt = millis();
+      stopMotor();
+      const unsigned long stopCallMs = millis() - stopAt;
+      const unsigned long motorOffAt = motorStoppedTime();
+      if (motorWindowFault(runDuration, motorOnAt, stopAt, stopCallMs)) {
+        Serial.printf("Motor timing fault: planned=%lu ms, loop=%lu ms, stop=%lu ms.\n",
+                      runDuration, stopAt - motorOnAt, stopCallMs);
+        reason = "motor timing fault";
+      }
+      if (!reason) reason = motorFaultReason();
+      while (!reason && millis() - motorOffAt < 700) {
+        if (motorStopRequested.load()) reason = "emergency stop";
+        else if (millis() - dispensingStarted >= timeLimit) reason = "time limit reached";
+        else delay(5);
+      }
+      if (reason || !settledWeight(currentG, dispensingStarted, timeLimit)) {
+        currentG = NAN;
+        if (motorStopRequested.load()) reason = "emergency stop";
+        else if (!reason && millis() - dispensingStarted >= timeLimit) reason = "time limit reached";
+        else if (!reason) reason = "scale unavailable or unstable";
+        Serial.printf("Bulk cycle stopped: ON %lu ms, OFF %lu ms, measured unavailable; %s.\n",
+                      motorOffAt - motorOnAt, millis() - motorOffAt, reason);
+        break;
+      }
+      Serial.printf("Bulk cycle measured: ON %lu ms, OFF %lu ms, hopper %.1f g, dispensed %.1f g, remaining %.1f g.\n",
+                    motorOffAt - motorOnAt, millis() - motorOffAt, currentG,
+                    startG - currentG, targetG - (startG - currentG));
+      if (flow.observe(startG - currentG)) { lastProgress = millis(); motorFlowAt.store(lastProgress); }
+      continue;
+    }
     // Short pulses followed by motor-off settling limit vibration and overshoot.
-    const unsigned long pulseDuration = portion::pulseMs(targetG - delivered);
-    Serial.printf("Portion: target %.1f g, dispensed %.1f g, remaining %.1f g, pulse %lu ms, elapsed %lu / %lu ms.\n",
-                  targetG, delivered, fmax(0.0, targetG - delivered), pulseDuration,
+    const uint8_t boost = flow.boostLevel();
+    const auto stage = portion::boostedStage(targetG - delivered, boost);
+    const unsigned long pulseDuration = stage.onMs;
+    Serial.printf("Portion: target %.1f g, dispensed %.1f g, remaining %.1f g, stage %s, boost %u, slow cycles %u, PWM %u/255, ON %lu ms, settle minimum %lu ms, elapsed %lu / %lu ms.\n",
+                  targetG, delivered, targetG - delivered, stage.name, unsigned(boost), unsigned(flow.slowCycles), unsigned(stage.pwm), pulseDuration, (unsigned long)stage.settleMs,
                   millis() - dispensingStarted, timeLimit);
-    digitalWrite(MOTOR_REN, HIGH);
-    digitalWrite(MOTOR_LEN, HIGH);
-    analogWrite(MOTOR_LPWM, MOTOR_SPEED);
-    const unsigned long pulseAt = millis();
-    while (millis() - pulseAt < pulseDuration &&
+    if (!startMotorWindow(stage.pwm, pulseDuration, dispensingStarted, timeLimit, startG, targetG)) {
+      reason = motorFaultReason();
+      if (!reason) reason = "motor start rejected";
+      break;
+    }
+    const unsigned long pulseAt = motorStartedAt;
+    double faultWeightKg = NAN;
+    uint32_t ownerPreviousAt = pulseAt;
+    while (motorIsActive() && millis() - pulseAt < pulseDuration &&
            millis() - dispensingStarted < timeLimit) {
+      const uint32_t ownerNow = millis();
+      recordCloudMaximum(maxOwnerGapMs, uint32_t(ownerNow - ownerPreviousAt));
+      ownerPreviousAt = ownerNow;
+      if (motorStopRequested.load()) { reason = "emergency stop"; break; }
       // A fresh live sample can stop a pulse early; settled samples decide
       // whether the target was actually reached before any further pulse.
       portENTER_CRITICAL(&sensorSnapshotMux);
@@ -670,36 +911,86 @@ String dispensePortion(double targetG) {
       const unsigned long liveAt = latestSensorAt;
       const bool liveReady = sensorSnapshotReady;
       portEXIT_CRITICAL(&sensorSnapshotMux);
+      if (!liveReady || !isfinite(liveKg) || millis() - liveAt >= 750) {
+        reason = "scale unavailable";
+        break;
+      }
+      if (liveKg * 1000 > startG + 50 || liveKg < 0) {
+        faultWeightKg = liveKg;
+        reason = "hopper weight fault during pulse";
+        break;
+      }
       if (liveReady && (long)(liveAt - pulseAt) >= 0 &&
           isfinite(liveKg) && startG - liveKg * 1000 >= targetG - portion::toleranceG) {
-        Serial.println("Motor pulse stopped early: live weight reached target threshold; confirming settled weight.");
         break;
       }
       delay(5);
     }
+    const unsigned long stopRequestedAt = millis();
     stopMotor();
-    delay(400);
-    if (!settledWeight(currentG)) {
+    const unsigned long stopCallMs = millis() - stopRequestedAt;
+    const unsigned long motorOffAt = motorStoppedTime();
+    const unsigned long actualOnMs = motorOffAt - pulseAt;
+    const unsigned long pulseLoopMs = stopRequestedAt - pulseAt;
+    if (motorWindowFault(pulseDuration, pulseAt, stopRequestedAt, stopCallMs)) {
+      Serial.printf("Motor timing fault: requested=%lu ms, loop=%lu ms, stop call=%lu ms; feeding stopped.\n",
+                    pulseDuration, pulseLoopMs, stopCallMs);
+      reason = "motor timing fault";
+    }
+    if (!reason) reason = motorFaultReason();
+    if (isfinite(faultWeightKg)) {
+      Serial.printf("Hopper weight fault: live=%.1f g, baseline=%.1f g; limits: 0 to %.1f g.\n",
+                    faultWeightKg * 1000, startG, startG + 50);
+    }
+    // Motor remains disabled while feed falls and the platform settles.
+    while (!reason && millis() - motorOffAt < stage.settleMs) {
+      if (motorStopRequested.load()) reason = "emergency stop";
+      else if (millis() - dispensingStarted >= timeLimit) reason = "time limit reached";
+      else delay(5);
+    }
+    if (reason || !settledWeight(currentG, dispensingStarted, timeLimit)) {
       currentG = NAN;
-      reason = "scale unavailable or unstable";
+      if (motorStopRequested.load()) reason = "emergency stop";
+      else if (millis() - dispensingStarted >= timeLimit && !reason) reason = "time limit reached";
+      else if (!reason) reason = "scale unavailable or unstable";
+      Serial.printf("Cycle stopped: stage %s, ON actual %lu ms, OFF %lu ms, measured unavailable, remaining unknown; %s.\n",
+                    stage.name, actualOnMs, millis() - motorOffAt, reason);
       break;
     }
-    if (startG - currentG > progressG + 5) {
-      progressG = startG - currentG;
+    Serial.printf("Cycle measured: stage %s, ON actual %lu ms, OFF total %lu ms, hopper %.1f g, dispensed %.1f g, remaining %.1f g.\n",
+                  stage.name, actualOnMs, millis() - motorOffAt, currentG,
+                  startG - currentG, targetG - (startG - currentG));
+    if (flow.observe(startG - currentG)) {
       lastProgress = millis();
+      motorFlowAt.store(lastProgress);
+      Serial.printf("Flow confirmed at %.1f g; boost reset.\n", flow.confirmedG);
+    } else {
+      Serial.printf("Flow check: %.1f g confirmed, %u slow cycles, confirmation %s; no-flow elapsed %lu / 8000 ms.\n",
+                    flow.confirmedG, unsigned(flow.slowCycles),
+                    flow.awaitingConfirmation ? "pending" : "not met", millis() - lastProgress);
     }
   }
   stopMotor();
-  Serial.printf("Portion result: %s; target %.1f g, dispensed %.1f g, remaining %.1f g, elapsed %lu / %lu ms.\n",
-                reason ? reason : "unknown", targetG,
-                isfinite(currentG) && isfinite(startG) ? startG - currentG : NAN,
-                isfinite(currentG) && isfinite(startG) ? fmax(0.0, targetG - (startG - currentG)) : NAN,
-                millis() - dispensingStarted, timeLimit);
+  if (motorStopRequested.load()) { reason = "emergency stop"; success = false; }
+  if (isfinite(currentG) && isfinite(startG)) {
+    Serial.printf("Portion result: %s; target %.1f g, dispensed %.1f g, remaining %.1f g, elapsed %lu / %lu ms.\n",
+      reason ? reason : "unknown", targetG, fmax(0.0, startG - currentG),
+      targetG - (startG - currentG), millis() - dispensingStarted, timeLimit);
+  } else {
+    Serial.printf("Portion result: %s; target %.1f g, actual weight unknown, elapsed %lu / %lu ms.\n",
+      reason ? reason : "unknown", targetG, millis() - dispensingStarted, timeLimit);
+  }
+  Serial.printf("Timing operations: max HX711 read=%lu ms, TLS mutex wait=%lu ms, network lock held=%lu ms. Driver OFF.\n",
+    (unsigned long)maxHxReadMs.load(), (unsigned long)maxCloudWaitMs.load(),
+    (unsigned long)maxCloudHeldMs.load());
+  Serial.printf("Timing contention: max motor-owner loop gap=%lu ms, sensor snapshot lock/copy=%lu us (since boot).\n",
+    (unsigned long)maxOwnerGapMs.load(), (unsigned long)maxSnapshotUs.load());
   JsonDocument result;
   result["status"] = success ? "done" : "failed";
   result["result_reason"] = reason;
   if (isfinite(startG) && isfinite(currentG))
     result["dispensed_grams"] = fmax(0.0, startG - currentG);
+  else result["dispensed_grams"] = nullptr; // Unknown is never serialized as NaN.
   result["actual_duration_seconds"] = (millis() - started) / 1000.0;
   result["handled_at"] = isoNow();
   String payload;
@@ -778,6 +1069,15 @@ digitalWrite(MOTOR_REN, LOW);
 digitalWrite(MOTOR_LEN, LOW);
 
 stopMotor();
+analogWriteResolution(MOTOR_RPWM, 8);
+analogWriteResolution(MOTOR_LPWM, 8);
+  if (xTaskCreatePinnedToCore(motorDeadlineTask, "motor-cutoff", 3072, nullptr,
+        configMAX_PRIORITIES - 2, &motorDeadlineHandle, 1) != pdPASS) {
+    stopMotor();
+    Serial.println("Motor cutoff task unavailable; restarting with driver OFF.");
+    ESP.restart();
+    return;
+  }
   wifiProvisioning.checkBootButton(1, WIFI_SETUP_PASSWORD);
 
   SPI.begin();
@@ -815,12 +1115,21 @@ stopMotor();
   }
   Serial.println("Scale persistence v1. Commands: scale status | scale tare-empty | scale calibrate <grams>");
 
-  if (xTaskCreate(temperatureWeightTask, "temp-weight", 4096, nullptr,
+  if (xTaskCreate(weightTask, "weight", 4096, nullptr,
                   1, nullptr) != pdPASS) {
-    Serial.println("Temperature/weight task failed; restarting.");
+    Serial.println("Weight task failed; restarting.");
     ESP.restart();
     return;
   }
+
+  if (xTaskCreate(temperatureTask, "temperature", 4096, nullptr,
+                  1, nullptr) != pdPASS) {
+    stopMotor();
+    Serial.println("Temperature task failed; restarting.");
+    ESP.restart();
+    return;
+  }
+  Serial.println("Motor commands: stop (latched) | resume (allow new portions).");
 
   // ===== WiFi: use saved credentials, or open the setup portal =====
   if (wifiProvisioning.load(ssid, password)) {

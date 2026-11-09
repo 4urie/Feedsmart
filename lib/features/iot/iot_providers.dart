@@ -325,8 +325,10 @@ final farmTemperatureProvider = StreamProvider.autoDispose<FarmTemperature?>((
 const feeder1FeedCapacityKg = 9.0;
 
 /// Latest Feeder 1 feed weight from Supabase sensor_current.
-final feedCurrentProvider = StreamProvider.autoDispose<FeedWeight?>((ref) {
-  return Stream.periodic(const Duration(seconds: 10)).asyncMap((_) async {
+final feedCurrentProvider = StreamProvider.autoDispose<FeedWeight?>((
+  ref,
+) async* {
+  Future<FeedWeight?> fetch() async {
     final client = SupabaseConfig.client;
     if (client == null) return null;
 
@@ -335,13 +337,17 @@ final feedCurrentProvider = StreamProvider.autoDispose<FeedWeight?>((ref) {
           .from('sensor_current')
           .select('feed_weight_kg, updated_at')
           .eq('device_id', 'esp32_1')
-          .limit(1);
+          .limit(1)
+          .timeout(const Duration(seconds: 5));
 
       if (rows.isEmpty) return null;
 
       final row = Map<String, dynamic>.from(rows.first as Map);
-      final weight = _toDouble(row['feed_weight_kg']);
-      if (row['feed_weight_kg'] == null || !weight.isFinite) return null;
+      final rawWeight = row['feed_weight_kg'];
+      final weight = rawWeight is num
+          ? rawWeight.toDouble()
+          : double.tryParse(rawWeight?.toString() ?? '');
+      if (weight == null || !weight.isFinite || weight < 0) return null;
       final updatedAt = row['updated_at']?.toString();
       final ts = updatedAt == null ? null : DateTime.tryParse(updatedAt);
 
@@ -349,7 +355,10 @@ final feedCurrentProvider = StreamProvider.autoDispose<FeedWeight?>((ref) {
     } catch (_) {
       return null;
     }
-  });
+  }
+
+  yield await fetch();
+  yield* Stream.periodic(const Duration(seconds: 10)).asyncMap((_) => fetch());
 });
 
 /// Latest MQ135 air quality from Supabase sensor_current.

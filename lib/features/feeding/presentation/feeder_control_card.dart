@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../cages/domain/cage.dart';
@@ -66,171 +67,263 @@ class _FeederControlCardState extends ConsumerState<FeederControlCard> {
         demoBusy ||
         (!demo && _justQueued && state.isLoading);
 
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              '${target.label} Â· ${widget.cage.name}',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const SizedBox(height: 6),
-            Text(
-              demo
-                  ? 'Demo mode â€” no hardware connected'
-                  : statusError
-                  ? 'Status unavailable'
-                  : snapshot == null
-                  ? 'Checking statusâ€¦'
-                  : snapshot.isOnline
-                  ? 'Online'
-                  : 'Offline',
-            ),
-            if (!demo) ...[
-              const SizedBox(height: 6),
-              Text(snapshot?.commandLabel ?? 'Checking feeding statusâ€¦'),
-            ],
-            if (!demo && !target.usesManagedScale)
-              const Padding(
-                padding: EdgeInsets.only(top: 8),
-                child: Text('Feeder 1 does not use the arm control.'),
+    final lightCardTheme = Theme.of(context).copyWith(
+      colorScheme: ColorScheme.fromSeed(
+        seedColor: const Color(0xFF287A40),
+        brightness: Brightness.light,
+      ),
+      textTheme: Theme.of(context).textTheme.apply(
+        bodyColor: const Color(0xFF173C27),
+        displayColor: const Color(0xFF173C27),
+      ),
+    );
+    return Theme(
+      data: lightCardTheme,
+      child: Card(
+        color: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        elevation: 2,
+        shadowColor: const Color(0x1A286440),
+        margin: const EdgeInsets.symmetric(vertical: 8),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(22),
+          side: const BorderSide(color: Color(0xFFDCECE0)),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFECF8ED),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: const Icon(
+                      Icons.agriculture_outlined,
+                      color: Color(0xFF317A45),
+                      size: 22,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          target.label,
+                          style: const TextStyle(
+                            color: Color(0xFF173C27),
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          widget.cage.name,
+                          style: const TextStyle(
+                            color: Color(0xFF718477),
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  _FeederBadge(
+                    label: demo
+                        ? 'Demo'
+                        : statusError
+                        ? 'Unavailable'
+                        : snapshot == null
+                        ? 'Checking'
+                        : snapshot.isOnline
+                        ? 'Online'
+                        : 'Offline',
+                    positive:
+                        !demo && !statusError && snapshot?.isOnline == true,
+                  ),
+                ],
               ),
-            if (!demo && target.usesManagedScale) ...[
-              const SizedBox(height: 8),
-              Text(
-                snapshot?.armed == null
-                    ? 'Feeder state unknown'
-                    : snapshot!.armed!
-                    ? 'Feeding enabled'
-                    : 'Feeding disabled',
-              ),
-              if (snapshot?.controlPending == true)
-                const Text(
-                  'Waiting for the controller to confirm the state change.',
-                )
-              else if (snapshot?.controlTimedOut == true)
-                const Text(
-                  'State request expired. Check the feeder and try again.',
-                )
-              else if (snapshot?.controlStatus == 'failed')
-                const Text('The feeder rejected the state change.'),
-              if (snapshot?.controlBootId == null && snapshot != null)
-                const Text(
-                  'Update this controller firmware to enable app control.',
-                ),
-              if (!canManage)
-                const Text('Your account cannot change feeder state.'),
-              OutlinedButton.icon(
-                onPressed:
-                    !canManage ||
-                        _sending ||
-                        statusError ||
-                        snapshot == null ||
-                        !snapshot.isOnline ||
-                        snapshot.controlBootId == null ||
-                        snapshot.armed == null ||
-                        snapshot.isBusy ||
-                        snapshot.controlPending ||
-                        state.isLoading
+              const SizedBox(height: 20),
+              _FeedingProgress(
+                snapshot: _sending || (_justQueued && state.isLoading)
                     ? null
-                    : () => _setEnabled(target, !snapshot.armed!),
-                icon: Icon(
-                  snapshot?.armed == true
-                      ? Icons.lock_outline
-                      : Icons.lock_open,
+                    : snapshot,
+                demo: demo,
+                demoBusy: demoBusy,
+                checking: _sending || (!demo && _justQueued && state.isLoading),
+              ),
+              if (!demo && target.usesManagedScale) ...[
+                const SizedBox(height: 16),
+                Text(
+                  snapshot?.armed == null
+                      ? 'Feeder state unknown'
+                      : snapshot!.armed!
+                      ? 'Feeding enabled'
+                      : 'Feeding disabled',
+                ),
+                if (snapshot?.controlPending == true)
+                  const Text(
+                    'Waiting for the controller to confirm the state change.',
+                  )
+                else if (snapshot?.controlTimedOut == true)
+                  const Text(
+                    'State request expired. Check the feeder and try again.',
+                  )
+                else if (snapshot?.controlStatus == 'failed')
+                  const Text('The feeder rejected the state change.'),
+                if (snapshot?.controlBootId == null && snapshot != null)
+                  const Text(
+                    'Update this controller firmware to enable app control.',
+                  ),
+                if (!canManage)
+                  const Text('Your account cannot change feeder state.'),
+                OutlinedButton.icon(
+                  onPressed:
+                      !canManage ||
+                          _sending ||
+                          statusError ||
+                          snapshot == null ||
+                          !snapshot.isOnline ||
+                          snapshot.controlBootId == null ||
+                          snapshot.armed == null ||
+                          snapshot.isBusy ||
+                          snapshot.controlPending ||
+                          state.isLoading
+                      ? null
+                      : () => _setEnabled(target, !snapshot.armed!),
+                  icon: Icon(
+                    snapshot?.armed == true
+                        ? Icons.lock_outline
+                        : Icons.lock_open,
+                  ),
+                  label: Text(
+                    snapshot?.armed == true
+                        ? 'Disable feeding'
+                        : 'Enable feeding',
+                  ),
+                ),
+                const Text(
+                  'Changes apply when the feeder is idle. This is not an emergency stop.',
+                ),
+              ],
+              if (reason != null && !(snapshot?.isBusy ?? false))
+                _FeederNotice(message: reason),
+              if (snapshot?.commandStatus == 'failed')
+                _FeederFailure(
+                  reason: snapshot?.resultReason,
+                  partial: snapshot?.isPartial == true,
+                ),
+              const SizedBox(height: 18),
+              if (timed && !demo)
+                const Text(
+                  'Scale uncalibrated: timed dispensing cannot measure grams.',
+                ),
+              if (!timed) ...[
+                const Text(
+                  'DISPENSE AMOUNT',
+                  style: TextStyle(
+                    color: Color(0xFF6E8174),
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 1,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [300, 500, 1000]
+                      .map(
+                        (grams) => ActionChip(
+                          label: Text('$grams g'),
+                          backgroundColor: const Color(0xFFF4FAF4),
+                          side: const BorderSide(color: Color(0xFFD5EBD9)),
+                          labelStyle: const TextStyle(
+                            color: Color(0xFF317A45),
+                            fontWeight: FontWeight.w600,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          onPressed: blocked
+                              ? null
+                              : () => setState(() => _amount.text = '$grams'),
+                        ),
+                      )
+                      .toList(),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: TextField(
+                    controller: _amount,
+                    enabled: !blocked,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    decoration: const InputDecoration(
+                      labelText: 'Feed amount (g)',
+                      helperText: '20-2000 g per portion; tolerance +/-20 g',
+                      suffixText: 'g',
+                      filled: true,
+                      fillColor: Color(0xFFF9FCF9),
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ),
+              ],
+              if (timed && !demo) ...[
+                Text('Motor duration: ${_seconds.round()} seconds'),
+                Slider(
+                  value: _seconds,
+                  min: 1,
+                  max: 30,
+                  divisions: 29,
+                  onChanged: blocked
+                      ? null
+                      : (v) => setState(() => _seconds = v),
+                ),
+              ],
+              const SizedBox(height: 12),
+              FilledButton.icon(
+                onPressed: blocked ? null : () => _send(target),
+                icon: const Icon(Icons.play_arrow),
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFF287A40),
+                  foregroundColor: Colors.white,
+                  minimumSize: const Size.fromHeight(50),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
                 ),
                 label: Text(
-                  snapshot?.armed == true
-                      ? 'Disable feeding'
-                      : 'Enable feeding',
+                  _sending
+                      ? 'Sending?'
+                      : demo
+                      ? 'Simulate feeding'
+                      : 'Dispense feed',
                 ),
               ),
-              const Text(
-                'Changes apply when the feeder is idle. This is not an emergency stop.',
-              ),
-            ],
-            if (reason != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(reason),
-              ),
-            const SizedBox(height: 12),
-            if (timed && !demo)
-              const Text(
-                'Scale uncalibrated: timed dispensing cannot measure grams.',
-              ),
-            if (target.number == 1) ...[
-              const Text(
-                'Feed by amount (500 g = 1/2 kg). Stops within 30 seconds.',
-              ),
-              Wrap(
-                spacing: 8,
-                children: [250, 500, 1000]
-                    .map(
-                      (grams) => ActionChip(
-                        label: Text('$grams g'),
-                        onPressed: blocked
-                            ? null
-                            : () => setState(() => _amount.text = '$grams'),
-                      ),
-                    )
-                    .toList(),
-              ),
-              if (snapshot?.dispensedGrams != null)
-                Text(
-                  'Last measured amount: ${snapshot!.dispensedGrams!.toStringAsFixed(0)} g',
+              if (_message != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(_message!),
                 ),
-              if (snapshot?.resultReason != null)
-                Text('Result: ${snapshot!.resultReason}'),
-            ],
-            if (!timed)
-              TextField(
-                controller: _amount,
-                enabled: !blocked,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'Feed amount (g)',
-                  helperText: '20â€“2000 g per portion',
+              if (!demo)
+                TextButton.icon(
+                  onPressed: _sending
+                      ? null
+                      : () =>
+                            ref.invalidate(feederStatusProvider(target.number)),
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Refresh status'),
                 ),
-              ),
-            if (timed && !demo) ...[
-              Text('Motor duration: ${_seconds.round()} seconds'),
-              Slider(
-                value: _seconds,
-                min: 1,
-                max: 30,
-                divisions: 29,
-                onChanged: blocked ? null : (v) => setState(() => _seconds = v),
-              ),
             ],
-            const SizedBox(height: 12),
-            FilledButton.icon(
-              onPressed: blocked ? null : () => _send(target),
-              icon: const Icon(Icons.play_arrow),
-              label: Text(
-                _sending
-                    ? 'Sendingâ€¦'
-                    : demo
-                    ? 'Simulate feeding'
-                    : 'Dispense feed',
-              ),
-            ),
-            if (_message != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(_message!),
-              ),
-            if (!demo)
-              TextButton.icon(
-                onPressed: _sending
-                    ? null
-                    : () => ref.invalidate(feederStatusProvider(target.number)),
-                icon: const Icon(Icons.refresh),
-                label: const Text('Refresh status'),
-              ),
-          ],
+          ),
         ),
       ),
     );
@@ -325,6 +418,300 @@ class _FeederControlCardState extends ConsumerState<FeederControlCard> {
     } finally {
       if (mounted) setState(() => _sending = false);
     }
+  }
+}
+
+class _FeederBadge extends StatelessWidget {
+  const _FeederBadge({required this.label, this.positive = false});
+
+  final String label;
+  final bool positive;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+    decoration: BoxDecoration(
+      color: positive ? const Color(0xFFE8F6E9) : const Color(0xFFF1F4F1),
+      borderRadius: BorderRadius.circular(30),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 6,
+          height: 6,
+          decoration: BoxDecoration(
+            color: positive ? const Color(0xFF4BA75B) : const Color(0xFF89988B),
+            shape: BoxShape.circle,
+          ),
+        ),
+        const SizedBox(width: 6),
+        Flexible(
+          child: Text(
+            label,
+            style: TextStyle(
+              color: positive
+                  ? const Color(0xFF287A40)
+                  : const Color(0xFF657469),
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _FeedingProgress extends StatelessWidget {
+  const _FeedingProgress({
+    required this.snapshot,
+    required this.demo,
+    required this.demoBusy,
+    required this.checking,
+  });
+  final FeederSnapshot? snapshot;
+  final bool demo;
+  final bool demoBusy;
+  final bool checking;
+
+  @override
+  Widget build(BuildContext context) {
+    final status = snapshot?.commandStatus;
+    final requested = snapshot?.requestedGrams;
+    final measured = snapshot?.dispensedGrams;
+    final hasTarget = requested != null && requested.isFinite && requested > 0;
+    final hasMeasured = measured != null && measured.isFinite && measured >= 0;
+    final partial = snapshot?.isPartial == true;
+    final label = checking
+        ? 'Checking command'
+        : !demo && snapshot == null
+        ? 'Checking status'
+        : demo
+        ? (demoBusy ? 'Demo feeding' : 'Demo mode')
+        : partial
+        ? 'Partially dispensed'
+        : switch (status) {
+            'pending' => 'Waiting for feeder',
+            'processing' => 'Acknowledged',
+            'done' => 'Last feeding completed',
+            'failed' => 'Failed',
+            _ => 'No feeding command yet',
+          };
+    final progress = hasTarget && hasMeasured
+        ? (measured / requested).clamp(0.0, 1.0)
+        : null;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF6FBF6),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE5F1E6)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              const Text(
+                'FEEDING PROGRESS',
+                style: TextStyle(
+                  color: Color(0xFF718477),
+                  fontSize: 10,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 1,
+                ),
+              ),
+              _FeederBadge(label: label, positive: status == 'done'),
+              if (snapshot?.quantityResult != null)
+                _FeederBadge(
+                  label: snapshot!.quantityResult!,
+                  positive: snapshot!.quantityResult == 'Success',
+                ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.end,
+            spacing: 5,
+            children: [
+              Text(
+                hasMeasured ? measured.toStringAsFixed(0) : '—',
+                style: const TextStyle(
+                  color: Color(0xFF173C27),
+                  fontSize: 28,
+                  height: 1.1,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              Text(
+                '/ ${hasTarget ? requested.toStringAsFixed(0) : '—'} g',
+                style: const TextStyle(
+                  color: Color(0xFF829187),
+                  fontSize: 15,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ],
+          ),
+          if (hasTarget)
+            Text(
+              'Requested: ${requested.toStringAsFixed(0)} g | '
+              'Actual: ${hasMeasured ? measured.toStringAsFixed(0) : 'unknown'} g',
+              style: const TextStyle(fontSize: 12),
+            ),
+          const SizedBox(height: 12),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: LinearProgressIndicator(
+              value: progress ?? 0,
+              minHeight: 7,
+              backgroundColor: const Color(0xFFE2ECE3),
+              color: const Color(0xFF6FBD74),
+              semanticsLabel: progress == null
+                  ? 'Measured progress unavailable'
+                  : 'Measured feeding progress',
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            hasTarget && hasMeasured
+                ? 'Remaining: ${(requested - measured).clamp(0.0, double.infinity).toStringAsFixed(0)} g'
+                : status == 'processing'
+                ? 'Feeder acknowledged. Measured weight is not yet available.'
+                : status == 'pending'
+                ? 'Waiting for the feeder to acknowledge.'
+                : 'Measured weight unavailable',
+            style: const TextStyle(color: Color(0xFF6D8072), fontSize: 12),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _FeederNotice extends StatelessWidget {
+  const _FeederNotice({required this.message});
+  final String message;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 12),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Icon(Icons.info_outline, size: 17, color: Color(0xFF8A7651)),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            message,
+            style: const TextStyle(color: Color(0xFF725F40), fontSize: 12),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _FeederFailure extends StatelessWidget {
+  const _FeederFailure({required this.reason, required this.partial});
+  final String? reason;
+  final bool partial;
+
+  @override
+  Widget build(BuildContext context) {
+    final detail = reason?.trim();
+    final description = switch (detail?.toLowerCase()) {
+      'no feed flow' => 'Feed flow stopped before the target.',
+      'time limit reached' => 'The feeding time limit was reached.',
+      'amount exceeded tolerance' =>
+        'The measured portion exceeded the tolerance.',
+      'motor timing fault' => 'The motor exceeded its allowed run time.',
+      'scale unavailable or unstable' ||
+      'scale unavailable' ||
+      'hx711 missing/saturated' ||
+      'unstable scale' ||
+      'invalid weight' => 'Scale reading unavailable or unstable.',
+      'weight increased during feeding' =>
+        'Hopper weight increased during feeding.',
+      'emergency stop' => 'Feeding was stopped by the controller.',
+      _ => 'The feeder reported a problem. View details for the reason.',
+    };
+    return Container(
+      margin: const EdgeInsets.only(top: 12),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFFAF1),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFF1E4CC)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(
+            Icons.warning_amber_rounded,
+            color: Color(0xFF9B7438),
+            size: 18,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  partial ? 'Portion incomplete' : 'Feeding stopped',
+                  style: const TextStyle(
+                    color: Color(0xFF74572F),
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                Text(
+                  description,
+                  style: const TextStyle(
+                    color: Color(0xFF806C4E),
+                    fontSize: 12,
+                  ),
+                ),
+                if (detail != null && detail.isNotEmpty)
+                  InkWell(
+                    onTap: () => showDialog<void>(
+                      context: context,
+                      builder: (context) => AlertDialog(
+                        title: const Text('Feeder result'),
+                        content: SingleChildScrollView(
+                          child: SelectableText(detail),
+                        ),
+                        actions: [
+                          TextButton(
+                            onPressed: () => Navigator.pop(context),
+                            child: const Text('Close'),
+                          ),
+                        ],
+                      ),
+                    ),
+                    child: const Padding(
+                      padding: EdgeInsets.only(top: 6, bottom: 3),
+                      child: Text(
+                        'View details',
+                        style: TextStyle(
+                          color: Color(0xFF287A40),
+                          fontWeight: FontWeight.w700,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 

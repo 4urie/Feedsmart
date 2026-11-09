@@ -150,6 +150,7 @@ class FeederRepository {
   bool _sameVisibleStatus(FeederSnapshot a, FeederSnapshot b) =>
       a.firmwareVersion == b.firmwareVersion &&
       a.dispensedGrams == b.dispensedGrams &&
+      a.requestedGrams == b.requestedGrams &&
       a.resultReason == b.resultReason &&
       a.deviceName == b.deviceName &&
       a.wifiRssi == b.wifiRssi &&
@@ -216,6 +217,7 @@ class FeederRepository {
     return FeederSnapshot(
       firmwareVersion: device?['firmware_version'] as String?,
       dispensedGrams: (command?['dispensed_grams'] as num?)?.toDouble(),
+      requestedGrams: (command?['grams'] as num?)?.toDouble(),
       resultReason: command?['result_reason'] as String?,
       deviceName: device?['name'] as String?,
       wifiRssi: (device?['wifi_rssi'] as num?)?.toInt(),

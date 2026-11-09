@@ -13,6 +13,20 @@ void main() {
   });
   tearDown(() async => backend.client.dispose());
 
+  test(
+    'reads the requested and measured amounts from the same command',
+    () async {
+      backend.status = 'failed';
+      backend.requestedGrams = 300;
+      backend.dispensedGrams = 267.4;
+      backend.resultReason = 'no feed flow';
+      final snapshot = await repository.fetchStatus(FeederTarget.all.first);
+      expect(snapshot.requestedGrams, 300);
+      expect(snapshot.dispensedGrams, 267.4);
+      expect(snapshot.isPartial, isTrue);
+    },
+  );
+
   test('Feeder 1 requests half a kilo with a fixed safety deadline', () async {
     backend.assignedId = 'feeder1';
     await repository.enqueue(cageId: 'cage', grams: 500);
@@ -70,6 +84,40 @@ void main() {
       expect(backend.inserts.single['grams'], 75);
       expect(backend.inserts.single['status'], 'pending');
       expect(backend.queriedDevices, everyElement('eq.${target.deviceId}'));
+    });
+  }
+
+  for (final feeder in ['feeder_2', 'feeder_3']) {
+    test('$feeder requires updated firmware for measured portions', () async {
+      backend.assignedId = feeder;
+      backend.firmwareVersion = 'single-feeder-cloud-1.2';
+      await expectLater(
+        repository.enqueue(cageId: 'cage', grams: 300),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'message',
+            contains('Update Feeder'),
+          ),
+        ),
+      );
+      backend.calibrated = false;
+      await repository.enqueue(cageId: 'cage', grams: 0, durationSeconds: 5);
+      expect(backend.inserts.single['grams'], 0);
+    });
+
+    test('$feeder exposes the measured quantity outcome', () async {
+      backend.assignedId = feeder;
+      backend.status = 'done';
+      backend.requestedGrams = 300;
+      backend.dispensedGrams = 280;
+      final target = FeederTarget.fromId(feeder)!;
+      expect((await repository.fetchStatus(target)).quantityResult, 'Success');
+      backend.status = 'failed';
+      backend.dispensedGrams = 321;
+      expect((await repository.fetchStatus(target)).quantityResult, 'Overfed');
+      backend.dispensedGrams = null;
+      expect((await repository.fetchStatus(target)).quantityResult, isNull);
     });
   }
 

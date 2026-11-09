@@ -30,6 +30,7 @@ class FeederSnapshot {
   final DateTime? evaluatedAt;
   final String? firmwareVersion;
   final double? dispensedGrams;
+  final double? requestedGrams;
   final String? resultReason;
   final String? deviceName;
   final int? wifiRssi;
@@ -48,6 +49,7 @@ class FeederSnapshot {
     this.evaluatedAt,
     this.firmwareVersion,
     this.dispensedGrams,
+    this.requestedGrams,
     this.resultReason,
     this.deviceName,
     this.wifiRssi,
@@ -69,6 +71,7 @@ class FeederSnapshot {
     evaluatedAt: now,
     firmwareVersion: firmwareVersion,
     dispensedGrams: dispensedGrams,
+    requestedGrams: requestedGrams,
     resultReason: resultReason,
     deviceName: deviceName,
     wifiRssi: wifiRssi,
@@ -122,15 +125,53 @@ class FeederSnapshot {
         return 'Choose the scale position during feeder setup.';
       }
       if (armed != true) return 'Enable feeding on this controller first.';
+      if (calibrated == true && firmwareVersion != 'single-feeder-cloud-1.3') {
+        return 'Update ${target.label} firmware before feeding by amount.';
+      }
     }
     return null;
   }
 
-  String get commandLabel => switch (commandStatus) {
-    'pending' => 'Waiting for feeder',
-    'processing' => 'Feeding',
-    'done' => 'Last feeding completed',
-    'failed' => 'Last feeding failed — check feed supply and scale',
-    _ => 'No feeding command yet',
-  };
+  /// A quantity result is separate from execution faults and unavailable readings.
+  String? get quantityResult {
+    if (commandStatus != 'done' && commandStatus != 'failed') return null;
+    final requested = requestedGrams;
+    final actual = dispensedGrams;
+    if (requested == null ||
+        !requested.isFinite ||
+        requested <= 0 ||
+        actual == null ||
+        !actual.isFinite ||
+        actual < 0) {
+      return null;
+    }
+    if (actual <= 0 || actual < requested - 20) return 'Underfed';
+    if (actual > requested + 20) return 'Overfed';
+    return commandStatus == 'done' ? 'Success' : null;
+  }
+
+  bool get isPartial {
+    final requested = requestedGrams;
+    final dispensed = dispensedGrams;
+    return commandStatus == 'failed' &&
+        (resultReason == 'no feed flow' ||
+            resultReason == 'time limit reached') &&
+        requested != null &&
+        requested.isFinite &&
+        requested > 0 &&
+        dispensed != null &&
+        dispensed.isFinite &&
+        dispensed > 0 &&
+        dispensed < requested;
+  }
+
+  String get commandLabel => isPartial
+      ? 'Partially dispensed'
+      : switch (commandStatus) {
+          'pending' => 'Waiting for feeder',
+          'processing' => 'Feeding',
+          'done' => 'Last feeding completed',
+          'failed' => 'Last feeding failed — check feed supply and scale',
+          _ => 'No feeding command yet',
+        };
 }

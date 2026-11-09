@@ -86,10 +86,14 @@ Deployment order:
    for half a kilogram, and tap **Dispense feed**.
 
 The controller accepts 20-2000 g, checks available feed with a 20 g reserve,
-uses 200 ms pulses (60 ms within 100 g of target), and settles for 400 ms before
-averaging five fresh samples, allowing up to four seconds for slower conversions.
-The motor remains off throughout sampling. A spread above 30 g aborts. Target tolerance is
-10 g; these defaults need commissioning with actual feed and motor flow.
+uses timed adaptive PWM cycles followed by settling and averaging five fresh
+samples, allowing up to four seconds for
+sampling. A settled batch spread above 35 g triggers one fresh retry after 500 ms with the motor
+off. A second unstable batch aborts; missing, stale or invalid samples abort
+without a retry. Stop requests and the overall deadline remain active during
+the retry wait and both sampling attempts. Completion requires measured delivery
+to reach the requested target; permitted tolerance is +/-20 g. These defaults need
+commissioning with actual feed and motor flow.
 It stops on scale failure, added weight, no progress for eight seconds, or a
 target-dependent dispensing deadline: 30 seconds minimum, estimated at 2 g/s
 overall (including motor-off sampling), and capped at 180 seconds. For 250 g
@@ -126,8 +130,97 @@ The sampling task waits up to 500 ms for an HX711 conversion; timeouts print
 DOUT/SCK pin states and saved-setup status. Confirm `Saved scale setup restored`
 after a restart. Persistent timeouts require checking HX711 power,
 common ground, DOUT to GPIO4 and SCK to GPIO15. A separate diagnostic reports
-missing samples versus a weight spread over 30 g. Do not bypass these checks or
+missing samples versus a weight spread over 35 g. Do not bypass these checks or
 retare automatically while food is loaded.
+
+## Adaptive dispensing (Feeder 1)
+
+Remaining grams = requested grams minus measured hopper weight loss. Stage
+selection changes LPWM duty. RPWM stays at zero; both enable pins go low when
+the motor stops. PWM uses an explicit 8-bit
+resolution. The existing PWM frequency is retained. There is no RPM sensor:
+duty is a speed command, not a measured or guaranteed motor RPM.
+
+| Remaining | Stage | PWM / 255 | Operation |
+|---|---|---:|---|
+| >100 g | Fast | 200 | Timed bulk cycle, then settle |
+| >50 through 100 g | Medium | 190 | Short pulses, then settle |
+| 20 through 50 g | Slow | 180 | Short pulses, then settle |
+| >0 and <20 g | Precision | 170–185 | Short pulses, then settle |
+| <=0 g after settling | Target reached | 0 | No new pulse |
+
+These are commissioning defaults, not measured flow or RPM values. Lower duty
+may stall an auger under load; the eight-second no-progress protection remains.
+The 180-second maximum and target-dependent deadlines are unchanged. When more
+than 100 g remains, bulk ON time is 3 seconds plus 10 ms per remaining gram,
+capped at 6 seconds: 200 g starts with 5 seconds and 300 g with 6 seconds.
+After each run the motor stays off for at least 700 ms, then the controller
+checks five fresh readings. If still far from the target, it starts another
+bounded cycle; within 100 g it uses shorter stage pulses. PWM is fixed during each bounded motor window and selected again with
+the driver disabled before the next window. A live reading at
+20 g remaining stops the motor early. Feed can continue falling after power is
+removed; settling and fresh samples measure that loss.
+Near the target, short pulses stop early at 20 g remaining and settled readings
+decide whether another pulse is needed. Sampling latency, vibration, mechanical
+coast and falling feed can cause overshoot; final weight is not guaranteed.
+Delivery more than 20 g above target is still reported as failed with the
+measured amount. Measure the actual amount and tune only after supervised tests.
+
+After two consecutive settled batches without confirmed cumulative progress,
+the controller may add 40 ms to the next pulse. After a third, it may add
+80 ms and increase PWM by 5, with duty capped at 200/255. ON time is capped at
+100 ms when above 0 through 15 g remains, 120 ms above 15 to below 20 g, 200 ms from 20–50 g,
+280 ms above 50–100 g, and 400 ms above 100 g. The normal stage's settling
+period and five-sample stability check always follow each pulse.
+
+During a bulk run, five fresh readings are checked against the straight-line
+trend between the first and last sample. A deviation above 35 g aborts feeding.
+This permits a steady falling hopper weight but can still flag uneven flow or
+vibration. It cannot detect every sensor fault, including a consistent drift;
+check its behavior with actual hardware before relying on it.
+Progress is confirmed when two consecutive valid batches show more than 5 g
+cumulative loss since the last confirmed point, and the second has not fallen
+back more than 2 g from the first. One isolated change will not reset the
+eight-second watchdog. A possible progress confirmation temporarily holds the
+boost at zero; confirmed progress resets it. Serial output shows the boost,
+slow-cycle count and confirmation status. With a 35 g stability-spread limit,
+these thresholds do not prove that small changes are real feed flow. A false
+progress indication remains possible; the overall runtime deadline still
+applies. Do not use the boost as evidence that an auger blockage is clear.
+The eight-second no-progress deadline can be reached before both boost levels
+are tried when measurements are slow; it is not extended for boosting.
+
+The HX711 now has its own task, separate from MLX I2C reads and periodic output.
+Missing conversions, saturated readings and stale samples remain faults;
+unstable batches are rejected, not filtered away. Calibration and the existing
+local stability setting are unchanged. Each cycle logs stage, PWM, requested
+and actual ON time, minimum settling and total OFF time, hopper weight,
+dispensed grams and remaining grams (negative remaining means overshoot).
+Failed measurements are logged as unknown.
+
+The driver enable pins are disabled at each stop. PWM is configured only
+while the driver is disabled before the next window.
+The firmware logs owner-loop, actual enable-pin and stop-call durations
+separately and aborts further dispensing if actual ON time exceeds its planned
+bound by more than 100 ms or the stop call takes more than 100 ms.
+The bulk cycle also checks its planned run and stop-call durations; the overall
+dispensing deadline remains active while the motor runs.
+This software check runs after a stop attempt: scheduler stalls or a blocked
+driver call can still cause an extended pulse, so it is not an independent
+hardware cutoff. Investigate any `Motor timing fault` before further operation.
+An instantaneous hopper-weight fault now logs its actual reading and baseline.
+
+Serial `stop` latches a software stop request. The active motor loop checks it
+every 5 ms after it is parsed; sampling and settling also check it. Serial input
+is serviced by the HX711 task. Send `resume` only after the active portion has
+stopped to allow new requests; it does not resume the interrupted portion. The
+latch is RAM-only and resets on reboot. This is not a physical emergency cutoff
+or an app stop button. Feeder 1 previously had no Serial stop command.
+
+Hardware validation: **NOT RUN**. Before unattended use, collect and separately
+weigh test portions crossing all four stages, compare measured/actual grams,
+check delayed falling feed and low-duty stalls, and exercise stop during ON,
+settling and sampling. Verify sensor loss and no-flow still stop the motor.
 
 ## Persistent scale setup (Feeder 1 only)
 
@@ -162,3 +255,74 @@ ESP32 flash/NVS removes saved settings and requires empty-hopper setup again.
 Validation: native record restore/corruption tests and targeted app tests run
 locally. Physical power-cycle, interrupted-save, and dispensing checks are
 **NOT RUN**: no hardware was operated. Verify these before farm deployment.
+
+## Tolerance-based custom quantities
+
+Feeder 1 accepts whole-gram requests from 20 to 2000 g using the existing
+Supabase command queue and HX711 hopper scale. Dispensed grams are initial
+hopper weight minus settled current hopper weight. The default tolerance is
+**+/-20 g**: 300 g accepts 280 through 320 g, inclusively. A positive measured
+loss is required, including for the minimum 20 g request.
+
+The live threshold cuts power at the lower tolerance boundary to leave room
+for falling feed. Motor-off settling and five fresh stable samples determine
+the final quantity. Below the boundary, bounded small pulses and remeasurement
+continue; inside the band, no further pulse runs; above it, feeding fails as
+Overfed. Existing stale/unstable sensor, no-flow/jam, emergency-stop and total
+time limits remain active. Execution faults cannot become Success merely
+because a previous measurement was inside the band.
+
+Apply `supabase/tolerance_feed_quantities.sql` after the existing portion
+migration. The app displays requested/actual grams and Success, Underfed or
+Overfed when a final measurement supports that result. Faults with unknown
+weight remain failed with no invented measurement. Feeders 2 and 3 retain
+their existing managed-scale/timed firmware controls.
+
+Hardware acceptance: **NOT RUN** (no hardware operated). Separately weigh
+300, 500 and 1000 g portions, check falling-feed overshoot, and verify blocked
+auger, disconnected HX711 and timeout shutdown before deployment. Pulse and
+settling durations depend on the actual auger and must be commissioned.
+
+## Independent motor deadline cutoff
+
+The previous owner loop stopped the motor itself. Its motor-on Serial writes
+could wait for the UART buffer/lock; a delayed loop consequently extended ON
+time. A reported 6000/6489 ms window proves lateness, but does not by itself
+identify the specific blocked call. Command HTTP and claim mutex waits finish
+before dispensing; background TLS, sensor tasks and shared Serial output can
+still contend for CPU/locks. No hardware trace was available to attribute the
+reported 489 ms stall to one operation.
+
+The `motor-cutoff` FreeRTOS task runs on core 1 at priority
+`configMAX_PRIORITIES - 2`, checks every scheduler tick and directly disables
+both driver enable pins at the window deadline. It never waits on a semaphore,
+prints, reads HX711, calls PWM or performs HTTP. Short spinlocks synchronize
+GPIO state and sensor snapshots; they are acquired separately. PWM setup is
+performed only while disabled. Unused unguarded timed/test motor helpers were
+removed so every feeding start uses the cutoff window.
+
+The task also stops on the lower tolerance boundary, stale/invalid samples,
+hopper weight faults, no confirmed flow for 8 s, total dispensing deadline,
+and the Serial stop latch. Motor-off settling and stable five-sample checks
+still decide completion and controlled correction pulses. A normal completed
+window does not fail merely because the owner loop resumes late. The original
+100 ms actual-window/stop-call timing safeguard is unchanged; a late cutoff
+latches a fault and prevents further windows during that portion. Driver pins
+are disabled before diagnostic output, result serialization or persistence.
+Unknown final measurements are printed as `actual weight unknown` and sent as
+JSON `null`, never as a numeric NaN or an invented measured quantity.
+
+Diagnostics distinguish planned duration, actual enable-pin ON time, owner
+elapsed time and stop-call time. Since-boot maxima report PWM setup latency
+(per slow setup), HX711 read time, TLS mutex wait, network lock hold time,
+sensor snapshot lock/copy time and motor-owner loop gaps. The network metric
+includes HTTP/TLS and response handling while holding the lock. Correlate these
+with the existing command poll/claim request durations; they do not claim that
+a simultaneous network operation necessarily caused a motor delay.
+
+Native cutoff policy tests cover deadline cutoff despite a stalled owner,
+actual overruns, tolerance cutoff, no flow, invalid/stale scale, emergency
+stop, total deadline and millis rollover. Physical timing under blocked UART,
+TLS load, disconnected scale and a jammed auger: **NOT RUN**. No task-based
+cutoff can run while interrupts/scheduling are globally disabled; verify
+enable-pin timing on the installed hardware before unattended use.

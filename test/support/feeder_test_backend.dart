@@ -7,12 +7,15 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 /// A local HTTP double. No test requests reach Supabase or physical devices.
 class FeederTestBackend {
   String? assignedId = 'feeder_3';
-  String firmwareVersion = 'feedsmart-weight-1.0';
+  String? firmwareVersion;
   bool online = true;
   bool calibrated = true;
   bool armed = true;
   String mode = 'hopper';
   String? status;
+  int? requestedGrams;
+  double? dispensedGrams;
+  String? resultReason;
   bool statusFails = false;
   final inserts = <Map<String, dynamic>>[];
   final queriedDevices = <String>[];
@@ -73,7 +76,11 @@ class FeederTestBackend {
               .subtract(Duration(minutes: online ? 0 : 10))
               .toUtc()
               .toIso8601String(),
-          'firmware_version': firmwareVersion,
+          'firmware_version':
+              firmwareVersion ??
+              (assignedId == 'feeder1' || assignedId == 'feeder_1'
+                  ? 'feedsmart-weight-1.0'
+                  : 'single-feeder-cloud-1.3'),
           'armed': armed,
           'calibrated': calibrated,
           'scale_mode': mode,
@@ -94,6 +101,9 @@ class FeederTestBackend {
       return json([
         {
           'status': status,
+          'grams': requestedGrams,
+          'dispensed_grams': dispensedGrams,
+          'result_reason': resultReason,
           'created_at': DateTime.now().toUtc().toIso8601String(),
         },
       ]);

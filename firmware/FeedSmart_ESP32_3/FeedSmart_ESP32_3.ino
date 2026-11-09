@@ -24,6 +24,7 @@ WifiFallback wifiFallback;
 #include <math.h>
 #include <time.h>
 #include "config.h"
+#include "portion_policy.h"
 
 // One feeder per ESP32. Index 0 is FEEDER_NUMBER from config.h.
 // GPIO numbers, not header positions.
@@ -56,7 +57,13 @@ int samples = 0;
 double total = 0;
 float lowest = 0, highest = 0;
 String cloudId;
-String pendingStatus;
+String pendingResult;
+bool measuredValid = false;
+portMUX_TYPE motorMux = portMUX_INITIALIZER_UNLOCKED;
+bool motorWindowActive = false;
+bool motorWindowTimingFault = false;
+uint32_t motorWindowAt = 0, motorWindowMs = 0, motorWindowStoppedAt = 0;
+TaskHandle_t motorCutoffHandle = nullptr;
 bool cloudReady = false;
 String controlBootId;
 unsigned long lastPoll = 0;
@@ -72,12 +79,63 @@ class CloudRequestLock {
 
 String key(const char* prefix, int i) { return String(prefix) + String(i); }
 
+// The cutoff task only disables the driver GPIO. It never waits for the
+// network, Serial, HX711, Preferences, or the LEDC driver.
+void motorCutoffTask(void*) {
+  for (;;) {
+    portENTER_CRITICAL(&motorMux);
+    const uint32_t now = millis();
+    if (motorWindowActive && managed_portion::deadlineReached(now, motorWindowAt, motorWindowMs)) {
+      digitalWrite(ENABLE[0], LOW);
+      motorWindowStoppedAt = millis();
+      motorWindowActive = false;
+      if (managed_portion::timingFault(motorWindowStoppedAt - motorWindowAt, motorWindowMs))
+        motorWindowTimingFault = true;
+    }
+    portEXIT_CRITICAL(&motorMux);
+    vTaskDelay(1);
+  }
+}
+
 void motorsOff() {
+  portENTER_CRITICAL(&motorMux);
+  for (int i = 0; i < FEEDER_COUNT; ++i) digitalWrite(ENABLE[i], LOW);
+  if (motorWindowActive) motorWindowStoppedAt = millis();
+  motorWindowActive = false;
+  portEXIT_CRITICAL(&motorMux);
   for (int i = 0; i < FEEDER_COUNT; ++i) {
-    digitalWrite(ENABLE[i], LOW);
     if (pwmReady) ledcWrite(DRIVE_PWM[i], 0);
     digitalWrite(INACTIVE_PWM[i], LOW);
   }
+}
+
+bool startMotorWindow(int i, uint32_t duration) {
+  motorsOff();
+  if (!motorCutoffHandle || !duration || !ledcWrite(DRIVE_PWM[i], MOTOR_PWM)) return false;
+  portENTER_CRITICAL(&motorMux);
+  motorWindowAt = millis();
+  motorWindowStoppedAt = motorWindowAt;
+  motorWindowMs = duration;
+  motorWindowTimingFault = false;
+  motorWindowActive = true;
+  digitalWrite(ENABLE[i], HIGH);
+  portEXIT_CRITICAL(&motorMux);
+  return true;
+}
+
+bool motorWindowRunning() {
+  portENTER_CRITICAL(&motorMux);
+  const bool running = motorWindowActive;
+  portEXIT_CRITICAL(&motorMux);
+  return running;
+}
+
+bool motorTimingFault() {
+  portENTER_CRITICAL(&motorMux);
+  const bool fault = motorWindowTimingFault ||
+    managed_portion::timingFault(motorWindowStoppedAt - motorWindowAt, motorWindowMs);
+  portEXIT_CRITICAL(&motorMux);
+  return fault;
 }
 
 void resetSamples() {
@@ -95,20 +153,33 @@ bool readRaw(int i, long& raw) {
 
 void finish(bool success, const char* reason) {
   motorsOff();
-  Serial.printf("Feeder %d: %s; measured %.1f g; %s\n",
-                FEEDER_NUMBER, success ? "DONE" : "FAILED", delivered, reason);
+  const unsigned long elapsed = millis() - started;
+  if (measuredValid && isfinite(delivered) && delivered >= 0)
+    Serial.printf("Feeder %d: %s; measured %.1f g; %s\n",
+                  FEEDER_NUMBER, success ? "DONE" : "FAILED", delivered, reason);
+  else Serial.printf("Feeder %d: %s; actual weight unknown; %s\n",
+                     FEEDER_NUMBER, success ? "DONE" : "FAILED", reason);
   phase = IDLE;
   active = -1;
   if (cloudId.length()) {
-    pendingStatus = success ? "done" : "failed";
-    prefs.putString("result", pendingStatus);
+    JsonDocument result;
+    result["status"] = success ? "done" : "failed";
+    result["result_reason"] = reason;
+    result["actual_duration_seconds"] = elapsed / 1000.0;
+    if (measuredValid && isfinite(delivered) && delivered >= 0)
+      result["dispensed_grams"] = delivered;
+    else result["dispensed_grams"] = nullptr;
+    pendingResult = "";
+    serializeJson(result, pendingResult);
+    if (prefs.putString("result", pendingResult) == 0)
+      Serial.println("Result persistence failed; the saved restart outcome remains a failure.");
   }
 }
 
 bool validRequest(int i, float grams) {
   return armed && pwmReady && phase == IDLE && i >= 0 && i < FEEDER_COUNT &&
          tared[i] && isfinite(factor[i]) && fabsf(factor[i]) > 0.001f &&
-         direction[i] != 0 && isfinite(grams) && grams >= 20 &&
+         (direction[i] == -1 || direction[i] == 1) && isfinite(grams) && grams >= 20 &&
          grams <= MAX_PORTION_G;
 }
 
@@ -116,6 +187,7 @@ void beginFeed(int i, float grams) {
   active = i;
   target = grams;
   delivered = progress = 0;
+  measuredValid = false;
   started = phaseAt = progressAt = lastSampleAt = millis();
   resetSamples();
   phase = BASELINE;
@@ -131,26 +203,26 @@ void beginTimedFeed(int i, float seconds) {
   motorsOff();
   active = i;
   delivered = 0;
+  measuredValid = false;
   timedRunMs = static_cast<unsigned long>(seconds * 1000);
-  digitalWrite(ENABLE[i], HIGH);
-  if (!ledcWrite(DRIVE_PWM[i], MOTOR_PWM)) {
-    finish(false, "PWM write failed");
+  started = millis();
+  if (!startMotorWindow(i, timedRunMs)) {
+    finish(false, "motor start failed");
     return;
   }
   phase = JOG;
-  started = phaseAt = millis();
+  phaseAt = motorWindowAt;
   Serial.printf("Feeder %d: timed dispense for %lu ms (grams unmeasured)\n", FEEDER_NUMBER, timedRunMs);
 }
 
 void startPulse() {
-  motorsOff();
-  pulseMs = target - delivered > 100 ? 350 : 80;
-  digitalWrite(ENABLE[active], HIGH);
-  if (!ledcWrite(DRIVE_PWM[active], MOTOR_PWM)) {
-    finish(false, "PWM write failed");
+  measuredValid = false; // A motor-on interval invalidates the last settled weight.
+  pulseMs = managed_portion::pulseDurationMs(target - delivered);
+  if (!startMotorWindow(active, pulseMs)) {
+    finish(false, "motor start failed");
     return;
   }
-  phaseAt = millis();
+  phaseAt = motorWindowAt;
   phase = PULSE;
 }
 
@@ -158,20 +230,40 @@ void updateFeed() {
   if (phase == IDLE) return;
   const unsigned long now = millis();
   if (phase == JOG) {
-    if (now - phaseAt >= timedRunMs) finish(true, "timed motor run complete");
+    if (!motorWindowRunning() || managed_portion::deadlineReached(now, phaseAt, timedRunMs)) {
+      motorsOff();
+      if (motorTimingFault()) finish(false, "motor timing fault");
+      else finish(true, "timed motor run complete");
+    }
     return;
   }
-  if (now - started >= MAX_FEED_MS) { finish(false, "time limit"); return; }
-  if (phase == PULSE && now - phaseAt >= pulseMs) {
+  if (now - started >= MAX_FEED_MS) { finish(false, "time limit reached"); return; }
+  if (phase == PULSE && (!motorWindowRunning() ||
+      managed_portion::deadlineReached(now, phaseAt, pulseMs))) {
     motorsOff();
+    if (motorTimingFault()) { finish(false, "motor timing fault"); return; }
     phase = SETTLING;
-    phaseAt = now;
+    phaseAt = millis();
+    return;
   }
   // Drain readings during vibration/settling so the next window is fresh.
   long raw;
   const bool ready = readRaw(active, raw);
   if (ready) lastSampleAt = now;
   if (now - lastSampleAt > 1500) { finish(false, "HX711 missing/saturated"); return; }
+  if (phase == PULSE && ready) {
+    const float live = (double(raw) - offset[active]) / factor[active];
+    if (!isfinite(live)) { finish(false, "invalid weight"); return; }
+    const float liveDelivered = managed_portion::delivered(baseline, live, direction[active]);
+    if (liveDelivered < -20) { finish(false, "weight moved in wrong direction"); return; }
+    if (managed_portion::classify(liveDelivered, target) != managed_portion::Outcome::underfed) {
+      motorsOff();
+      if (motorTimingFault()) { finish(false, "motor timing fault"); return; }
+      phase = SETTLING;
+      phaseAt = millis();
+      return;
+    }
+  }
   if (phase == SETTLING) {
     if (now - phaseAt >= 700) {
       resetSamples();
@@ -202,12 +294,16 @@ void updateFeed() {
     startPulse();
     return;
   }
-  delivered = direction[active] * (average - baseline);
+  delivered = managed_portion::delivered(baseline, average, direction[active]);
   if (delivered < -20) { finish(false, "weight moved in wrong direction"); return; }
-  if (delivered > target + fmaxf(50, target * 0.15f)) {
-    finish(false, "overshoot: shorten pulses/check scale"); return;
+  if (delivered < 0) delivered = 0; // Minor sensor noise is not negative feed.
+  measuredValid = true;
+  const auto outcome = managed_portion::classify(delivered, target);
+  if (outcome == managed_portion::Outcome::overfed) {
+    finish(false, "amount exceeded tolerance"); return;
   }
-  if (delivered >= target - TARGET_TOLERANCE_G) { finish(true, "target reached"); return; }
+  if (outcome == managed_portion::Outcome::success) { finish(true, "target reached"); return; }
+  if (outcome == managed_portion::Outcome::unknown) { measuredValid = false; finish(false, "invalid weight"); return; }
   if (delivered >= progress + 5) { progress = delivered; progressAt = now; }
   if (now - progressAt > 8000) { finish(false, "no feed flow"); return; }
   startPulse();
@@ -228,6 +324,10 @@ bool averageRaw(int i, double& average) {
 
 void handleLine(String line) {
   line.trim();
+  if (phase != IDLE && line != "stop") {
+    Serial.println("Busy. Use stop.");
+    return;
+  }
   if (line == "status") {
     Serial.printf("%s / %s: WiFi %s, cloud %s, feeding %s, scale %s, mode %s\n",
       DEVICE_ID, FEEDER_ID,
@@ -277,14 +377,7 @@ void handleLine(String line) {
   }
   if (!strcmp(command, "jog")) {
     if (!armed || !pwmReady || cloudId.length()) { Serial.println("Jog rejected: arm first; resolve pending cloud result."); return; }
-    motorsOff();
-    active = i;
-    delivered = 0;
-    digitalWrite(ENABLE[i], HIGH);
-    if (!ledcWrite(DRIVE_PWM[i], MOTOR_PWM)) { finish(false, "PWM write failed"); return; }
-    phase = JOG;
-    phaseAt = millis();
-    timedRunMs = JOG_DURATION_MS;
+    beginTimedFeed(i, JOG_DURATION_MS / 1000.0f);
     Serial.printf("Feeder %d: jogging for %lu ms. Send stop to end early.\n", feeder, JOG_DURATION_MS);
     return;
   }
@@ -401,7 +494,7 @@ void heartbeatTask(void*) {
     body["armed"] = state.armed;
     body["calibrated"] = state.calibrated;
     body["scale_mode"] = state.direction == -1 ? "hopper" : state.direction == 1 ? "tray" : "unset";
-    body["firmware_version"] = "single-feeder-cloud-1.2";
+    body["firmware_version"] = "single-feeder-cloud-1.3";
     String payload;
     serializeJson(body, payload);
     int heartbeatCode = request("POST", "devices?on_conflict=device_id", payload, response,
@@ -473,7 +566,13 @@ void serviceCloud() {
   if (cloudId.length()) {
     // Retried after network failure; never rerun a claimed command.
     JsonDocument body;
-    body["status"] = pendingStatus;
+    if (deserializeJson(body, pendingResult) || !body.is<JsonObject>()) {
+      body.clear();
+      body["status"] = pendingResult == "done" ? "done" : "failed";
+      body["result_reason"] = pendingResult == "done"
+        ? "legacy unmeasured result" : "controller restarted before result was saved";
+      body["dispensed_grams"] = nullptr;
+    }
     body["handled_at"] = utcNow();
     String payload;
     serializeJson(body, payload);
@@ -484,7 +583,7 @@ void serviceCloud() {
       prefs.remove("command");
       prefs.remove("result");
       cloudId = "";
-      pendingStatus = "";
+      pendingResult = "";
     }
     return;
   }
@@ -512,16 +611,21 @@ void serviceCloud() {
   JsonDocument claimed;
   if (code != 200 || deserializeJson(claimed, response) || !claimed.is<JsonArray>() || claimed.size() != 1) return;
   // Save a failure outcome BEFORE running. A restart aborts instead of repeating.
-  if (prefs.putString("result", "failed") == 0 || prefs.putString("command", idString) == 0) {
+  const String restartResult = "{\"status\":\"failed\",\"result_reason\":\"controller restarted before result was saved\",\"dispensed_grams\":null}";
+  if (prefs.putString("result", restartResult) == 0 || prefs.putString("command", idString) == 0) {
     Serial.println("NVS failure; command left processing; inspect manually."); armed = false; return;
   }
   cloudId = idString;
-  pendingStatus = "failed";
+  pendingResult = restartResult;
   if (valid) {
     if (timed) beginTimedFeed(i, seconds);
     else beginFeed(i, grams);
   }
-  else Serial.println("Cloud command rejected: feeder ID, amount or calibration/mode invalid.");
+  else {
+    measuredValid = false;
+    started = millis();
+    finish(false, "feeder assignment, amount or scale setup invalid");
+  }
 }
 
 void setup() {
@@ -534,6 +638,11 @@ void setup() {
     if (!ledcAttach(DRIVE_PWM[i], 1000, 8)) pwmReady = false;
   }
   motorsOff();
+  if (xTaskCreatePinnedToCore(motorCutoffTask, "motor-cutoff", 3072, nullptr,
+        configMAX_PRIORITIES - 2, &motorCutoffHandle, 1) != pdPASS) {
+    pwmReady = false;
+    Serial.println("Motor cutoff task unavailable; feeding disabled.");
+  }
   wifiProvisioning.checkBootButton(3, WIFI_SETUP_PASSWORD);
   if (!prefs.begin(NVS_NAMESPACE, false)) { pwmReady = false; Serial.println("NVS unavailable; feeding disabled."); }
   for (int i = 0; i < FEEDER_COUNT; ++i) {
@@ -544,7 +653,7 @@ void setup() {
     direction[i] = prefs.getInt(key("mode", i).c_str(), 0);
   }
   cloudId = prefs.getString("command", "");
-  pendingStatus = prefs.getString("result", "failed");
+  pendingResult = prefs.getString("result", "failed");
   static String provisionedSsid, provisionedPassword;
   wifiProvisioning.load(provisionedSsid, provisionedPassword);
   const char* primarySsid = provisionedSsid.length() ? provisionedSsid.c_str() : WIFI_SSID;

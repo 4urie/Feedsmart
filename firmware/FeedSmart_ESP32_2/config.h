@@ -26,5 +26,5 @@ static_assert(JOG_DURATION_MS > 0 && JOG_DURATION_MS <= MAX_FEED_MS,
               "Jog duration must be positive and within MAX_FEED_MS.");
 constexpr float MAX_PORTION_G = 2000.0f;
 constexpr float STABLE_SPREAD_G = 5.0f;
-constexpr float TARGET_TOLERANCE_G = 5.0f;
+
 constexpr int MOTOR_PWM = 180; // 0..255; tune under load.

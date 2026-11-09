@@ -7,6 +7,8 @@ import '../../../features/cages/domain/cage.dart';
 import '../../../features/iot/iot_providers.dart';
 import '../../../shared/widgets/empty_state.dart';
 import '../../sensors/presentation/shared_water_card.dart';
+import '../../feeding/domain/feeder_target.dart';
+import 'feeder1_level.dart';
 
 class CagesScreen extends ConsumerStatefulWidget {
   const CagesScreen({super.key});
@@ -23,6 +25,7 @@ class _CagesScreenState extends ConsumerState<CagesScreen> {
     final cages = allCages.where((c) => c.isArchived == showArchived).toList();
     final cagesNotifier = ref.read(cagesNotifierProvider.notifier);
     final sensorAsync = ref.watch(sensorReadingProvider);
+    final feeder1Weight = ref.watch(feedCurrentProvider);
 
     return Scaffold(
       appBar: AppBar(
@@ -86,6 +89,11 @@ class _CagesScreenState extends ConsumerState<CagesScreen> {
                     : _CageCard(
                         cage: cages[i - 1],
                         feedLevel: reading.feedLevel,
+                        feeder1Kg: currentFeeder1Weight(
+                          feeder1Weight.valueOrNull,
+                          DateTime.now(),
+                        ),
+                        feeder1Loading: feeder1Weight.isLoading,
                         onTap: () =>
                             context.push('/app/cages/${cages[i - 1].id}'),
                       ),
@@ -98,11 +106,15 @@ class _CagesScreenState extends ConsumerState<CagesScreen> {
 class _CageCard extends StatelessWidget {
   final Cage cage;
   final double feedLevel;
+  final double? feeder1Kg;
+  final bool feeder1Loading;
   final VoidCallback onTap;
 
   const _CageCard({
     required this.cage,
     required this.feedLevel,
+    required this.feeder1Kg,
+    required this.feeder1Loading,
     required this.onTap,
   });
 
@@ -118,6 +130,12 @@ class _CageCard extends StatelessWidget {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final occColor = _occupancyColor();
+    final usesFeeder1 = FeederTarget.fromId(cage.feederId)?.number == 1;
+    final feederAssigned = FeederTarget.fromId(cage.feederId) != null;
+    final weight = feeder1Kg;
+    final actualLevel = weight == null
+        ? null
+        : (weight / feeder1FeedCapacityKg * 100).clamp(0.0, 100.0);
 
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
@@ -199,11 +217,22 @@ class _CageCard extends StatelessWidget {
                 children: [
                   _MiniStat(
                     icon: Icons.grass,
-                    color: feedLevel < 25
+                    color:
+                        !feederAssigned ||
+                            (usesFeeder1 ? actualLevel : feedLevel) == null
+                        ? cs.onSurfaceVariant
+                        : (usesFeeder1 ? actualLevel! : feedLevel) < 25 ||
+                              (usesFeeder1 && weight! > feeder1FeedCapacityKg)
                         ? Colors.red.shade600
                         : Colors.green.shade600,
                     label: 'Feed',
-                    value: '${feedLevel.toStringAsFixed(0)}%',
+                    value: !feederAssigned
+                        ? 'Not assigned'
+                        : usesFeeder1
+                        ? weight == null
+                              ? (feeder1Loading ? 'Checking...' : 'Unavailable')
+                              : '${weight.toStringAsFixed(2)} / 9 kg (${actualLevel!.toStringAsFixed(0)}%)'
+                        : '${feedLevel.toStringAsFixed(0)}%',
                   ),
                 ],
               ),
