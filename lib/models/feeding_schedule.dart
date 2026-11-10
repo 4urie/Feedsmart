@@ -10,6 +10,8 @@ class FeedingSchedule {
   final double durationSeconds;
   final bool enabled;
   final DateTime? lastTriggeredAt;
+  final String? lastRunStatus;
+  final String? lastRunReason;
 
   const FeedingSchedule({
     required this.id,
@@ -21,6 +23,8 @@ class FeedingSchedule {
     required this.durationSeconds,
     required this.enabled,
     this.lastTriggeredAt,
+    this.lastRunStatus,
+    this.lastRunReason,
   });
 
   TimeOfDay get timeOfDay => TimeOfDay(hour: hour, minute: minute);
@@ -52,20 +56,22 @@ class FeedingSchedule {
       lastTriggeredAt: clearLastTriggeredAt
           ? null
           : lastTriggeredAt ?? this.lastTriggeredAt,
+      lastRunStatus: lastRunStatus,
+      lastRunReason: lastRunReason,
     );
   }
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'name': name,
-        'cageId': cageId,
-        'hour': hour,
-        'minute': minute,
-        'grams': grams,
-        'durationSeconds': durationSeconds,
-        'enabled': enabled,
-        'lastTriggeredAt': lastTriggeredAt?.toIso8601String(),
-      };
+    'id': id,
+    'name': name,
+    'cageId': cageId,
+    'hour': hour,
+    'minute': minute,
+    'grams': grams,
+    'durationSeconds': durationSeconds,
+    'enabled': enabled,
+    'lastTriggeredAt': lastTriggeredAt?.toIso8601String(),
+  };
 
   factory FeedingSchedule.fromJson(Map<String, dynamic> json) {
     return FeedingSchedule(

@@ -198,6 +198,8 @@ class MockIotService extends ChangeNotifier {
   }
 
   Future<void> _checkScheduledFeedings() async {
+    // Cloud schedules belong to the database worker, never a phone timer.
+    if (SupabaseConfig.client != null) return;
     if (_checkingSchedules || _motorOn || _feedingSchedules.isEmpty) return;
     _checkingSchedules = true;
     try {

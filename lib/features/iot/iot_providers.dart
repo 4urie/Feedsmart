@@ -1,3 +1,4 @@
+import '../feeding/data/feeding_schedule_repository.dart';
 import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../models/sensor_reading.dart';
@@ -531,43 +532,19 @@ final feedHistoryProvider = StreamProvider.autoDispose<List<FeedWeight>>((ref) {
   });
 });
 
-/// Latest feeding schedules from Supabase.
-final feedingSchedulesProvider = StreamProvider.autoDispose<List<FeedingSchedule>>((
-  ref,
-) {
-  return Stream.periodic(const Duration(seconds: 30)).asyncMap((_) async {
-    final client = SupabaseConfig.client;
-    if (client == null) return const [];
-
-    try {
-      final List<dynamic> rows = await client
-          .from('feeding_schedules')
-          .select(
-            'id, name, cage_id, hour, minute, grams, duration_seconds, enabled, last_triggered_at',
-          )
-          .order('created_at', ascending: false)
-          .limit(100);
-
-      return rows.map((row) => Map<String, dynamic>.from(row as Map)).map((
-        row,
-      ) {
-        return FeedingSchedule(
-          id: row['id'].toString(),
-          name: row['name']?.toString() ?? 'Scheduled Feed',
-          cageId: row['cage_id']?.toString() ?? 'cage1',
-          hour: _toDouble(row['hour']).toInt(),
-          minute: _toDouble(row['minute']).toInt(),
-          grams: _toDouble(row['grams']).toInt(),
-          durationSeconds: _toDouble(row['duration_seconds']),
-          enabled: row['enabled'] as bool? ?? true,
-          lastTriggeredAt: _parseDate(row['last_triggered_at']),
-        );
-      }).toList();
-    } catch (_) {
-      return const [];
-    }
-  });
-});
+/// Cloud schedules load immediately; failures stay visible instead of falling back to local data.
+final feedingSchedulesProvider =
+    StreamProvider.autoDispose<List<FeedingSchedule>>((ref) async* {
+      final repository = ref.watch(feedingScheduleRepositoryProvider);
+      if (repository == null) {
+        yield const [];
+        return;
+      }
+      yield await repository.fetch();
+      yield* Stream.periodic(
+        const Duration(seconds: 15),
+      ).asyncMap((_) => repository.fetch());
+    });
 
 /// Latest feeding logs from Supabase.
 final feedingLogsProvider = StreamProvider.autoDispose<List<FeedingLogEntry>>((

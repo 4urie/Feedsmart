@@ -201,3 +201,13 @@ Feeders 1, 2, and 3. Feeder 2 and 3 report a fresh calibrated hopper sample
 while idle; a tray scale, missing/stale sample, or operation in progress is
 shown as unavailable. Update the app and both controller sketches after the
 migration. No database or physical device is changed by this file alone.
+
+### Functional daily feeding schedules
+
+After the existing cage-archive, three-feeder, portion/tolerance and feeder
+enable/control migrations, apply `feeding_schedule_dispatch.sql`, then enable
+Supabase Cron and apply `feeding_schedule_cron.sql`. Update the app afterward.
+The database dispatches daily UTC+8 schedules without requiring the phone app
+to remain open; the controller must be online and ready at the selected time.
+See [feeding schedule setup and verification](../docs/hardware/feeding-schedules.md)
+for prerequisites, skipped runs, command expiry, pausing and demo behavior.

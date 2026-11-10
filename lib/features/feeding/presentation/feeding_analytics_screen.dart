@@ -1,8 +1,11 @@
 import 'package:feedsmart/shared/widgets/farm_art.dart';
 import 'dart:async';
+import 'dart:math';
 import 'feeder_control_card.dart';
 
-import 'package:fl_chart/fl_chart.dart';
+import '../data/feeding_schedule_repository.dart';
+import '../../auth/presentation/auth_providers.dart';
+import '../../auth/domain/user_permission.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -14,7 +17,6 @@ import '../../../features/cages/domain/cage.dart';
 import '../../../models/feeding_schedule.dart';
 import '../../../models/feed_weight.dart';
 import '../../../models/daily_consumption.dart';
-import '../../../services/mock_iot_service.dart';
 
 class FeedingAnalyticsScreen extends ConsumerWidget {
   const FeedingAnalyticsScreen({super.key});
@@ -70,9 +72,42 @@ class FeedingAnalyticsScreen extends ConsumerWidget {
     final history = feedHistoryAsync.value?.isNotEmpty == true
         ? _dailyFromHistory(feedHistoryAsync.value!)
         : service.penConsumptionHistory;
-    final feedingSchedules = feedingSchedulesAsync.value?.isNotEmpty == true
-        ? feedingSchedulesAsync.value!
+    final scheduleRepository = ref.watch(feedingScheduleRepositoryProvider);
+    final cloudSchedules = scheduleRepository != null;
+    final canManage =
+        ref.watch(currentUserProvider)?.can(UserPermission.manageFeeding) ==
+        true;
+    final feedingSchedules = cloudSchedules
+        ? feedingSchedulesAsync.valueOrNull ?? const <FeedingSchedule>[]
         : service.feedingSchedules;
+    Future<void> saveSchedule(FeedingSchedule schedule) async {
+      if (!canManage) {
+        throw const FormatException(
+          'Your account cannot manage feeding schedules.',
+        );
+      }
+      if (scheduleRepository == null) {
+        await service.upsertFeedingSchedule(schedule);
+      } else {
+        await scheduleRepository.save(schedule);
+        if (context.mounted) ref.invalidate(feedingSchedulesProvider);
+      }
+    }
+
+    Future<void> deleteSchedule(String id) async {
+      if (!canManage) {
+        throw const FormatException(
+          'Your account cannot manage feeding schedules.',
+        );
+      }
+      if (scheduleRepository == null) {
+        await service.deleteFeedingSchedule(id);
+      } else {
+        await scheduleRepository.delete(id);
+        if (context.mounted) ref.invalidate(feedingSchedulesProvider);
+      }
+    }
+
     final feedingLogs = feedingLogsAsync.value?.isNotEmpty == true
         ? feedingLogsAsync.value!
         : service.feedingLogs;
@@ -147,26 +182,6 @@ class FeedingAnalyticsScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 14),
 
-          // ── 7-day bar chart ──────────────────────────────────────
-          Text(
-            '7-Day Feed Consumption',
-            style: theme.textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          const SizedBox(height: 10),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: SizedBox(
-                height: 200,
-                child: BarChart(_buildBarChart(history, theme)),
-              ),
-            ),
-          ),
-          const SizedBox(height: 14),
-
-          // ── Per-pig consumption table ─────────────────────────────
           Text(
             'Cage Consumption Today',
             style: theme.textTheme.titleMedium?.copyWith(
@@ -191,27 +206,49 @@ class FeedingAnalyticsScreen extends ConsumerWidget {
           if (!activeCages.any((cage) => cage.feederId != null))
             const Text('Open a cage and assign its feeder to enable feeding.'),
           const SizedBox(height: 14),
+          if (cloudSchedules && feedingSchedulesAsync.isLoading)
+            const LinearProgressIndicator(),
+          if (cloudSchedules && feedingSchedulesAsync.hasError)
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Could not load cloud schedules. Check the connection and database setup.',
+                ),
+                TextButton(
+                  onPressed: () => ref.invalidate(feedingSchedulesProvider),
+                  child: const Text('Retry schedules'),
+                ),
+              ],
+            ),
           _FeedingSchedulesCard(
+            canManage:
+                canManage &&
+                !(cloudSchedules && feedingSchedulesAsync.hasError),
+            cloud: cloudSchedules,
             schedules: feedingSchedules,
             cages: cages,
             onAdd: () => _showScheduleEditor(
               context,
-              service,
+              saveSchedule,
+              cloud: cloudSchedules,
               activityRepository: ref.read(activityRepositoryProvider),
-              cages: activeCages,
+              cages: activeCages.where((c) => c.feederId != null).toList(),
             ),
             onEdit: (schedule) => _showScheduleEditor(
               context,
-              service,
+              saveSchedule,
+              cloud: cloudSchedules,
               activityRepository: ref.read(activityRepositoryProvider),
-              cages: activeCages,
+              cages: activeCages.where((c) => c.feederId != null).toList(),
               existing: schedule,
             ),
             onDelete: (schedule) => _confirmDeleteSchedule(
               context,
-              service,
+              deleteSchedule,
               ref.read(activityRepositoryProvider),
               schedule,
+              cloud: cloudSchedules,
             ),
             onToggle: (schedule, enabled) async {
               if (enabled && !activeCages.any((c) => c.id == schedule.cageId)) {
@@ -225,9 +262,7 @@ class FeedingAnalyticsScreen extends ConsumerWidget {
                 return;
               }
               try {
-                await service.upsertFeedingSchedule(
-                  schedule.copyWith(enabled: enabled),
-                );
+                await saveSchedule(schedule.copyWith(enabled: enabled));
               } catch (_) {
                 if (context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
@@ -240,108 +275,30 @@ class FeedingAnalyticsScreen extends ConsumerWidget {
                 }
                 return;
               }
-              unawaited(
-                ref
-                    .read(activityRepositoryProvider)
-                    .recordAudit(
-                      action: enabled ? 'enable_schedule' : 'disable_schedule',
-                      entityType: 'feeding_schedule',
-                      entityId: schedule.id,
-                      entityName: schedule.name,
-                      details: {
-                        'cage_id': schedule.cageId,
-                        'grams': schedule.grams,
-                        'duration_seconds': schedule.durationSeconds,
-                      },
-                    ),
-              );
+              if (!cloudSchedules) {
+                unawaited(
+                  ref
+                      .read(activityRepositoryProvider)
+                      .recordAudit(
+                        action: enabled
+                            ? 'enable_schedule'
+                            : 'disable_schedule',
+                        entityType: 'feeding_schedule',
+                        entityId: schedule.id,
+                        entityName: schedule.name,
+                        details: {
+                          'cage_id': schedule.cageId,
+                          'grams': schedule.grams,
+                          'duration_seconds': schedule.durationSeconds,
+                        },
+                      ),
+                );
+              }
             },
           ),
           const SizedBox(height: 14),
           _FeedingLogsCard(logs: feedingLogs),
         ],
-      ),
-    );
-  }
-
-  BarChartData _buildBarChart(List<dynamic> history, ThemeData theme) {
-    final feedColor = Colors.green.shade500;
-    final groups = history.asMap().entries.map((e) {
-      return BarChartGroupData(
-        x: e.key,
-        barRods: [
-          BarChartRodData(
-            toY: (e.value.feedGrams as int) / 1000.0,
-            color: feedColor,
-            width: 16,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(4)),
-          ),
-        ],
-      );
-    }).toList();
-
-    return BarChartData(
-      maxY: 8,
-      barGroups: groups,
-      alignment: BarChartAlignment.spaceAround,
-      gridData: FlGridData(
-        show: true,
-        drawVerticalLine: false,
-        getDrawingHorizontalLine: (_) => FlLine(
-          color: theme.dividerColor.withValues(alpha: 0.3),
-          strokeWidth: 1,
-        ),
-      ),
-      titlesData: FlTitlesData(
-        show: true,
-        topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-        rightTitles: const AxisTitles(
-          sideTitles: SideTitles(showTitles: false),
-        ),
-        bottomTitles: AxisTitles(
-          sideTitles: SideTitles(
-            showTitles: true,
-            getTitlesWidget: (value, meta) {
-              if (value.toInt() >= 0 && value.toInt() < history.length) {
-                final date = history[value.toInt()].date;
-                return Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Text(
-                    DateFormat('MMM d').format(date),
-                    style: theme.textTheme.labelSmall,
-                  ),
-                );
-              }
-              return const SizedBox.shrink();
-            },
-          ),
-        ),
-        leftTitles: AxisTitles(
-          sideTitles: SideTitles(
-            showTitles: true,
-            reservedSize: 40,
-            getTitlesWidget: (value, meta) {
-              return Text(
-                '${value.toInt()}kg',
-                style: theme.textTheme.labelSmall,
-              );
-            },
-          ),
-        ),
-      ),
-      borderData: FlBorderData(show: false),
-      barTouchData: BarTouchData(
-        touchTooltipData: BarTouchTooltipData(
-          getTooltipColor: (_) => theme.colorScheme.inverseSurface,
-          getTooltipItem: (group, gi, rod, ri) => BarTooltipItem(
-            '${rod.toY.toStringAsFixed(1)} kg',
-            TextStyle(
-              color: theme.colorScheme.onInverseSurface,
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ),
       ),
     );
   }
@@ -619,6 +576,8 @@ class _AnomalyCard extends StatelessWidget {
 }
 
 class _FeedingSchedulesCard extends StatelessWidget {
+  final bool canManage;
+  final bool cloud;
   final List<FeedingSchedule> schedules;
   final List<Cage> cages;
   final VoidCallback onAdd;
@@ -627,6 +586,8 @@ class _FeedingSchedulesCard extends StatelessWidget {
   final void Function(FeedingSchedule schedule, bool enabled) onToggle;
 
   const _FeedingSchedulesCard({
+    required this.canManage,
+    required this.cloud,
     required this.schedules,
     required this.cages,
     required this.onAdd,
@@ -658,13 +619,20 @@ class _FeedingSchedulesCard extends StatelessWidget {
                   ),
                 ),
                 TextButton.icon(
-                  onPressed: onAdd,
+                  onPressed: canManage ? onAdd : null,
                   icon: const Icon(Icons.add, size: 16),
                   label: const Text('Add'),
                 ),
               ],
             ),
             const SizedBox(height: 6),
+            Text(
+              cloud
+                  ? 'Daily / UTC+8 / Feeder must be online, calibrated and enabled. Missed runs are skipped.'
+                  : 'Demo schedules run locally while the app is open. Times use this device.',
+            ),
+            if (!canManage)
+              const Text('Your account cannot change feeding schedules.'),
             if (schedules.isEmpty)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 12),
@@ -697,7 +665,9 @@ class _FeedingSchedulesCard extends StatelessWidget {
                             ),
                             Switch(
                               value: schedule.enabled,
-                              onChanged: (value) => onToggle(schedule, value),
+                              onChanged: canManage
+                                  ? (value) => onToggle(schedule, value)
+                                  : null,
                             ),
                           ],
                         ),
@@ -731,12 +701,6 @@ class _FeedingSchedulesCard extends StatelessWidget {
                               color: Colors.green.shade700,
                             ),
                             _MiniChip(
-                              icon: Icons.timer_outlined,
-                              label:
-                                  '${schedule.durationSeconds.toStringAsFixed(0)} s',
-                              color: Colors.orange.shade700,
-                            ),
-                            _MiniChip(
                               icon: schedule.enabled
                                   ? Icons.toggle_on
                                   : Icons.toggle_off,
@@ -747,26 +711,35 @@ class _FeedingSchedulesCard extends StatelessWidget {
                             ),
                           ],
                         ),
+                        if (schedule.lastRunStatus != null)
+                          Text(
+                            'Last run: ${schedule.lastRunStatus}${schedule.lastRunReason == null ? '' : ' - ${schedule.lastRunReason}'}',
+                          ),
                         const SizedBox(height: 10),
                         Row(
                           children: [
-                            Text(
-                              schedule.lastTriggeredAt == null
-                                  ? 'Never triggered'
-                                  : 'Last triggered ${DateFormat('MMM d, HH:mm').format(schedule.lastTriggeredAt!)}',
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: theme.colorScheme.onSurfaceVariant,
+                            Expanded(
+                              child: Text(
+                                schedule.lastTriggeredAt == null
+                                    ? 'Never triggered'
+                                    : 'Last queued ${DateFormat('MMM d, HH:mm').format(cloud ? schedule.lastTriggeredAt!.toUtc().add(const Duration(hours: 8)) : schedule.lastTriggeredAt!)}${cloud ? ' UTC+8' : ''}',
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
                               ),
                             ),
-                            const Spacer(),
                             IconButton(
                               tooltip: 'Edit schedule',
-                              onPressed: () => onEdit(schedule),
+                              onPressed: canManage
+                                  ? () => onEdit(schedule)
+                                  : null,
                               icon: const Icon(Icons.edit_outlined),
                             ),
                             IconButton(
                               tooltip: 'Delete schedule',
-                              onPressed: () => onDelete(schedule),
+                              onPressed: canManage
+                                  ? () => onDelete(schedule)
+                                  : null,
                               icon: Icon(
                                 Icons.delete_outline,
                                 color: Colors.red.shade600,
@@ -942,10 +915,11 @@ class _MiniChip extends StatelessWidget {
 
 Future<void> _confirmDeleteSchedule(
   BuildContext context,
-  MockIotService service,
+  Future<void> Function(String) deleteSchedule,
   ActivityRepository activityRepository,
-  FeedingSchedule schedule,
-) async {
+  FeedingSchedule schedule, {
+  required bool cloud,
+}) async {
   final shouldDelete = await showDialog<bool>(
     context: context,
     builder: (dialogContext) => AlertDialog(
@@ -965,22 +939,38 @@ Future<void> _confirmDeleteSchedule(
   );
 
   if (shouldDelete == true) {
-    await service.deleteFeedingSchedule(schedule.id);
-    unawaited(
-      activityRepository.recordAudit(
-        action: 'delete_feeding_schedule',
-        entityType: 'feeding_schedule',
-        entityId: schedule.id,
-        entityName: schedule.name,
-        details: {'grams': schedule.grams},
-      ),
-    );
+    try {
+      await deleteSchedule(schedule.id);
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Could not delete the schedule. Check the connection and try again.',
+            ),
+          ),
+        );
+      }
+      return;
+    }
+    if (!cloud) {
+      unawaited(
+        activityRepository.recordAudit(
+          action: 'delete_feeding_schedule',
+          entityType: 'feeding_schedule',
+          entityId: schedule.id,
+          entityName: schedule.name,
+          details: {'grams': schedule.grams},
+        ),
+      );
+    }
   }
 }
 
 Future<void> _showScheduleEditor(
   BuildContext context,
-  MockIotService service, {
+  Future<void> Function(FeedingSchedule) saveSchedule, {
+  required bool cloud,
   required ActivityRepository activityRepository,
   required List<Cage> cages,
   FeedingSchedule? existing,
@@ -997,20 +987,25 @@ Future<void> _showScheduleEditor(
     return;
   }
   bool saving = false;
+  // Keep the same ID on retries after an ambiguous network response.
+  final scheduleId =
+      existing?.id ??
+      'schedule-${DateTime.now().microsecondsSinceEpoch}-${Random.secure().nextInt(1 << 30).toRadixString(16)}';
   String? saveError;
   final formKey = GlobalKey<FormState>();
   final nameController = TextEditingController(text: existing?.name ?? '');
   final gramsController = TextEditingController(
     text: (existing?.grams ?? 400).toString(),
   );
-  final durationController = TextEditingController(
-    text: (existing?.durationSeconds ?? 5).toStringAsFixed(0),
-  );
+
   var selectedCageId =
       existing?.cageId ?? (cages.isNotEmpty ? cages.first.id : 'cage1');
+  final defaultTime = cloud
+      ? DateTime.now().toUtc().add(const Duration(hours: 8, minutes: 5))
+      : DateTime.now().add(const Duration(minutes: 5));
   var selectedTime = TimeOfDay(
-    hour: existing?.hour ?? TimeOfDay.now().hour,
-    minute: existing?.minute ?? TimeOfDay.now().minute,
+    hour: existing?.hour ?? defaultTime.hour,
+    minute: existing?.minute ?? defaultTime.minute,
   );
   var enabled = existing?.enabled ?? true;
 
@@ -1030,6 +1025,8 @@ Future<void> _showScheduleEditor(
                     if (saveError != null) Text(saveError!),
                     TextFormField(
                       controller: nameController,
+                      enabled: !saving,
+                      maxLength: 100,
                       decoration: const InputDecoration(
                         labelText: 'Schedule name',
                       ),
@@ -1040,6 +1037,7 @@ Future<void> _showScheduleEditor(
                     ),
                     const SizedBox(height: 12),
                     DropdownButtonFormField<String>(
+                      isExpanded: true,
                       initialValue: selectedCageId,
                       decoration: const InputDecoration(labelText: 'Cage'),
                       items: cages.isEmpty
@@ -1057,33 +1055,38 @@ Future<void> _showScheduleEditor(
                                       cage.feederId == null
                                           ? cage.name
                                           : '${cage.name} (${cage.feederId})',
+                                      overflow: TextOverflow.ellipsis,
                                     ),
                                   ),
                                 )
                                 .toList(),
-                      onChanged: (value) {
-                        if (value != null) {
-                          setState(() => selectedCageId = value);
-                        }
-                      },
+                      onChanged: saving
+                          ? null
+                          : (value) {
+                              if (value != null) {
+                                setState(() => selectedCageId = value);
+                              }
+                            },
                     ),
                     const SizedBox(height: 12),
                     Row(
                       children: [
                         Expanded(
                           child: OutlinedButton.icon(
-                            onPressed: () async {
-                              final picked = await showTimePicker(
-                                context: dialogContext,
-                                initialTime: selectedTime,
-                              );
-                              if (picked != null) {
-                                setState(() => selectedTime = picked);
-                              }
-                            },
+                            onPressed: saving
+                                ? null
+                                : () async {
+                                    final picked = await showTimePicker(
+                                      context: dialogContext,
+                                      initialTime: selectedTime,
+                                    );
+                                    if (picked != null) {
+                                      setState(() => selectedTime = picked);
+                                    }
+                                  },
                             icon: const Icon(Icons.schedule),
                             label: Text(
-                              'Time: ${selectedTime.format(dialogContext)}',
+                              'Time: ${selectedTime.format(dialogContext)}${cloud ? ' (UTC+8)' : ''}',
                             ),
                           ),
                         ),
@@ -1092,39 +1095,32 @@ Future<void> _showScheduleEditor(
                     const SizedBox(height: 12),
                     TextFormField(
                       controller: gramsController,
+                      enabled: !saving,
                       decoration: const InputDecoration(
                         labelText: 'Feed amount (g)',
                       ),
                       keyboardType: TextInputType.number,
                       validator: (value) {
                         final grams = int.tryParse(value ?? '');
-                        if (grams == null || grams <= 0) {
-                          return 'Enter a valid feed amount';
+                        if (grams == null || grams < 20 || grams > 2000) {
+                          return 'Enter 20-2000 grams';
                         }
                         return null;
                       },
                     ),
                     const SizedBox(height: 12),
-                    TextFormField(
-                      controller: durationController,
-                      decoration: const InputDecoration(
-                        labelText: 'Motor run duration (seconds)',
-                      ),
-                      keyboardType: TextInputType.number,
-                      validator: (value) {
-                        final duration = double.tryParse(value ?? '');
-                        if (duration == null || duration <= 0) {
-                          return 'Enter a valid duration';
-                        }
-                        return null;
-                      },
+                    Text(
+                      cloud
+                          ? 'Runs daily at the selected UTC+8 time. Portions are measured by the load cell.'
+                          : 'Runs daily at the selected device time while this app is open.',
                     ),
-                    const SizedBox(height: 8),
                     SwitchListTile.adaptive(
                       value: enabled,
                       contentPadding: EdgeInsets.zero,
                       title: const Text('Enabled'),
-                      onChanged: (value) => setState(() => enabled = value),
+                      onChanged: saving
+                          ? null
+                          : (value) => setState(() => enabled = value),
                     ),
                   ],
                 ),
@@ -1147,22 +1143,18 @@ Future<void> _showScheduleEditor(
                             saveError = null;
                           });
                           final schedule = FeedingSchedule(
-                            id:
-                                existing?.id ??
-                                DateTime.now().millisecondsSinceEpoch
-                                    .toString(),
+                            id: scheduleId,
                             name: nameController.text.trim(),
                             cageId: selectedCageId,
                             hour: selectedTime.hour,
                             minute: selectedTime.minute,
                             grams: int.parse(gramsController.text.trim()),
-                            durationSeconds: double.parse(
-                              durationController.text.trim(),
-                            ),
+                            durationSeconds: cloud ? 30 : 5,
                             enabled: enabled,
+                            lastTriggeredAt: existing?.lastTriggeredAt,
                           );
                           try {
-                            await service.upsertFeedingSchedule(schedule);
+                            await saveSchedule(schedule);
                           } catch (_) {
                             if (dialogContext.mounted) {
                               setState(() {
@@ -1176,24 +1168,26 @@ Future<void> _showScheduleEditor(
                           if (dialogContext.mounted) {
                             Navigator.of(dialogContext).pop();
                           }
-                          unawaited(
-                            activityRepository.recordAudit(
-                              action: existing == null
-                                  ? 'create_feeding_schedule'
-                                  : 'update_feeding_schedule',
-                              entityType: 'feeding_schedule',
-                              entityId: schedule.id,
-                              entityName: schedule.name,
-                              details: {
-                                'hour': schedule.hour,
-                                'minute': schedule.minute,
-                                'cage_id': schedule.cageId,
-                                'grams': schedule.grams,
-                                'duration_seconds': schedule.durationSeconds,
-                                'enabled': schedule.enabled,
-                              },
-                            ),
-                          );
+                          if (!cloud) {
+                            unawaited(
+                              activityRepository.recordAudit(
+                                action: existing == null
+                                    ? 'create_feeding_schedule'
+                                    : 'update_feeding_schedule',
+                                entityType: 'feeding_schedule',
+                                entityId: schedule.id,
+                                entityName: schedule.name,
+                                details: {
+                                  'hour': schedule.hour,
+                                  'minute': schedule.minute,
+                                  'cage_id': schedule.cageId,
+                                  'grams': schedule.grams,
+                                  'duration_seconds': schedule.durationSeconds,
+                                  'enabled': schedule.enabled,
+                                },
+                              ),
+                            );
+                          }
                         }
                       },
                 child: Text(existing == null ? 'Add' : 'Save'),
