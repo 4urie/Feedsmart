@@ -24,6 +24,7 @@ WifiFallback wifiFallback;
 #include <math.h>
 #include <time.h>
 #include "config.h"
+#include "feed_level.h"
 #include "portion_policy.h"
 
 // One feeder per ESP32. Index 0 is FEEDER_NUMBER from config.h.
@@ -67,7 +68,14 @@ TaskHandle_t motorCutoffHandle = nullptr;
 bool cloudReady = false;
 String controlBootId;
 unsigned long lastPoll = 0;
-struct HeartbeatState { bool armed; bool calibrated; int direction; };
+struct HeartbeatState {
+  bool armed, calibrated;
+  int direction;
+  bool feedValid;
+  float feedKg;
+  uint32_t feedSampleAt;
+};
+FeedLevelSample feedLevelSample;
 QueueHandle_t heartbeatStateQueue = nullptr;
 SemaphoreHandle_t cloudRequestMutex = nullptr;
 // Serialize TLS allocations while keeping all motor control on the loop task.
@@ -392,6 +400,7 @@ void handleLine(String line) {
     sscanf(line.c_str(), "%15s %d %15s", command, &feeder, mode);
     int d = !strcmp(mode, "hopper") ? -1 : !strcmp(mode, "tray") ? 1 : 0;
     if (!d) { Serial.println("Use hopper or tray."); return; }
+    feedLevelSample.valid = false;
     direction[i] = d;
     prefs.putInt(key("mode", i).c_str(), d);
     Serial.println("Mode saved.");
@@ -400,6 +409,7 @@ void handleLine(String line) {
   double raw;
   if (!averageRaw(i, raw)) { Serial.println("HX711 unavailable/saturated."); return; }
   if (!strcmp(command, "tare")) {
+    feedLevelSample.valid = false;
     offset[i] = lround(raw);
     tared[i] = true;
     prefs.putLong(key("zero", i).c_str(), offset[i]);
@@ -410,6 +420,7 @@ void handleLine(String line) {
     if (!tared[i] || !isfinite(value) || value <= 0 || fabs(raw - offset[i]) < 100) {
       Serial.println("Tare empty first, then add known grams and use cal."); return;
     }
+    feedLevelSample.valid = false;
     factor[i] = (raw - offset[i]) / value;
     prefs.putFloat(key("factor", i).c_str(), factor[i]);
     Serial.printf("Saved factor %.6f counts/g. Remove mass and verify read.\n", factor[i]);
@@ -468,10 +479,28 @@ String utcNow() {
   return String(out);
 }
 
+// Only the main loop reads HX711. Feeding retains exclusive use of samples.
+void serviceIdleFeedLevel() {
+  if (phase != IDLE) { feedLevelSample.valid = false; return; }
+  if (!scales[0].is_ready()) return;
+  const long raw = scales[0].read();
+  feedLevelSample.update(raw, offset[0], factor[0], tared[0], direction[0], millis());
+}
+
+String utcAt(time_t instant) {
+  struct tm tm;
+  gmtime_r(&instant, &tm);
+  char out[25];
+  strftime(out, sizeof(out), "%Y-%m-%dT%H:%M:%SZ", &tm);
+  return String(out);
+}
+
 void publishHeartbeatState() {
   if (!heartbeatStateQueue) return;
-  HeartbeatState state = {armed,
-    tared[0] && isfinite(factor[0]) && fabsf(factor[0]) > 0.001f, direction[0]};
+  const bool calibrated = tared[0] && isfinite(factor[0]) && fabsf(factor[0]) > 0.001f;
+  HeartbeatState state = {armed, calibrated, direction[0],
+    phase == IDLE && calibrated && direction[0] == -1 && feedLevelSample.fresh(millis()),
+    feedLevelSample.kg, feedLevelSample.at};
   xQueueOverwrite(heartbeatStateQueue, &state);
 }
 
@@ -494,6 +523,16 @@ void heartbeatTask(void*) {
     body["armed"] = state.armed;
     body["calibrated"] = state.calibrated;
     body["scale_mode"] = state.direction == -1 ? "hopper" : state.direction == 1 ? "tray" : "unset";
+    // Reject a cached sample if the main loop stalls or the hopper scale fails.
+    const uint32_t sampleAge = uint32_t(millis() - state.feedSampleAt);
+    const time_t timestamp = time(nullptr);
+    if (state.feedValid && sampleAge <= 5000 && timestamp >= 1700000000) {
+      body["feed_weight_kg"] = state.feedKg;
+      body["feed_weight_updated_at"] = utcAt(timestamp - ((sampleAge + 999) / 1000));
+    } else {
+      body["feed_weight_kg"] = nullptr;
+      body["feed_weight_updated_at"] = nullptr;
+    }
     body["firmware_version"] = "single-feeder-cloud-1.3";
     String payload;
     serializeJson(body, payload);
@@ -681,6 +720,7 @@ void setup() {
 void loop() {
   serviceSerial();
   updateFeed();
+  serviceIdleFeedLevel();
   publishHeartbeatState();
   serviceCloud();
   delay(1);

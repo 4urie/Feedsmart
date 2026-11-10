@@ -5,8 +5,10 @@ import 'package:feedsmart/features/cages/presentation/cage_detail_screen.dart';
 import 'package:feedsmart/features/cages/presentation/cages_screen.dart';
 import 'package:feedsmart/features/cages/presentation/feeder1_level.dart';
 import 'package:feedsmart/features/iot/iot_providers.dart';
+import 'package:feedsmart/features/feeding/domain/feeder_target.dart';
 import 'package:feedsmart/models/feed_weight.dart';
 import 'package:feedsmart/models/sensor_reading.dart';
+import 'package:feedsmart/shared/widgets/feeder_level_visual.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -52,6 +54,111 @@ void main() {
       currentFeeder1Weight(FeedWeight(weightKg: 0, timestamp: now), now),
       0,
     );
+  });
+
+  test(
+    'managed feeder levels require a calibrated hopper and a sample time',
+    () {
+      final now = DateTime.now().toUtc();
+      final row = <String, dynamic>{
+        'calibrated': true,
+        'scale_mode': 'hopper',
+        'feed_weight_kg': 2.5,
+        'feed_weight_updated_at': now.toIso8601String(),
+      };
+      expect(managedFeederWeightFromRow(row)?.weightKg, 2.5);
+      expect(
+        managedFeederWeightFromRow({...row, 'scale_mode': 'tray'}),
+        isNull,
+      );
+      expect(managedFeederWeightFromRow({...row, 'calibrated': false}), isNull);
+      expect(
+        managedFeederWeightFromRow({...row, 'feed_weight_updated_at': null}),
+        isNull,
+      );
+      expect(
+        managedFeederWeightFromRow({...row, 'feed_weight_kg': -1}),
+        isNull,
+      );
+      expect(
+        currentFeeder1Weight(
+          FeedWeight(
+            weightKg: 2.5,
+            timestamp: now.subtract(const Duration(seconds: 61)),
+          ),
+          now,
+        ),
+        isNull,
+      );
+    },
+  );
+
+  testWidgets('each assigned feeder shows its own weight and capacity', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final container = ProviderContainer(
+      overrides: [
+        cagesNotifierProvider.overrideWith(
+          (ref) => CagesNotifier(null, isFeeding: () => false),
+        ),
+        sensorReadingProvider.overrideWith((ref) => Stream.value(demoReading)),
+        feedCurrentProvider.overrideWith(
+          (ref) => Stream.value(
+            FeedWeight(weightKg: 4.5, timestamp: DateTime.now()),
+          ),
+        ),
+        managedFeederWeightProvider(2).overrideWith(
+          (ref) => Stream.value(
+            FeedWeight(weightKg: 2.25, timestamp: DateTime.now()),
+          ),
+        ),
+        managedFeederWeightProvider(3).overrideWith(
+          (ref) => Stream.value(
+            FeedWeight(weightKg: 2.5, timestamp: DateTime.now()),
+          ),
+        ),
+      ],
+    );
+    final notifier = container.read(cagesNotifierProvider.notifier);
+    await notifier.assignFeeder(notifier.findById('cage2')!, 'feeder_2');
+    await notifier.assignFeeder(notifier.findById('cage3')!, 'feeder_3');
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: CagesScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Feed: 4.50 / 9 kg (50%)'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Feed: 2.25 / 9 kg (25%)'), 250);
+    expect(find.text('Feed: 2.25 / 9 kg (25%)'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Feed: 2.50 / 5 kg (50%)'), 250);
+    expect(find.text('Feed: 2.50 / 5 kg (50%)'), findsOneWidget);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(
+          home: Scaffold(
+            body: FeederLevelCard(
+              target: FeederTarget(3, 'feeder_3', 'esp32_3'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Feeder 3 feed level'), findsOneWidget);
+    expect(find.text('2.50 / 5 kg  (50%)'), findsOneWidget);
+    expect(
+      tester.widget<FeederLevelVisual>(find.byType(FeederLevelVisual)).fraction,
+      .5,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+    container.dispose();
   });
 
   testWidgets('cage card uses live hopper weight and updates', (tester) async {

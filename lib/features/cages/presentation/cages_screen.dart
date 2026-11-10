@@ -25,7 +25,6 @@ class _CagesScreenState extends ConsumerState<CagesScreen> {
     final cages = allCages.where((c) => c.isArchived == showArchived).toList();
     final cagesNotifier = ref.read(cagesNotifierProvider.notifier);
     final sensorAsync = ref.watch(sensorReadingProvider);
-    final feeder1Weight = ref.watch(feedCurrentProvider);
 
     return Scaffold(
       appBar: AppBar(
@@ -81,19 +80,13 @@ class _CagesScreenState extends ConsumerState<CagesScreen> {
           : sensorAsync.when(
               loading: () => const Center(child: CircularProgressIndicator()),
               error: (e, _) => Center(child: Text('$e')),
-              data: (reading) => ListView.builder(
+              data: (_) => ListView.builder(
                 padding: const EdgeInsets.all(16),
                 itemCount: cages.length + 1,
                 itemBuilder: (_, i) => i == 0
                     ? const SharedWaterCard()
                     : _CageCard(
                         cage: cages[i - 1],
-                        feedLevel: reading.feedLevel,
-                        feeder1Kg: currentFeeder1Weight(
-                          feeder1Weight.valueOrNull,
-                          DateTime.now(),
-                        ),
-                        feeder1Loading: feeder1Weight.isLoading,
                         onTap: () =>
                             context.push('/app/cages/${cages[i - 1].id}'),
                       ),
@@ -103,20 +96,11 @@ class _CagesScreenState extends ConsumerState<CagesScreen> {
   }
 }
 
-class _CageCard extends StatelessWidget {
+class _CageCard extends ConsumerWidget {
   final Cage cage;
-  final double feedLevel;
-  final double? feeder1Kg;
-  final bool feeder1Loading;
   final VoidCallback onTap;
 
-  const _CageCard({
-    required this.cage,
-    required this.feedLevel,
-    required this.feeder1Kg,
-    required this.feeder1Loading,
-    required this.onTap,
-  });
+  const _CageCard({required this.cage, required this.onTap});
 
   Color _occupancyColor() {
     final ratio = cage.occupancyRatio;
@@ -126,16 +110,19 @@ class _CageCard extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final occColor = _occupancyColor();
-    final usesFeeder1 = FeederTarget.fromId(cage.feederId)?.number == 1;
-    final feederAssigned = FeederTarget.fromId(cage.feederId) != null;
-    final weight = feeder1Kg;
+    final target = FeederTarget.fromId(cage.feederId);
+    final state = target == null
+        ? null
+        : ref.watch(feederWeightProvider(target.number));
+    final weight = currentFeeder1Weight(state?.valueOrNull, DateTime.now());
+    final capacity = target?.feedCapacityKg;
     final actualLevel = weight == null
         ? null
-        : (weight / feeder1FeedCapacityKg * 100).clamp(0.0, 100.0);
+        : (weight / capacity! * 100).clamp(0.0, 100.0);
 
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
@@ -215,24 +202,23 @@ class _CageCard extends StatelessWidget {
 
               Row(
                 children: [
-                  _MiniStat(
-                    icon: Icons.grass,
-                    color:
-                        !feederAssigned ||
-                            (usesFeeder1 ? actualLevel : feedLevel) == null
-                        ? cs.onSurfaceVariant
-                        : (usesFeeder1 ? actualLevel! : feedLevel) < 25 ||
-                              (usesFeeder1 && weight! > feeder1FeedCapacityKg)
-                        ? Colors.red.shade600
-                        : Colors.green.shade600,
-                    label: 'Feed',
-                    value: !feederAssigned
-                        ? 'Not assigned'
-                        : usesFeeder1
-                        ? weight == null
-                              ? (feeder1Loading ? 'Checking...' : 'Unavailable')
-                              : '${weight.toStringAsFixed(2)} / 9 kg (${actualLevel!.toStringAsFixed(0)}%)'
-                        : '${feedLevel.toStringAsFixed(0)}%',
+                  Flexible(
+                    child: _MiniStat(
+                      icon: Icons.grass,
+                      color: target == null || actualLevel == null
+                          ? cs.onSurfaceVariant
+                          : actualLevel < 25 || weight! > capacity!
+                          ? Colors.red.shade600
+                          : Colors.green.shade600,
+                      label: 'Feed',
+                      value: target == null
+                          ? 'Not assigned'
+                          : weight == null
+                          ? (state?.isLoading == true
+                                ? 'Checking...'
+                                : 'Unavailable')
+                          : '${weight.toStringAsFixed(2)} / ${capacity!.toStringAsFixed(0)} kg (${actualLevel!.toStringAsFixed(0)}%)',
+                    ),
                   ),
                 ],
               ),
@@ -271,11 +257,13 @@ class _MiniStat extends StatelessWidget {
         children: [
           Icon(icon, size: 14, color: color),
           const SizedBox(width: 6),
-          Text(
-            '$label: $value',
-            style: theme.textTheme.labelSmall?.copyWith(
-              fontWeight: FontWeight.w600,
-              color: color,
+          Flexible(
+            child: Text(
+              '$label: $value',
+              style: theme.textTheme.labelSmall?.copyWith(
+                fontWeight: FontWeight.w600,
+                color: color,
+              ),
             ),
           ),
         ],

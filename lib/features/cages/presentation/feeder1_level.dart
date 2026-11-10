@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../models/feed_weight.dart';
 import '../../iot/iot_providers.dart';
+import '../../feeding/domain/feeder_target.dart';
+import '../../../shared/widgets/feeder_level_visual.dart';
 
 /// A current reading is never inferred from the demo sensor stream.
 double? currentFeeder1Weight(FeedWeight? reading, DateTime now) {
@@ -22,16 +24,26 @@ class Feeder1LevelCard extends ConsumerWidget {
   const Feeder1LevelCard({super.key});
 
   @override
+  Widget build(BuildContext context, WidgetRef ref) =>
+      const FeederLevelCard(target: FeederTarget(1, 'feeder1', 'esp32_1'));
+}
+
+class FeederLevelCard extends ConsumerWidget {
+  final FeederTarget target;
+  const FeederLevelCard({super.key, required this.target});
+
+  @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final state = ref.watch(feedCurrentProvider);
+    final state = ref.watch(feederWeightProvider(target.number));
     final weight = currentFeeder1Weight(state.valueOrNull, DateTime.now());
+    final capacity = target.feedCapacityKg;
     final fraction = weight == null
         ? null
-        : (weight / feeder1FeedCapacityKg).clamp(0.0, 1.0).toDouble();
+        : (weight / capacity).clamp(0.0, 1.0).toDouble();
     final theme = Theme.of(context);
     final color = fraction == null
         ? theme.colorScheme.onSurfaceVariant
-        : fraction < 0.25 || weight! > feeder1FeedCapacityKg
+        : fraction < 0.25 || weight! > capacity
         ? Colors.orange.shade800
         : Colors.green.shade700;
     return Card(
@@ -40,8 +52,13 @@ class Feeder1LevelCard extends ConsumerWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Feeder 1 feed level', style: theme.textTheme.titleSmall),
+            Text(
+              '${target.label} feed level',
+              style: theme.textTheme.titleSmall,
+            ),
             const SizedBox(height: 8),
+            Center(child: FeederLevelVisual(fraction: fraction)),
+            const SizedBox(height: 12),
             if (fraction == null)
               Text(
                 state.isLoading
@@ -50,17 +67,19 @@ class Feeder1LevelCard extends ConsumerWidget {
               )
             else ...[
               Text(
-                '${weight!.toStringAsFixed(2)} / 9 kg  (${(fraction * 100).toStringAsFixed(0)}%)',
+                '${weight!.toStringAsFixed(2)} / ${capacity.toStringAsFixed(0)} kg  (${(fraction * 100).toStringAsFixed(0)}%)',
                 style: theme.textTheme.titleMedium?.copyWith(
                   color: color,
                   fontWeight: FontWeight.w700,
                 ),
               ),
-              const SizedBox(height: 8),
-              LinearProgressIndicator(value: fraction, color: color),
-              if (weight > feeder1FeedCapacityKg)
-                const Text('Reading exceeds the 9 kg capacity.'),
+              if (weight > capacity)
+                Text(
+                  'Reading exceeds the ${capacity.toStringAsFixed(0)} kg capacity.',
+                ),
             ],
+            if (fraction == null && !state.isLoading && target.usesManagedScale)
+              const Text('Requires a calibrated hopper scale.'),
           ],
         ),
       ),

@@ -183,3 +183,21 @@ commands until the relevant updated firmware heartbeat is recent.
 Timed commands (`grams = 0`) retain their existing behavior and are unmeasured.
 Measured command results use the existing `feeding_logs` trigger for all three
 feeders; an unknown final reading is stored as null, with status Unknown.
+
+For Feeder 2's last settled progress after a failed portion, apply
+`feeder_last_settled_progress.sql` while the feeder is idle, then upload the
+updated Feeder 2 firmware and update the app. The optional
+`feed_commands.last_settled_grams` is a historical reading; it does not replace
+`dispensed_grams` when the final amount is unknown. Existing failures cannot
+be backfilled from Serial Monitor output automatically.
+
+### Individual feeder feed levels
+
+Apply `feeder_feed_levels.sql` before uploading the updated Feeder 2 and 3
+sketches; their heartbeat writes the new `devices` columns, and a missing
+migration prevents that heartbeat from being saved. Feeder 1 uses its existing
+`sensor_current` weight. The app uses capacities of 9 kg, 9 kg, and 5 kg for
+Feeders 1, 2, and 3. Feeder 2 and 3 report a fresh calibrated hopper sample
+while idle; a tray scale, missing/stale sample, or operation in progress is
+shown as unavailable. Update the app and both controller sketches after the
+migration. No database or physical device is changed by this file alone.

@@ -361,6 +361,53 @@ final feedCurrentProvider = StreamProvider.autoDispose<FeedWeight?>((
   yield* Stream.periodic(const Duration(seconds: 10)).asyncMap((_) => fetch());
 });
 
+/// Each managed controller publishes its own calibrated hopper weight.
+FeedWeight? managedFeederWeightFromRow(Map<String, dynamic>? row) {
+  if (row == null ||
+      row['calibrated'] != true ||
+      row['scale_mode'] != 'hopper') {
+    return null;
+  }
+  final raw = row['feed_weight_kg'];
+  final weight = raw is num ? raw.toDouble() : double.tryParse('$raw');
+  final timestamp = DateTime.tryParse('${row['feed_weight_updated_at']}');
+  if (weight == null || !weight.isFinite || weight < 0 || timestamp == null) {
+    return null;
+  }
+  return FeedWeight(weightKg: weight, timestamp: timestamp);
+}
+
+final managedFeederWeightProvider = StreamProvider.autoDispose
+    .family<FeedWeight?, int>((ref, number) async* {
+      Future<FeedWeight?> fetch() async {
+        final client = SupabaseConfig.client;
+        if (client == null || (number != 2 && number != 3)) return null;
+        try {
+          final row = await client
+              .from('devices')
+              .select()
+              .eq('device_id', 'esp32_$number')
+              .maybeSingle()
+              .timeout(const Duration(seconds: 5));
+          return managedFeederWeightFromRow(row);
+        } catch (_) {
+          return null;
+        }
+      }
+
+      yield await fetch();
+      yield* Stream.periodic(
+        const Duration(seconds: 10),
+      ).asyncMap((_) => fetch());
+    });
+
+final feederWeightProvider = Provider.autoDispose
+    .family<AsyncValue<FeedWeight?>, int>((ref, number) {
+      return number == 1
+          ? ref.watch(feedCurrentProvider)
+          : ref.watch(managedFeederWeightProvider(number));
+    });
+
 /// Latest MQ135 air quality from Supabase sensor_current.
 final airQualityCurrentProvider =
     StreamProvider.autoDispose<AirQualityReading?>((ref) {

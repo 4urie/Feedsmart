@@ -13,6 +13,7 @@ class FeederTarget {
   ];
 
   String get label => 'Feeder $number';
+  double get feedCapacityKg => number == 3 ? 5 : 9;
   bool get usesManagedScale => number != 1;
 
   static FeederTarget? fromId(String? id) {
@@ -30,6 +31,7 @@ class FeederSnapshot {
   final DateTime? evaluatedAt;
   final String? firmwareVersion;
   final double? dispensedGrams;
+  final double? lastSettledGrams;
   final double? requestedGrams;
   final String? resultReason;
   final String? deviceName;
@@ -49,6 +51,7 @@ class FeederSnapshot {
     this.evaluatedAt,
     this.firmwareVersion,
     this.dispensedGrams,
+    this.lastSettledGrams,
     this.requestedGrams,
     this.resultReason,
     this.deviceName,
@@ -71,6 +74,7 @@ class FeederSnapshot {
     evaluatedAt: now,
     firmwareVersion: firmwareVersion,
     dispensedGrams: dispensedGrams,
+    lastSettledGrams: lastSettledGrams,
     requestedGrams: requestedGrams,
     resultReason: resultReason,
     deviceName: deviceName,
@@ -121,11 +125,14 @@ class FeederSnapshot {
       return 'Scale setup required. Save the empty-hopper tare on Feeder 1.';
     }
     if (target.usesManagedScale) {
-      if (calibrated == true && scaleMode != 'hopper' && scaleMode != 'tray') {
+      if (calibrated != true) {
+        return 'Scale setup required. Calibrate ${target.label} before feeding.';
+      }
+      if (scaleMode != 'hopper' && scaleMode != 'tray') {
         return 'Choose the scale position during feeder setup.';
       }
       if (armed != true) return 'Enable feeding on this controller first.';
-      if (calibrated == true && firmwareVersion != 'single-feeder-cloud-1.3') {
+      if (firmwareVersion != 'single-feeder-cloud-1.3') {
         return 'Update ${target.label} firmware before feeding by amount.';
       }
     }

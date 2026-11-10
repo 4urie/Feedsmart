@@ -19,7 +19,7 @@ class FeederControlCard extends ConsumerStatefulWidget {
 
 class _FeederControlCardState extends ConsumerState<FeederControlCard> {
   final _amount = TextEditingController(text: '50');
-  double _seconds = 5;
+  final double _seconds = 5;
   bool _sending = false;
   String? _message;
   bool _justQueued = false;
@@ -47,8 +47,6 @@ class _FeederControlCardState extends ConsumerState<FeederControlCard> {
     final demo = repository == null;
     final state = ref.watch(feederStatusProvider(target.number));
     final snapshot = state.valueOrNull;
-    final timed =
-        !demo && target.usesManagedScale && snapshot?.calibrated != true;
     final statusError = state.hasError;
     final canManage =
         ref.watch(currentUserProvider)?.can(UserPermission.manageFeeding) ==
@@ -220,74 +218,56 @@ class _FeederControlCardState extends ConsumerState<FeederControlCard> {
                   partial: snapshot?.isPartial == true,
                 ),
               const SizedBox(height: 18),
-              if (timed && !demo)
-                const Text(
-                  'Scale uncalibrated: timed dispensing cannot measure grams.',
+              const Text(
+                'DISPENSE AMOUNT',
+                style: TextStyle(
+                  color: Color(0xFF6E8174),
+                  fontSize: 10,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 1,
                 ),
-              if (!timed) ...[
-                const Text(
-                  'DISPENSE AMOUNT',
-                  style: TextStyle(
-                    color: Color(0xFF6E8174),
-                    fontSize: 10,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 1,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [300, 500, 1000]
-                      .map(
-                        (grams) => ActionChip(
-                          label: Text('$grams g'),
-                          backgroundColor: const Color(0xFFF4FAF4),
-                          side: const BorderSide(color: Color(0xFFD5EBD9)),
-                          labelStyle: const TextStyle(
-                            color: Color(0xFF317A45),
-                            fontWeight: FontWeight.w600,
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          onPressed: blocked
-                              ? null
-                              : () => setState(() => _amount.text = '$grams'),
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [300, 500, 1000]
+                    .map(
+                      (grams) => ActionChip(
+                        label: Text('$grams g'),
+                        backgroundColor: const Color(0xFFF4FAF4),
+                        side: const BorderSide(color: Color(0xFFD5EBD9)),
+                        labelStyle: const TextStyle(
+                          color: Color(0xFF317A45),
+                          fontWeight: FontWeight.w600,
                         ),
-                      )
-                      .toList(),
-                ),
-                Padding(
-                  padding: const EdgeInsets.only(top: 12),
-                  child: TextField(
-                    controller: _amount,
-                    enabled: !blocked,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                    decoration: const InputDecoration(
-                      labelText: 'Feed amount (g)',
-                      helperText: '20-2000 g per portion; tolerance +/-20 g',
-                      suffixText: 'g',
-                      filled: true,
-                      fillColor: Color(0xFFF9FCF9),
-                      border: OutlineInputBorder(),
-                    ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        onPressed: blocked
+                            ? null
+                            : () => setState(() => _amount.text = '$grams'),
+                      ),
+                    )
+                    .toList(),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: TextField(
+                  controller: _amount,
+                  enabled: !blocked,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  decoration: const InputDecoration(
+                    labelText: 'Feed amount (g)',
+                    helperText: '20-2000 g per portion; tolerance +/-20 g',
+                    suffixText: 'g',
+                    filled: true,
+                    fillColor: Color(0xFFF9FCF9),
+                    border: OutlineInputBorder(),
                   ),
                 ),
-              ],
-              if (timed && !demo) ...[
-                Text('Motor duration: ${_seconds.round()} seconds'),
-                Slider(
-                  value: _seconds,
-                  min: 1,
-                  max: 30,
-                  divisions: 29,
-                  onChanged: blocked
-                      ? null
-                      : (v) => setState(() => _seconds = v),
-                ),
-              ],
+              ),
               const SizedBox(height: 12),
               FilledButton.icon(
                 onPressed: blocked ? null : () => _send(target),
@@ -361,12 +341,7 @@ class _FeederControlCardState extends ConsumerState<FeederControlCard> {
 
   Future<void> _send(FeederTarget target) async {
     final grams = int.tryParse(_amount.text.trim());
-    final timed =
-        ref.read(feederRepositoryProvider) != null &&
-        target.usesManagedScale &&
-        ref.read(feederStatusProvider(target.number)).valueOrNull?.calibrated !=
-            true;
-    if (!timed && (grams == null || grams < 20 || grams > 2000)) {
+    if (grams == null || grams < 20 || grams > 2000) {
       setState(() => _message = 'Enter a whole number from 20 to 2000 grams.');
       return;
     }
@@ -383,14 +358,14 @@ class _FeederControlCardState extends ConsumerState<FeederControlCard> {
               cageId: widget.cage.id,
               cageName: widget.cage.name,
               feederId: widget.cage.feederId,
-              grams: grams ?? 50,
+              grams: grams,
               durationSeconds: _seconds,
             );
       } else {
         await repository.enqueue(
           cageId: widget.cage.id,
           expectedFeederId: widget.cage.feederId,
-          grams: !timed ? grams! : 0,
+          grams: grams,
           durationSeconds: _seconds,
         );
         if (mounted) {
@@ -480,8 +455,20 @@ class _FeedingProgress extends StatelessWidget {
     final status = snapshot?.commandStatus;
     final requested = snapshot?.requestedGrams;
     final measured = snapshot?.dispensedGrams;
+    final lastSettled = snapshot?.lastSettledGrams;
     final hasTarget = requested != null && requested.isFinite && requested > 0;
     final hasMeasured = measured != null && measured.isFinite && measured >= 0;
+    final hasLastSettled =
+        status == 'failed' &&
+        !hasMeasured &&
+        lastSettled != null &&
+        lastSettled.isFinite &&
+        lastSettled >= 0;
+    final displayedGrams = hasMeasured
+        ? measured
+        : hasLastSettled
+        ? lastSettled
+        : null;
     final partial = snapshot?.isPartial == true;
     final label = checking
         ? 'Checking command'
@@ -498,8 +485,8 @@ class _FeedingProgress extends StatelessWidget {
             'failed' => 'Failed',
             _ => 'No feeding command yet',
           };
-    final progress = hasTarget && hasMeasured
-        ? (measured / requested).clamp(0.0, 1.0)
+    final progress = hasTarget && displayedGrams != null
+        ? (displayedGrams / requested).clamp(0.0, 1.0)
         : null;
     return Container(
       width: double.infinity,
@@ -540,7 +527,9 @@ class _FeedingProgress extends StatelessWidget {
             spacing: 5,
             children: [
               Text(
-                hasMeasured ? measured.toStringAsFixed(0) : '—',
+                displayedGrams == null
+                    ? '—'
+                    : displayedGrams.toStringAsFixed(hasLastSettled ? 1 : 0),
                 style: const TextStyle(
                   color: Color(0xFF173C27),
                   fontSize: 28,
@@ -564,6 +553,12 @@ class _FeedingProgress extends StatelessWidget {
               'Actual: ${hasMeasured ? measured.toStringAsFixed(0) : 'unknown'} g',
               style: const TextStyle(fontSize: 12),
             ),
+          if (hasLastSettled)
+            Text(
+              'Last settled reading: ${lastSettled.toStringAsFixed(1)} g. '
+              'Final amount unknown.',
+              style: const TextStyle(fontSize: 12),
+            ),
           const SizedBox(height: 12),
           ClipRRect(
             borderRadius: BorderRadius.circular(8),
@@ -572,14 +567,18 @@ class _FeedingProgress extends StatelessWidget {
               minHeight: 7,
               backgroundColor: const Color(0xFFE2ECE3),
               color: const Color(0xFF6FBD74),
-              semanticsLabel: progress == null
+              semanticsLabel: hasLastSettled
+                  ? 'Last settled feeding progress'
+                  : progress == null
                   ? 'Measured progress unavailable'
                   : 'Measured feeding progress',
             ),
           ),
           const SizedBox(height: 8),
           Text(
-            hasTarget && hasMeasured
+            hasTarget && hasLastSettled
+                ? 'Remaining based on last reading: ${(requested - lastSettled).clamp(0.0, double.infinity).toStringAsFixed(1)} g'
+                : hasTarget && hasMeasured
                 ? 'Remaining: ${(requested - measured).clamp(0.0, double.infinity).toStringAsFixed(0)} g'
                 : status == 'processing'
                 ? 'Feeder acknowledged. Measured weight is not yet available.'

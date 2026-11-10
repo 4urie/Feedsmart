@@ -20,11 +20,11 @@ constexpr char NVS_NAMESPACE[] = "feeder2";
 // Must exactly match cages.feeder_id / feed_commands.feeder_id in your database.
 constexpr char FEEDER_ID[] = "feeder_2";
 
-constexpr unsigned long MAX_FEED_MS = 90000;
+// Measured portions use Feeder 1's adaptive deadline in portion_control.h.
+constexpr unsigned long MAX_JOG_MS = 90000;
 constexpr unsigned long JOG_DURATION_MS = 90000; // 3000 = 3 seconds; 5000 = 5 seconds.
-static_assert(JOG_DURATION_MS > 0 && JOG_DURATION_MS <= MAX_FEED_MS,
-              "Jog duration must be positive and within MAX_FEED_MS.");
+static_assert(JOG_DURATION_MS > 0 && JOG_DURATION_MS <= MAX_JOG_MS,
+              "Jog duration must be positive and within MAX_JOG_MS.");
 constexpr float MAX_PORTION_G = 2000.0f;
-constexpr float STABLE_SPREAD_G = 5.0f;
 
-constexpr int MOTOR_PWM = 180; // 0..255; tune under load.
+constexpr int MOTOR_PWM = 180; // Timed/jog only; measured portions use staged PWM.

@@ -150,8 +150,8 @@ class _CageDetailView extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 14),
-          if (FeederTarget.fromId(cage.feederId)?.number == 1) ...[
-            const Feeder1LevelCard(),
+          if (FeederTarget.fromId(cage.feederId) case final target?) ...[
+            FeederLevelCard(target: target),
             const SizedBox(height: 14),
           ],
           SectionHeader(title: 'Cage Feed Today'),

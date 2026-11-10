@@ -150,6 +150,7 @@ class FeederRepository {
   bool _sameVisibleStatus(FeederSnapshot a, FeederSnapshot b) =>
       a.firmwareVersion == b.firmwareVersion &&
       a.dispensedGrams == b.dispensedGrams &&
+      a.lastSettledGrams == b.lastSettledGrams &&
       a.requestedGrams == b.requestedGrams &&
       a.resultReason == b.resultReason &&
       a.deviceName == b.deviceName &&
@@ -217,6 +218,7 @@ class FeederRepository {
     return FeederSnapshot(
       firmwareVersion: device?['firmware_version'] as String?,
       dispensedGrams: (command?['dispensed_grams'] as num?)?.toDouble(),
+      lastSettledGrams: (command?['last_settled_grams'] as num?)?.toDouble(),
       requestedGrams: (command?['grams'] as num?)?.toDouble(),
       resultReason: command?['result_reason'] as String?,
       deviceName: device?['name'] as String?,
@@ -290,8 +292,7 @@ class FeederRepository {
     final status = await fetchStatus(target);
     final reason = status.unavailableReason(target);
     if (reason != null) throw FormatException(reason);
-    final timed = target.usesManagedScale && status.calibrated != true;
-    if (!timed && (grams < 20 || grams > 2000)) {
+    if (grams < 20 || grams > 2000) {
       throw const FormatException('Enter an amount from 20 to 2000 grams.');
     }
     await client.from('feed_commands').insert({
@@ -300,7 +301,7 @@ class FeederRepository {
       'feeder_id': assignedId,
       'action': 'feed',
       'status': 'pending',
-      'grams': timed ? 0 : grams,
+      'grams': grams,
       'duration_seconds': target.number == 1 ? 30 : durationSeconds,
     });
   }

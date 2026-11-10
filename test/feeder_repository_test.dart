@@ -14,6 +14,21 @@ void main() {
   tearDown(() async => backend.client.dispose());
 
   test(
+    'reads the last settled amount separately from an unknown final amount',
+    () async {
+      backend.assignedId = 'feeder_2';
+      backend.status = 'failed';
+      backend.requestedGrams = 300;
+      backend.lastSettledGrams = 148.6;
+      final snapshot = await repository.fetchStatus(FeederTarget.all[1]);
+      expect(snapshot.lastSettledGrams, 148.6);
+      expect(snapshot.atTime(DateTime.now()).lastSettledGrams, 148.6);
+      expect(snapshot.dispensedGrams, isNull);
+      expect(snapshot.quantityResult, isNull);
+    },
+  );
+
+  test(
     'reads the requested and measured amounts from the same command',
     () async {
       backend.status = 'failed';
@@ -101,9 +116,7 @@ void main() {
           ),
         ),
       );
-      backend.calibrated = false;
-      await repository.enqueue(cageId: 'cage', grams: 0, durationSeconds: 5);
-      expect(backend.inserts.single['grams'], 0);
+      expect(backend.inserts, isEmpty);
     });
 
     test('$feeder exposes the measured quantity outcome', () async {
@@ -130,25 +143,28 @@ void main() {
     },
   );
 
-  test('uncalibrated Feeder 2 queues a bounded timed dispense', () async {
-    backend.assignedId = 'feeder_2';
-    backend.calibrated = false;
-    backend.mode = 'unset';
-    await repository.enqueue(cageId: 'cage', grams: 0, durationSeconds: 5);
-    expect(backend.inserts.single['grams'], 0);
-    expect(backend.inserts.single['duration_seconds'], 5);
-    expect(backend.inserts.single['device_id'], 'esp32_2');
-  });
-
-  test('uncalibrated Feeder 3 queues a bounded timed dispense', () async {
-    backend.assignedId = 'feeder_3';
-    backend.calibrated = false;
-    backend.mode = 'unset';
-    await repository.enqueue(cageId: 'cage', grams: 0, durationSeconds: 5);
-    expect(backend.inserts.single['grams'], 0);
-    expect(backend.inserts.single['duration_seconds'], 5);
-    expect(backend.inserts.single['device_id'], 'esp32_3');
-  });
+  for (final feeder in ['feeder_2', 'feeder_3']) {
+    test('$feeder requires calibration before a gram portion', () async {
+      backend.assignedId = feeder;
+      backend.calibrated = false;
+      backend.mode = 'unset';
+      await expectLater(
+        repository.enqueue(cageId: 'cage', grams: 500),
+        throwsA(
+          isA<FormatException>().having(
+            (error) => error.message,
+            'message',
+            contains('Scale setup required'),
+          ),
+        ),
+      );
+      expect(backend.inserts, isEmpty);
+      backend.calibrated = true;
+      backend.mode = 'hopper';
+      await repository.enqueue(cageId: 'cage', grams: 500);
+      expect(backend.inserts.single['grams'], 500);
+    });
+  }
 
   test('unknown feeder never falls back to Feeder 1', () async {
     backend.assignedId = 'misspelled-feeder';

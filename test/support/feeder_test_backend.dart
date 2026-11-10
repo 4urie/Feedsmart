@@ -15,6 +15,7 @@ class FeederTestBackend {
   String? status;
   int? requestedGrams;
   double? dispensedGrams;
+  double? lastSettledGrams;
   String? resultReason;
   bool statusFails = false;
   final inserts = <Map<String, dynamic>>[];
@@ -103,6 +104,7 @@ class FeederTestBackend {
           'status': status,
           'grams': requestedGrams,
           'dispensed_grams': dispensedGrams,
+          'last_settled_grams': lastSettledGrams,
           'result_reason': resultReason,
           'created_at': DateTime.now().toUtc().toIso8601String(),
         },

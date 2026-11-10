@@ -16,6 +16,12 @@ It identifies as `esp32_3` / `feeder_3` and controls one motor and one HX711.
   Wi-Fi, calibration and arm state.
 
 Follow the [complete wiring, upload and calibration guide](../SINGLE_FEEDER_SETUP.md).
+
+For the 5 kg feed-level display, first apply `supabase/feeder_feed_levels.sql`
+while idle, then upload this sketch and update the app. The heartbeat reports
+the calibrated hopper load-cell weight and its sample time. The level is
+unavailable for tray mode, uncalibrated/stale/missing readings, and while a
+motor operation is active. This does not change portion-control sensor reads.
 For mobile control, follow the [connection guide](../../docs/hardware/mobile-app-connection.md).
 
 ## Automatic Wi-Fi fallback

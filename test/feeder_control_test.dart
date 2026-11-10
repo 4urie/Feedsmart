@@ -20,6 +20,7 @@ class _WidgetRepository extends FeederRepository {
   bool online = true;
   double? requestedGrams;
   double? dispensedGrams;
+  double? lastSettledGrams;
   String? resultReason;
   int fetchCount = 0;
   _WidgetRepository() : super(_UnusedClient());
@@ -44,6 +45,7 @@ class _WidgetRepository extends FeederRepository {
       commandStatus: status,
       requestedGrams: requestedGrams,
       dispensedGrams: dispensedGrams,
+      lastSettledGrams: lastSettledGrams,
       resultReason: resultReason,
     );
   }
@@ -65,6 +67,85 @@ class _WidgetRepository extends FeederRepository {
 }
 
 void main() {
+  testWidgets(
+    'failed feeder shows last settled progress with unknown final amount',
+    (tester) async {
+      final repository = _WidgetRepository()
+        ..status = 'failed'
+        ..requestedGrams = 300
+        ..lastSettledGrams = 148.6
+        ..resultReason = 'no feed flow';
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [feederRepositoryProvider.overrideWithValue(repository)],
+          child: const MaterialApp(
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: FeederControlCard(
+                  cage: Cage(
+                    id: '2',
+                    name: 'Cage',
+                    feederId: 'feeder_2',
+                    capacity: 5,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Failed'), findsOneWidget);
+      expect(find.text('148.6'), findsOneWidget);
+      expect(
+        find.text('Last settled reading: 148.6 g. Final amount unknown.'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Remaining based on last reading: 151.4 g'),
+        findsOneWidget,
+      );
+      expect(find.text('Underfed'), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'failed feeder without a settled reading leaves progress unknown',
+    (tester) async {
+      final repository = _WidgetRepository()
+        ..status = 'failed'
+        ..requestedGrams = 300
+        ..resultReason = 'no feed flow';
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [feederRepositoryProvider.overrideWithValue(repository)],
+          child: const MaterialApp(
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: FeederControlCard(
+                  cage: Cage(
+                    id: '2',
+                    name: 'Cage',
+                    feederId: 'feeder_2',
+                    capacity: 5,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Measured weight unavailable'), findsOneWidget);
+      expect(
+        find.textContaining('Remaining based on last reading'),
+        findsNothing,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
   for (final feederId in ['feeder_2', 'feeder_3']) {
     testWidgets('$feederId displays the measured overfed result', (
       tester,
