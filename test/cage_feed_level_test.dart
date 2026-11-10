@@ -6,6 +6,7 @@ import 'package:feedsmart/features/cages/presentation/cages_screen.dart';
 import 'package:feedsmart/features/cages/presentation/feeder1_level.dart';
 import 'package:feedsmart/features/iot/iot_providers.dart';
 import 'package:feedsmart/features/feeding/domain/feeder_target.dart';
+import 'package:feedsmart/features/feeding/data/feeder_repository.dart';
 import 'package:feedsmart/models/feed_weight.dart';
 import 'package:feedsmart/models/sensor_reading.dart';
 import 'package:feedsmart/shared/widgets/feeder_level_visual.dart';
@@ -24,6 +25,97 @@ void main() {
     airQualityPpm: 0,
     timestamp: DateTime(2026),
   );
+
+  testWidgets(
+    'offline feeder hides cached weight and recovers on its heartbeat',
+    (tester) async {
+      final statuses = StreamController<FeederSnapshot>();
+      addTearDown(statuses.close);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            feederStatusProvider(2).overrideWith((ref) => statuses.stream),
+            managedFeederWeightProvider(2).overrideWith(
+              (ref) => Stream.value(
+                FeedWeight(weightKg: 4.5, timestamp: DateTime.now()),
+              ),
+            ),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(
+              body: FeederLevelCard(
+                target: FeederTarget(2, 'feeder_2', 'esp32_2'),
+              ),
+            ),
+          ),
+        ),
+      );
+      statuses.add(
+        FeederSnapshot(
+          lastSeenAt: DateTime.now().subtract(const Duration(minutes: 2)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Device offline'), findsOneWidget);
+      expect(
+        find.text('Check the device power and Wi-Fi connection.'),
+        findsOneWidget,
+      );
+      expect(find.byIcon(Icons.sensors_off), findsOneWidget);
+      expect(
+        tester
+            .widget<FeederLevelVisual>(find.byType(FeederLevelVisual))
+            .offline,
+        isTrue,
+      );
+      expect(
+        tester
+            .widget<FeederLevelVisual>(find.byType(FeederLevelVisual))
+            .fraction,
+        isNull,
+      );
+      expect(find.textContaining('4.50 / 9 kg'), findsNothing);
+      statuses.add(FeederSnapshot(lastSeenAt: DateTime.now()));
+      await tester.pumpAndSettle();
+      expect(find.text('Device offline'), findsNothing);
+      expect(find.text('4.50 / 9 kg  (50%)'), findsOneWidget);
+      expect(
+        tester
+            .widget<FeederLevelVisual>(find.byType(FeederLevelVisual))
+            .offline,
+        isFalse,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets('online feeder with a missing reading is not labeled offline', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          feederStatusProvider(3).overrideWith(
+            (ref) => Stream.value(FeederSnapshot(lastSeenAt: DateTime.now())),
+          ),
+          managedFeederWeightProvider(
+            3,
+          ).overrideWith((ref) => Stream.value(null)),
+        ],
+        child: const MaterialApp(
+          home: Scaffold(
+            body: FeederLevelCard(
+              target: FeederTarget(3, 'feeder_3', 'esp32_3'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Feed level unavailable'), findsOneWidget);
+    expect(find.text('Device offline'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   test('missing, invalid and stale weights are unavailable', () {
     final now = DateTime(2026, 11, 9);

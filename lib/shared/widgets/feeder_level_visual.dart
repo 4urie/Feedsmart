@@ -11,21 +11,27 @@ class FeederLevelVisual extends StatelessWidget {
       'assets/image/feeder container/Hollow Blue Smart Pet Feeder.png';
   final double? fraction;
   final double width;
+  final bool offline;
 
   const FeederLevelVisual({
     super.key,
     required this.fraction,
     this.width = 280,
+    this.offline = false,
   });
 
   @override
   Widget build(BuildContext context) {
-    final level = fraction?.isFinite == true
+    final level = !offline && fraction?.isFinite == true
         ? fraction!.clamp(0.0, 1.0).toDouble()
         : null;
     return Semantics(
       label: 'Feeder feed level',
-      value: level == null ? 'Unavailable' : '${(level * 100).round()} percent',
+      value: offline
+          ? 'Device offline'
+          : level == null
+          ? 'Unavailable'
+          : '${(level * 100).round()} percent',
       child: ExcludeSemantics(
         child: RepaintBoundary(
           child: SizedBox(
@@ -50,8 +56,60 @@ class FeederLevelVisual extends StatelessWidget {
                     CustomPaint(painter: _GlassHighlightsPainter()),
                     ClipPath(
                       clipper: const _FeederFrameClipper(),
-                      child: Image.asset(asset, fit: BoxFit.contain),
+                      child: offline
+                          ? ColorFiltered(
+                              colorFilter: const ColorFilter.matrix([
+                                .2126,
+                                .7152,
+                                .0722,
+                                0,
+                                0,
+                                .2126,
+                                .7152,
+                                .0722,
+                                0,
+                                0,
+                                .2126,
+                                .7152,
+                                .0722,
+                                0,
+                                0,
+                                0,
+                                0,
+                                0,
+                                1,
+                                0,
+                              ]),
+                              child: Image.asset(asset, fit: BoxFit.contain),
+                            )
+                          : Image.asset(asset, fit: BoxFit.contain),
                     ),
+                    if (offline)
+                      Align(
+                        alignment: const Alignment(0, .2),
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: Theme.of(context).colorScheme.surface,
+                            shape: BoxShape.circle,
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x18000000),
+                                blurRadius: 12,
+                              ),
+                            ],
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.all(14),
+                            child: Icon(
+                              Icons.sensors_off,
+                              size: 30,
+                              color: Theme.of(
+                                context,
+                              ).colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                      ),
                   ],
                 ),
               ),

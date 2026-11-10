@@ -118,7 +118,11 @@ class _CageCard extends ConsumerWidget {
     final state = target == null
         ? null
         : ref.watch(feederWeightProvider(target.number));
-    final weight = currentFeeder1Weight(state?.valueOrNull, DateTime.now());
+    final offline =
+        target != null && ref.watch(feederLevelOfflineProvider(target.number));
+    final weight = offline
+        ? null
+        : currentFeeder1Weight(state?.valueOrNull, DateTime.now());
     final capacity = target?.feedCapacityKg;
     final actualLevel = weight == null
         ? null
@@ -204,7 +208,7 @@ class _CageCard extends ConsumerWidget {
                 children: [
                   Flexible(
                     child: _MiniStat(
-                      icon: Icons.grass,
+                      icon: offline ? Icons.sensors_off : Icons.grass,
                       color: target == null || actualLevel == null
                           ? cs.onSurfaceVariant
                           : actualLevel < 25 || weight! > capacity!
@@ -213,6 +217,8 @@ class _CageCard extends ConsumerWidget {
                       label: 'Feed',
                       value: target == null
                           ? 'Not assigned'
+                          : offline
+                          ? 'Offline'
                           : weight == null
                           ? (state?.isLoading == true
                                 ? 'Checking...'

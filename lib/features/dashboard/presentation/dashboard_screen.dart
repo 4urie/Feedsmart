@@ -1,6 +1,7 @@
 import '../../sensors/presentation/water_tank_card.dart';
 import 'package:feedsmart/shared/widgets/farm_art.dart';
 import '../../feeding/presentation/feeder_control_card.dart';
+import '../../feeding/domain/feeder_target.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -14,12 +15,9 @@ import '../../../features/health/data/health_guide_seed.dart';
 import '../../../features/iot/iot_providers.dart';
 import '../../../features/pigs/data/pigs_repository.dart';
 import '../../../models/alert_item.dart';
-import '../../../models/analysis_result.dart';
-import '../../../models/power_status.dart';
 import '../../../models/sensor_reading.dart';
 import '../../../shared/widgets/kpi_card.dart';
 import '../../../shared/widgets/section_header.dart';
-import '../../../shared/widgets/status_badge.dart';
 import 'dashboard_health_reminders.dart';
 
 class DashboardScreen extends ConsumerWidget {
@@ -96,27 +94,10 @@ class DashboardScreen extends ConsumerWidget {
                     .watch(sharedWaterLevelProvider)
                     .valueOrNull;
                 final waterDemo = ref.watch(sharedWaterDemoModeProvider);
-                final weight = ref.watch(
-                  feedCurrentProvider.select((v) => v.valueOrNull?.weightKg),
-                );
-                final feedLevel = weight == null
-                    ? ref.watch(
-                        sensorReadingProvider.select(
-                          (v) => v.valueOrNull?.feedLevel,
-                        ),
-                      )
-                    : (weight / feeder1FeedCapacityKg * 100).clamp(0, 100).toDouble();
-                if (feedLevel == null) {
-                  final sensor = ref.watch(sensorReadingProvider);
-                  if (sensor.hasError) {
-                    return Text('Sensor error: ${sensor.error}');
-                  }
-                  return const Center(child: CircularProgressIndicator());
-                }
                 return _KpiRow(
                   pigCount: pigCount,
                   activeCages: activeCages,
-                  feedLevel: feedLevel,
+                  feederTotal: FeederTarget.all.length,
                   waterLevel: waterLevel,
                   waterDemo: waterDemo,
                   waterMessage: waterLevel == null
@@ -155,64 +136,6 @@ class DashboardScreen extends ConsumerWidget {
             ),
             const SizedBox(height: 14),
 
-            // ── Power status banner ──────────────────────────────
-            Consumer(
-              builder: (context, ref, child) {
-                final powerAsync = ref.watch(powerStatusProvider);
-                final connectionAsync = ref.watch(
-                  deviceConnectionStatusProvider,
-                );
-                return powerAsync.when(
-                  loading: () => const SizedBox.shrink(),
-                  error: (_, _) => const SizedBox.shrink(),
-                  data: (power) => _FeederStatusCard(
-                    power: power,
-                    connection: connectionAsync.value,
-                  ),
-                );
-              },
-            ),
-            const SizedBox(height: 14),
-
-            // ── Condition analysis banner ────────────────────────
-            Consumer(
-              builder: (context, ref, child) {
-                final sensor = ref.watch(sensorReadingProvider);
-                final waterLevel = ref
-                    .watch(sharedWaterLevelProvider)
-                    .valueOrNull;
-                final feedWeight = ref.watch(feedCurrentProvider).valueOrNull?.weightKg;
-                final ambientTemp = ref.watch(
-                  farmTemperatureProvider.select(
-                    (v) => v.valueOrNull?.ambientC,
-                  ),
-                );
-                return sensor.when(
-                  loading: () => const SizedBox.shrink(),
-                  error: (e, _) => Text('Sensor error: $e'),
-                  data: (reading) => _ConditionBanner(
-                    analysis: AnalysisResult.analyze(
-                      SensorReading(
-                        feedLevel: feedWeight == null
-                            ? reading.feedLevel
-                            : (feedWeight / feeder1FeedCapacityKg * 100)
-                                .clamp(0, 100)
-                                .toDouble(),
-                        waterLevel: waterLevel ?? reading.waterLevel,
-                        temperature: ambientTemp ?? reading.temperature,
-                        objectTemperature: reading.objectTemperature,
-                        airQualityPpm: 0,
-                        timestamp: reading.timestamp,
-                      ),
-                      includeWater: waterLevel != null,
-                    ),
-                  ),
-                );
-              },
-            ),
-            const SizedBox(height: 14),
-
-            // ── Sensor grid ──────────────────────────────────────
             SectionHeader(
               title: 'Live Sensors',
               trailing: TextButton.icon(
@@ -246,7 +169,9 @@ class DashboardScreen extends ConsumerWidget {
                       warm: ambientTemp >= 30 && ambientTemp < 34,
                       feedLevelOverride: weight == null
                           ? null
-                          : (weight / feeder1FeedCapacityKg * 100).clamp(0, 100).toDouble(),
+                          : (weight / feeder1FeedCapacityKg * 100)
+                                .clamp(0, 100)
+                                .toDouble(),
                     );
                   },
                 );
@@ -499,7 +424,7 @@ List<AlertItem> _activeAlerts({
 class _KpiRow extends StatelessWidget {
   final int pigCount;
   final int activeCages;
-  final double feedLevel;
+  final int feederTotal;
   final double? waterLevel;
   final bool waterDemo;
   final String waterMessage;
@@ -507,7 +432,7 @@ class _KpiRow extends StatelessWidget {
   const _KpiRow({
     required this.pigCount,
     required this.activeCages,
-    required this.feedLevel,
+    required this.feederTotal,
     required this.waterLevel,
     required this.waterDemo,
     required this.waterMessage,
@@ -542,13 +467,11 @@ class _KpiRow extends StatelessWidget {
               onTap: () => GoRouter.of(context).go('/app/cages'),
             ),
             KpiCard(
-              label: 'Feed Level',
-              value: '${feedLevel.toStringAsFixed(0)}%',
-              icon: Icons.grass_rounded,
-              color: feedLevel < 25
-                  ? Colors.red.shade600
-                  : Colors.green.shade600,
-              onTap: () => GoRouter.of(context).go('/app/sensors/feed'),
+              label: 'Feeder Total',
+              value: '$feederTotal',
+              icon: Icons.agriculture_outlined,
+              color: Colors.green.shade600,
+              onTap: () => GoRouter.of(context).go('/app/cages'),
             ),
             KpiCard(
               label: waterDemo ? 'Shared Water (Demo)' : 'Shared Water',
@@ -570,260 +493,7 @@ class _KpiRow extends StatelessWidget {
   }
 }
 
-// ── Feeder status card ───────────────────────────────────────────────────────
-
-class _FeederStatusCard extends StatelessWidget {
-  final PowerStatus power;
-  final DeviceConnectionStatus? connection;
-
-  const _FeederStatusCard({required this.power, required this.connection});
-
-  IconData _powerIcon() {
-    switch (power.source) {
-      case PowerSource.battery:
-        return Icons.battery_charging_full;
-      case PowerSource.grid:
-        return Icons.power_outlined;
-    }
-  }
-
-  Color _powerColor() {
-    switch (power.source) {
-      case PowerSource.battery:
-        return Colors.green.shade600;
-      case PowerSource.grid:
-        return Colors.deepOrange.shade600;
-    }
-  }
-
-  String _powerLabel() {
-    switch (power.source) {
-      case PowerSource.battery:
-        return 'Battery power';
-      case PowerSource.grid:
-        return 'Grid power';
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-    final statusOnline = connection?.hasLiveSource == true
-        ? connection!.isOnline
-        : power.online;
-    final statusLabel = statusOnline ? 'Online' : 'Offline / Autonomous';
-    final statusLevel = statusOnline ? StatusLevel.ok : StatusLevel.warning;
-    final feederName = connection?.deviceName ?? 'FeedSmart Feeder 1';
-    final lastSeenLabel = connection?.lastSeenLabel ?? 'No device update yet';
-    final powerColor = _powerColor();
-    final headline = statusOnline
-        ? '$feederName is online'
-        : '$feederName is offline';
-
-    return Card(
-      elevation: 0,
-      color: cs.surfaceContainerHighest,
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Text(
-                  'Feeder Status',
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                const Spacer(),
-                StatusBadge(label: statusLabel, level: statusLevel),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  width: 42,
-                  height: 42,
-                  decoration: BoxDecoration(
-                    color: statusLevel.color(context).withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Icon(
-                    statusOnline
-                        ? Icons.check_circle_outline
-                        : Icons.warning_amber_rounded,
-                    color: statusLevel.color(context),
-                    size: 24,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        headline,
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        lastSeenLabel,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: statusOnline
-                              ? cs.onSurfaceVariant
-                              : Colors.orange.shade800,
-                          fontWeight: statusOnline
-                              ? FontWeight.w500
-                              : FontWeight.w700,
-                        ),
-                      ),
-                      if (!statusOnline) ...[
-                        const SizedBox(height: 4),
-                        Text(
-                          connection?.offlineMessage ??
-                              'Feeding will continue using saved local schedule.',
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: cs.onSurfaceVariant,
-                          ),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                _FeederMetaChip(
-                  icon: Icons.wifi,
-                  label:
-                      connection?.wifiSignalLabel ?? 'WiFi signal unavailable',
-                ),
-                _FeederMetaChip(
-                  icon: _powerIcon(),
-                  label: '${_powerLabel()} - ${power.batteryPercent}%',
-                  color: powerColor,
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _FeederMetaChip extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final Color? color;
-
-  const _FeederMetaChip({required this.icon, required this.label, this.color});
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
-    final chipColor = color ?? cs.primary;
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-      decoration: BoxDecoration(
-        color: chipColor.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, color: chipColor, size: 15),
-          const SizedBox(width: 6),
-          Flexible(
-            child: Text(
-              label,
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: cs.onSurface,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ── Condition banner ─────────────────────────────────────────────────────────
-
-class _ConditionBanner extends StatelessWidget {
-  final AnalysisResult analysis;
-  const _ConditionBanner({required this.analysis});
-
-  Color _color() {
-    switch (analysis.condition) {
-      case PenCondition.normal:
-        return Colors.green.shade600;
-      case PenCondition.warning:
-        return Colors.orange.shade700;
-      case PenCondition.depleted:
-        return Colors.red.shade600;
-    }
-  }
-
-  IconData _icon() {
-    switch (analysis.condition) {
-      case PenCondition.normal:
-        return Icons.check_circle_outline;
-      case PenCondition.warning:
-        return Icons.warning_amber_rounded;
-      case PenCondition.depleted:
-        return Icons.error_outline;
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final color = _color();
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.10),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: color.withValues(alpha: 0.30)),
-      ),
-      child: Row(
-        children: [
-          Icon(_icon(), color: color),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              analysis.reasons.join('  •  '),
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: color,
-                fontWeight: FontWeight.w600,
-              ),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ── Sensor grid ──────────────────────────────────────────────────────────────
+// Live sensor grid.
 
 class _SensorGrid extends StatelessWidget {
   final SensorReading reading;

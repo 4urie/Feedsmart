@@ -148,6 +148,16 @@ void main() {
         .completeReminder('local');
     await tester.pumpAndSettle();
     expect(find.text('Bruno (RFID001)'), findsNothing);
+    tester
+        .state<ScrollableState>(find.byType(Scrollable).first)
+        .position
+        .jumpTo(0);
+    await tester.pump();
+    await tester.scrollUntilVisible(
+      find.text('Completed: 1'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('Completed: 1'), findsOneWidget);
     container.updateOverrides([
       currentUserProvider.overrideWithValue(

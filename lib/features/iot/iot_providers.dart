@@ -408,6 +408,16 @@ final feederWeightProvider = Provider.autoDispose
           : ref.watch(managedFeederWeightProvider(number));
     });
 
+/// A missing sensor reading alone does not prove that a controller is offline.
+final feederLevelOfflineProvider = Provider.autoDispose.family<bool, int>((
+  ref,
+  number,
+) {
+  final state = ref.watch(feederStatusProvider(number));
+  final snapshot = state.hasError ? null : state.valueOrNull;
+  return snapshot != null && snapshot.lastSeenAt != null && !snapshot.isOnline;
+});
+
 /// Latest MQ135 air quality from Supabase sensor_current.
 final airQualityCurrentProvider =
     StreamProvider.autoDispose<AirQualityReading?>((ref) {

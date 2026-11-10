@@ -35,7 +35,10 @@ class FeederLevelCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(feederWeightProvider(target.number));
-    final weight = currentFeeder1Weight(state.valueOrNull, DateTime.now());
+    final offline = ref.watch(feederLevelOfflineProvider(target.number));
+    final weight = offline
+        ? null
+        : currentFeeder1Weight(state.valueOrNull, DateTime.now());
     final capacity = target.feedCapacityKg;
     final fraction = weight == null
         ? null
@@ -57,11 +60,15 @@ class FeederLevelCard extends ConsumerWidget {
               style: theme.textTheme.titleSmall,
             ),
             const SizedBox(height: 8),
-            Center(child: FeederLevelVisual(fraction: fraction)),
+            Center(
+              child: FeederLevelVisual(fraction: fraction, offline: offline),
+            ),
             const SizedBox(height: 12),
             if (fraction == null)
               Text(
-                state.isLoading
+                offline
+                    ? 'Device offline'
+                    : state.isLoading
                     ? 'Checking feed level...'
                     : 'Feed level unavailable',
               )
@@ -78,7 +85,12 @@ class FeederLevelCard extends ConsumerWidget {
                   'Reading exceeds the ${capacity.toStringAsFixed(0)} kg capacity.',
                 ),
             ],
-            if (fraction == null && !state.isLoading && target.usesManagedScale)
+            if (offline)
+              const Text('Check the device power and Wi-Fi connection.'),
+            if (!offline &&
+                fraction == null &&
+                !state.isLoading &&
+                target.usesManagedScale)
               const Text('Requires a calibrated hopper scale.'),
           ],
         ),
