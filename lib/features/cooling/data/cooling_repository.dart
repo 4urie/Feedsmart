@@ -52,6 +52,24 @@ class CoolingRepository {
     return Map<String, dynamic>.from(result as Map);
   }
 
+  Future<void> enableAutomatic({
+    required int expectedRevision,
+    required String expectedBootId,
+  }) async {
+    if (client.auth.currentUser == null) {
+      throw StateError('Sign in to control cooling.');
+    }
+    await client
+        .rpc(
+          'enable_automatic_cooling',
+          params: {
+            'p_expected_revision': expectedRevision,
+            'p_expected_boot_id': expectedBootId,
+          },
+        )
+        .timeout(const Duration(seconds: 5));
+  }
+
   Stream<CoolingStatus> watch() {
     late StreamController<CoolingStatus> output;
     RealtimeChannel? channel;

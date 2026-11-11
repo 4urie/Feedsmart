@@ -6,6 +6,7 @@
 #include <esp_system.h>
 #include "cooling_logic.h"
 #include "cooling_water.h"
+#include "cooling_auto.h"
 #if __has_include("cooling_config.h")
 #include "cooling_config.h"
 #else
@@ -33,14 +34,24 @@ struct CoolingReport {
   bool cloudSeen = false;
   uint32_t waterAgeMs = 0;
   double waterLevel = NAN;
+  bool automaticEnabled = false, automaticRunning = false;
+  double ambientC = NAN;
 };
 static portMUX_TYPE coolingMux = portMUX_INITIALIZER_UNLOCKED;
 static QueueHandle_t coolingQueue = nullptr;
 static CoolingReport coolingReport;
 static uint32_t coolingCloudAt = 0;
 static bool coolingServerEnabled = false, coolingCloudSeen = false;
+static bool coolingAutomaticEnabled = false;
 static cooling::WaterReading coolingWater;
+static cooling::TemperatureReading coolingTemperature;
 static char coolingBootId[33];
+
+void coolingObserveTemperature(double ambient) {
+  portENTER_CRITICAL(&coolingMux);
+  coolingTemperature.observe(ambient, millis());
+  portEXIT_CRITICAL(&coolingMux);
+}
 
 void coolingObserveWater(double level) {
   portENTER_CRITICAL(&coolingMux);
@@ -59,6 +70,7 @@ double coolingLatestWaterLevel() {
 // from feeder operation are executed here. This is NOT a hardware fail-safe.
 void coolingControlTask(void*) {
   cooling::Logic logic;
+  cooling::Automatic automatic;
   CoolingReport report;
   uint64_t seq = 0;
   TickType_t next = xTaskGetTickCount();
@@ -80,14 +92,18 @@ void coolingControlTask(void*) {
     in.waterSafe = in.waterFault == nullptr;
     const uint32_t waterAgeMs = now - coolingWater.sampledAt;
     const double waterLevel = coolingWater.level;
+    const bool automaticEnabled = coolingAutomaticEnabled;
+    const cooling::TemperatureReading temperature = coolingTemperature;
     portEXIT_CRITICAL(&coolingMux);
     in.interlock = coolingNeedsInterlock && COOLING_HARDWARE_VERIFIED &&
                    digitalRead(COOLING_INTERLOCK_PIN) == HIGH;
     in.wifi = WiFi.status() == WL_CONNECTED;
     logic.tick(now, time(nullptr), in);
     if (hasCommand) {
+      automatic.command(command, logic);
       logic.command(command, now, time(nullptr), in);
     }
+    automatic.tick(now, automaticEnabled, temperature, in, logic);
     digitalWrite(COOLING_PUMP_PIN, logic.outputOn() ? HIGH : LOW);
     // Keep the age at the fault, even if the network recovers before reporting.
     if (logic.state != cooling::State::Error || report.state != cooling::State::Error) {
@@ -101,7 +117,11 @@ void coolingControlTask(void*) {
     report.ackId = logic.ackId;
     report.output = logic.outputOn();
     report.ready = coolingOutputEnabled && (!coolingNeedsInterlock || in.interlock);
-    report.reason = logic.reason;
+    report.reason = automaticEnabled && logic.state == cooling::State::Off
+      ? automatic.reason : logic.reason;
+    report.automaticEnabled = automaticEnabled;
+    report.automaticRunning = logic.automaticRun && logic.outputOn();
+    report.ambientC = temperature.fault(now) ? NAN : temperature.celsius;
     portENTER_CRITICAL(&coolingMux);
     coolingReport = report;
     portEXIT_CRITICAL(&coolingMux);
@@ -157,6 +177,11 @@ void coolingNetworkTask(void*) {
     r["hardware_ready"] = report.ready; // Legacy field: output readiness, not proof of a cutoff.
     r["control_mode"] = COOLING_MOSFET_ONLY ? "mosfet_only" : "interlocked";
     r["reason"] = report.reason;
+    r["automatic_supported"] = true;
+    r["automatic_enabled"] = report.automaticEnabled;
+    r["automatic_running"] = report.automaticRunning;
+    if (isfinite(report.ambientC)) r["ambient_c"] = report.ambientC;
+    else r["ambient_c"] = nullptr;
     String body;
     serializeJson(payload, body);
     WiFiClientSecure tls;
@@ -182,6 +207,7 @@ void coolingNetworkTask(void*) {
       coolingCloudAt = millis();
       coolingCloudSeen = true;
       coolingServerEnabled = response["commissioned"].as<bool>();
+      coolingAutomaticEnabled = response["automatic_enabled"] | false;
       portEXIT_CRITICAL(&coolingMux);
       JsonObject c = response["command"].as<JsonObject>();
       if (!c.isNull() && strcmp(c["boot_id"] | "", coolingBootId) == 0 &&

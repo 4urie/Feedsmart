@@ -1,5 +1,19 @@
 # ESP32 #1 - Feeder 1
 
+## Automatic cooling at 34 C
+
+The Water cooling card now has an **Automatic cooling** switch for admins and
+caretakers. Reapply `supabase/cooling_control.sql`, upload this sketch and
+rebuild/restart the app. With the commissioned controller online and OFF, enable
+the switch. MLX90614 **ambient** temperature at or above 34 C for five seconds
+starts a five-second pump pulse, followed by at least 60 seconds OFF. Demand ends
+at 33 C or below. Stop Cooling disables automation; a reboot also disables it.
+Water, connection and hardware gates remain required. Sensor/fault recovery never
+automatically clears a latched controller error. See the
+[automatic cooling setup](../../docs/hardware/cooling-pump-integration.md#automatic-ambient-cooling).
+Physical validation: **NOT RUN**; verify actual water delivery and temperature
+response before relying on these initial pulse/rest settings.
+
 Water-cooling GPIO13 now has an independent control task, bounded Start/Stop
 commands and acknowledgements. It remains locked OFF by default. Follow the
 [cooling integration and hardware commissioning guide](../../docs/hardware/cooling-pump-integration.md).

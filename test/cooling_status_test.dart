@@ -111,4 +111,52 @@ void main() {
     report['hardware_ready'] = false;
     expect(CoolingStatus(report, now: now).canStart, false);
   });
+  test(
+    'automatic configuration waits for acknowledgement and locks manual Start',
+    () {
+      final report = row('OFF')
+        ..['automatic_supported'] = true
+        ..['automatic_revision'] = 1;
+      expect(CoolingStatus(report, now: now).canEnableAutomatic, true);
+      report['automatic_requested'] = true;
+      var status = CoolingStatus(report, now: now);
+      expect(status.canStart, false);
+      expect(status.detail, contains('waiting for controller acknowledgement'));
+      report['automatic_enabled'] = true;
+      report['reason'] = 'automatic_rest';
+      expect(CoolingStatus(report, now: now).detail, contains('60 seconds'));
+      report['state'] = 'RUNNING';
+      report['output_on'] = true;
+      report['automatic_running'] = true;
+      expect(
+        CoolingStatus(report, now: now).detail,
+        contains('Automatic cooling'),
+      );
+      report['automatic_requested'] = false;
+      expect(
+        CoolingStatus(report, now: now).detail,
+        contains('disable requested'),
+      );
+      report['state'] = 'ERROR';
+      report['output_on'] = false;
+      report['reason'] = 'temperature_stale';
+      expect(
+        CoolingStatus(report, now: now).detail,
+        contains('less than 5 seconds old'),
+      );
+    },
+  );
+  test('old firmware and stale reports cannot enable automatic mode', () {
+    expect(CoolingStatus(row('OFF'), now: now).canEnableAutomatic, false);
+    final report = row('OFF')
+      ..['automatic_supported'] = true
+      ..['automatic_revision'] = 1;
+    expect(
+      CoolingStatus(
+        report,
+        now: now.add(const Duration(seconds: 11)),
+      ).canEnableAutomatic,
+      false,
+    );
+  });
 }

@@ -12,6 +12,10 @@ class CoolingStatus {
   }
 
   bool get mosfetOnly => row['control_mode'] == 'mosfet_only';
+  bool get automaticSupported => row['automatic_supported'] == true;
+  bool get automaticEnabled => row['automatic_requested'] == true;
+  bool get automaticApplied => row['automatic_enabled'] == true;
+  bool get automaticRunning => row['automatic_running'] == true;
 
   Map<String, dynamic>? get command => row['command'] is Map
       ? Map<String, dynamic>.from(row['command'] as Map)
@@ -52,13 +56,17 @@ class CoolingStatus {
     };
   }
 
-  bool get canStart =>
+  bool get _ready =>
       fresh &&
       state == CoolingState.off &&
       !pending &&
       command?['status'] != 'accepted' &&
       row['commissioned'] == true &&
       row['hardware_ready'] == true;
+
+  bool get canStart => _ready && !automaticEnabled && !automaticApplied;
+  bool get canEnableAutomatic =>
+      canStart && automaticSupported && row['automatic_revision'] is num;
 
   static String? _waterFaultDetail(Object? reason) => switch (reason) {
     'water_low' =>
@@ -71,6 +79,8 @@ class CoolingStatus {
       'Cooling is waiting for its first water reading. Wait for the sensor, then send Stop to clear the fault.',
     'water_low_or_stale' =>
       'Cooling stopped: water is low, unavailable, or stale. The displayed water level may be older than the controller reading. Check the tank and sensor, then send Stop to clear the fault.',
+    'temperature_unavailable' || 'temperature_invalid' || 'temperature_stale' =>
+      'Automatic cooling needs a valid ambient temperature reading less than 5 seconds old. Check the sensor; send Stop to clear a controller fault.',
     _ => null,
   };
 
@@ -92,6 +102,19 @@ class CoolingStatus {
       return mosfetOnly
           ? 'Start locked: enable cooling in the device configuration and database.'
           : 'Start locked: independent hardware shutoff must be commissioned and armed.';
+    }
+    if (state != CoolingState.error && automaticEnabled != automaticApplied) {
+      return 'Automatic cooling ${automaticEnabled ? 'enable' : 'disable'} requested; waiting for controller acknowledgement.';
+    }
+    if (automaticRunning && state == CoolingState.running) {
+      return 'Automatic cooling: controller reports output ON for a pulse of up to 5 seconds. Water flow is not measured.';
+    }
+    if (automaticEnabled && state == CoolingState.off) {
+      if (row['reason'] == 'automatic_rest') {
+        return 'Automatic cooling: waiting at least 60 seconds between pulses.';
+      }
+      return _waterFaultDetail(row['reason']) ??
+          'Automatic cooling armed: starts after ambient temperature stays at 34°C or higher for 5 seconds; stops at 33°C.';
     }
     return switch (state) {
       CoolingState.off => 'Controller reports output OFF.',

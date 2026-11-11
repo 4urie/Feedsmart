@@ -613,6 +613,7 @@ void weightTask(void*) {
 void temperatureTask(void*) {
   for (;;) {
     const double ambient = mlx.readAmbientTempC();
+    coolingObserveTemperature(ambient);
     const double object = mlx.readObjectTempC();
     portENTER_CRITICAL(&sensorSnapshotMux);
     latestAmbientC = ambient;

@@ -1,3 +1,8 @@
+import 'dart:async';
+import 'dart:convert';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:feedsmart/app/app_theme.dart';
 import 'package:feedsmart/features/auth/domain/app_user.dart';
 import 'package:feedsmart/features/auth/domain/user_permission.dart';
@@ -25,6 +30,88 @@ const caretaker = AppUser(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
+  testWidgets(
+    'saved care plan remains visible when cloud sync stalls, times out and retries',
+    (tester) async {
+      final heldRequest = Completer<http.Response>();
+      final animal = pig(plusDays(day(DateTime.now()), -21));
+      final task = FarmReminder(
+        id: 'saved-care',
+        title: 'Saved water check',
+        dueDate: day(DateTime.now()),
+        category: FarmTaskCategory.health,
+        pigId: animal.rfid,
+      );
+      var requests = 0;
+      final client = SupabaseClient(
+        'https://example.supabase.co',
+        'test',
+        httpClient: MockClient((request) async {
+          if (++requests == 1) return heldRequest.future;
+          return http.Response(
+            request.method == 'POST'
+                ? ''
+                : jsonEncode([
+                    {
+                      'id': 'task:${task.id}',
+                      'kind': 'task',
+                      'payload': task.toJson(),
+                    },
+                  ]),
+            request.method == 'POST' ? 201 : 200,
+            headers: {'content-type': 'application/json'},
+          );
+        }),
+      );
+      final repository = FarmReminderRepository('slow-care-plan', client);
+      await repository.put('task', task.toJson());
+      await repository.persist();
+      final controller = FarmReminderController(
+        repository,
+        FakeNotifications(),
+        () => [animal],
+        () => false,
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            currentUserProvider.overrideWithValue(caretaker),
+            farmReminderControllerProvider.overrideWith((ref) => controller),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: ListView(children: [PigCarePlanSection(pig: animal)]),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(controller.state.loading, false);
+      expect(controller.state.syncing, true);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.text('Saved water check'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 11));
+      await tester.pumpAndSettle();
+      expect(controller.state.syncing, false);
+      expect(controller.state.error, contains('Cloud sync pending'));
+      expect(find.text('Retry sync'), findsOneWidget);
+      expect(repository.pending, hasLength(1));
+      // A late HTTP response must not clear the outbox after timeout.
+      heldRequest.complete(http.Response('', 201));
+      await tester.pumpAndSettle();
+      expect(repository.pending, hasLength(1));
+      await tester.ensureVisible(find.text('Retry sync'));
+      await tester.tap(find.text('Retry sync'));
+      await tester.pumpAndSettle();
+      expect(requests, greaterThan(1));
+      expect(controller.state.error, isNull);
+      expect(controller.state.syncing, false);
+      expect(repository.pending, isEmpty);
+      expect(find.text('Saved water check'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await client.dispose();
+    },
+  );
   testWidgets(
     'pig care plan displays age, missed history and approval, then completes a task',
     (tester) async {

@@ -19,6 +19,37 @@ class _CoolingControlCardState extends ConsumerState<CoolingControlCard> {
   bool _retryStart = false;
   int _durationSeconds = 5, _retryDurationSeconds = 5;
 
+  Future<void> _enableAutomatic(CoolingStatus status) async {
+    final repository = ref.read(coolingRepositoryProvider);
+    if (repository == null || _sending || !status.canEnableAutomatic) return;
+    final operation = ++_operation;
+    setState(() {
+      _sending = true;
+      _error = null;
+    });
+    try {
+      await repository.enableAutomatic(
+        expectedRevision: (status.row['automatic_revision'] as num).toInt(),
+        expectedBootId: status.row['boot_id'] as String,
+      );
+      if (!mounted || operation != _operation) return;
+      ref.invalidate(coolingStatusProvider);
+    } catch (_) {
+      if (!mounted || operation != _operation) return;
+      setState(() {
+        _error =
+            'Automatic cooling could not be confirmed. Refresh the status, or send Stop to turn it off.';
+      });
+      ref.invalidate(coolingStatusProvider);
+    } finally {
+      if (mounted && operation == _operation) {
+        setState(() {
+          _sending = false;
+        });
+      }
+    }
+  }
+
   Future<void> _send(bool start, {bool retry = false}) async {
     final repository = ref.read(coolingRepositoryProvider);
     if (repository == null || (_sending && start) || _stopping) return;
@@ -80,7 +111,12 @@ class _CoolingControlCardState extends ConsumerState<CoolingControlCard> {
     final label = data.hasError
         ? 'Error'
         : switch (status?.state) {
-            CoolingState.off => status!.canStart ? 'Ready' : 'Not ready',
+            CoolingState.off =>
+              status!.automaticEnabled
+                  ? 'Automatic'
+                  : status.canStart
+                  ? 'Ready'
+                  : 'Not ready',
             CoolingState.running => 'Running',
             CoolingState.starting => 'Starting',
             CoolingState.stopping => 'Stopping',
@@ -140,6 +176,33 @@ class _CoolingControlCardState extends ConsumerState<CoolingControlCard> {
                   : status?.detail ?? 'Waiting for controller acknowledgement.',
             ),
             const SizedBox(height: 16),
+            if (status?.automaticSupported == true) ...[
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Automatic cooling'),
+                subtitle: const Text(
+                  'Ambient ≥34°C: 5s pulses, 60s rest. Stops at 33°C. Stop Cooling also turns this off.',
+                ),
+                value: status!.automaticEnabled,
+                onChanged:
+                    allowed &&
+                        repository != null &&
+                        !_stopping &&
+                        (status.automaticEnabled ||
+                            (!_sending &&
+                                _retryId == null &&
+                                !data.isLoading &&
+                                !data.hasError &&
+                                status.canEnableAutomatic))
+                    ? (enabled) =>
+                          enabled ? _enableAutomatic(status) : _send(false)
+                    : null,
+              ),
+              const SizedBox(height: 12),
+            ] else
+              const Text(
+                'Automatic cooling requires updated controller firmware and database setup.',
+              ),
             Text('Cooling duration', style: textTheme.labelLarge),
             const SizedBox(height: 2),
             Text(

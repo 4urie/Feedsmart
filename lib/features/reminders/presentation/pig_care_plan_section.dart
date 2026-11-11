@@ -115,6 +115,12 @@ class PigCarePlanSection extends ConsumerWidget {
                 child: const Text('Retry sync'),
               ),
             ],
+            if (data.syncing) ...[
+              const SizedBox(height: 8),
+              const Text(
+                'Checking cloud for updates. Saved care records are shown below.',
+              ),
+            ],
             if (data.loading)
               const Padding(
                 padding: EdgeInsets.all(12),

@@ -22,6 +22,9 @@ class _Repository extends CoolingRepository {
   String state = 'OFF';
   bool fail = false;
   Completer<int>? heldStart;
+  Completer<void>? heldAutomatic;
+  bool autoSupported = false, autoEnabled = false;
+  final automaticRevisions = <int>[];
   final requests = <String>[];
   final actions = <bool>[];
   final durations = <int>[];
@@ -34,8 +37,22 @@ class _Repository extends CoolingRepository {
       'output_on': state == 'RUNNING',
       'hardware_ready': true,
       'commissioned': true,
+      'automatic_supported': autoSupported,
+      'automatic_requested': autoEnabled,
+      'automatic_enabled': autoEnabled,
+      'automatic_revision': 12,
     }),
   );
+  @override
+  Future<void> enableAutomatic({
+    required int expectedRevision,
+    required String expectedBootId,
+  }) async {
+    expect(expectedBootId, 'test');
+    automaticRevisions.add(expectedRevision);
+    if (heldAutomatic != null) await heldAutomatic!.future;
+  }
+
   @override
   Future<int> request({
     required bool start,
@@ -53,6 +70,69 @@ class _Repository extends CoolingRepository {
 }
 
 void main() {
+  testWidgets(
+    'automatic toggle waits for confirmation and Stop stays available',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final repository = _Repository()
+        ..autoSupported = true
+        ..heldAutomatic = Completer<void>();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            coolingRepositoryProvider.overrideWithValue(repository),
+            currentUserProvider.overrideWithValue(
+              const AppUser(
+                id: 'operator',
+                username: 'Operator',
+                role: UserRole.caretaker,
+                permissions: {UserPermission.manageCooling},
+              ),
+            ),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(
+              body: SingleChildScrollView(child: CoolingControlCard()),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(SwitchListTile));
+      await tester.pumpAndSettle();
+      expect(repository.automaticRevisions, [12]);
+      expect(
+        tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value,
+        false,
+      );
+      await tester.ensureVisible(find.text('Stop Cooling'));
+      await tester.tap(find.text('Stop Cooling'));
+      await tester.pumpAndSettle();
+      expect(repository.actions, [false]);
+      repository.heldAutomatic!.complete();
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value,
+        false,
+      );
+      repository.autoEnabled = true;
+      await tester.ensureVisible(find.text('Refresh cooling status'));
+      await tester.tap(find.text('Refresh cooling status'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+        isNull,
+      );
+      await tester.ensureVisible(find.byType(SwitchListTile));
+      await tester.tap(find.byType(SwitchListTile));
+      await tester.pumpAndSettle();
+      expect(repository.actions, [false, false]);
+      expect(tester.takeException(), isNull);
+    },
+  );
   testWidgets('Stop remains usable while a Start response is blocked', (
     tester,
   ) async {
@@ -93,14 +173,18 @@ void main() {
     expect(find.text('Running'), findsNothing);
   });
   testWidgets('unsigned users cannot issue Start or Stop', (tester) async {
-    final repository = _Repository();
+    final repository = _Repository()..autoSupported = true;
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           coolingRepositoryProvider.overrideWithValue(repository),
           currentUserProvider.overrideWithValue(null),
         ],
-        child: const MaterialApp(home: Scaffold(body: CoolingControlCard())),
+        child: const MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(child: CoolingControlCard()),
+          ),
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -113,6 +197,11 @@ void main() {
       isNull,
     );
     expect(repository.requests, isEmpty);
+    expect(
+      tester.widget<SwitchListTile>(find.byType(SwitchListTile)).onChanged,
+      isNull,
+    );
+    expect(repository.automaticRevisions, isEmpty);
   });
   testWidgets(
     'phone UI waits for acknowledgement and retries the same command',

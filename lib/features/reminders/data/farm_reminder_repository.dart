@@ -14,6 +14,7 @@ class FarmReminderRepository {
   final bool completionOnly;
   final String scope;
   final SupabaseClient? client;
+  static const requestTimeout = Duration(seconds: 10);
   Map<String, Map<String, dynamic>> rows = {};
   Map<String, bool> pending = {};
   String get _key => 'farm_reminders_v1_$scope';
@@ -68,7 +69,8 @@ class FarmReminderRepository {
                 .from('farm_reminder_records')
                 .update({'payload': rows[key]!['payload']})
                 .eq('id', key)
-                .select('id');
+                .select('id')
+                .timeout(requestTimeout);
             if (updated.isEmpty) throw StateError('Reminder not available');
           }
         } else {
@@ -78,7 +80,8 @@ class FarmReminderRepository {
                 batch.map((key) => rows[key]!).toList(),
                 onConflict: 'id',
                 ignoreDuplicates: !explicit,
-              );
+              )
+              .timeout(requestTimeout);
         }
         for (final key in batch) {
           pending.remove(key);
@@ -93,7 +96,8 @@ class FarmReminderRepository {
           .from('farm_reminder_records')
           .select()
           .order('id')
-          .range(start, start + 499);
+          .range(start, start + 499)
+          .timeout(requestTimeout);
       for (final row in page) {
         fetched[row['id'] as String] = row;
       }

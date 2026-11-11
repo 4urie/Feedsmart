@@ -15,6 +15,11 @@ for signing checks, upload/publish steps, and device verification requirements.
 For Android temperature push notifications, see the [temperature push guide](../docs/notifications/temperature-push.md).
 
 For ESP32 #1 water cooling, apply `cooling_control.sql` after the existing schema. For an existing cooling installation, deploy the updated ESP32 firmware and apply `cooling_duration_20_seconds.sql` to support durations up to 20 seconds.
+For automatic ambient cooling at 34 C, reapply the latest `cooling_control.sql`
+after older cooling migrations, upload the updated Feeder 1 firmware, and rebuild
+the app. Automatic mode starts disabled; an operator enables it in the Water
+cooling card. Stop and controller reboot disable it. The migration preserves
+existing credentials and commissioning and does not issue a pump command.
 It ships disabled and requires a separate controller credential. Choose the documented
 interlocked or MOSFET-only wiring mode; see `enable_mosfet_cooling.sql` for the latter. Follow the complete
 [cooling integration guide](../docs/hardware/cooling-pump-integration.md) before commissioning.

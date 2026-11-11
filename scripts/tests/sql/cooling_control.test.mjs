@@ -30,15 +30,20 @@ async function exchange(state='OFF', ack=0, options={}) {
   return (await query('select cooling_exchange($1,$2,$3,$4::jsonb) as value', [
     options.token ?? token, options.boot ?? boot, options.register ?? false,
     JSON.stringify({ seq: options.seq ?? ++seq, state, ack_id: ack,
-      output_on: state==='RUNNING', hardware_ready: true, reason: options.reason ?? 'test', control_mode: options.mode ?? 'interlocked' }),
+      output_on: state==='RUNNING', hardware_ready: true, reason: options.reason ?? 'test', control_mode: options.mode ?? 'interlocked',
+      automatic_supported: options.autoSupported ?? false,
+      automatic_enabled: options.autoEnabled ?? false,
+      automatic_running: options.autoRunning ?? false, ambient_c: options.ambient ?? null }),
   ]))[0].value;
 }
 let counter = 0;
 const uuid = () => `10000000-0000-0000-0000-${String(++counter).padStart(12,'0')}`;
 const request = async (action, id=uuid()) => (await query('select request_cooling($1,$2,5000,(select ack_id from cooling_status)) as id',[action,id]))[0].id;
+const enableAuto = (revision, bootId=boot) => query('select enable_automatic_cooling($1,$2)',[revision,bootId]);
 
 await db.exec('set role anon');
 await assert.rejects(request('start'), /permission denied/);
+await assert.rejects(enableAuto(0), /permission denied/);
 await assert.rejects(exchange('OFF',0,{token:'c'.repeat(64),register:true}), /Invalid controller credential/);
 await assert.rejects(db.query('select * from cooling_commands'), /permission denied/);
 await exchange('OFF',0,{register:true});
@@ -115,5 +120,49 @@ await db.exec('set role authenticated');
 await assert.rejects(request('start'),/active operator/);
 await assert.rejects(query('select get_cooling_status()'),/active operator/);
 await db.exec('reset role');
+// Automatic mode requires updated firmware, an active operator and a fresh OFF
+// report. Stop advances the revision so a delayed enable cannot undo it.
+await db.exec('update profiles set is_active=true');
+await exchange('OFF',0,{boot:newBoot,autoSupported:false});
+status = (await query('select get_cooling_status() as value'))[0].value;
+await assert.rejects(enableAuto(status.automatic_revision,newBoot), /updated firmware/);
+const clearStop = await request('stop');
+await exchange('OFF',clearStop,{boot:newBoot,autoSupported:true,ambient:34});
+status = (await query('select get_cooling_status() as value'))[0].value;
+const revision = status.automatic_revision;
+await db.exec('set role authenticated');
+await enableAuto(revision,newBoot);
+status = (await query('select get_cooling_status() as value'))[0].value;
+assert.equal(status.automatic_requested,true);
+assert.equal(status.automatic_enabled,false,'requested is separate from device acknowledgement');
+await assert.rejects(request('start'), /Turn off automatic/);
+await db.exec('set role anon');
+let automaticResponse = await exchange('RUNNING',clearStop,{boot:newBoot,autoSupported:true,autoEnabled:true,autoRunning:true,ambient:34.2});
+assert.equal(automaticResponse.automatic_enabled,true);
+await db.exec('set role authenticated');
+status = (await query('select get_cooling_status() as value'))[0].value;
+assert.equal(status.automatic_running,true);
+assert.equal(status.ambient_c,34.2);
+assert.equal(status.command.status,'completed','automatic runs cannot re-acknowledge an old command');
+const autoStop = await request('stop');
+await assert.rejects(enableAuto(revision,newBoot), /settings changed/);
+await db.exec('set role anon');
+automaticResponse = await exchange('RUNNING',clearStop,{boot:newBoot,autoSupported:true,autoEnabled:true,autoRunning:true});
+assert.equal(automaticResponse.automatic_enabled,false);
+assert.equal(automaticResponse.command.id,autoStop);
+await exchange('OFF',autoStop,{boot:newBoot,autoSupported:true});
+await db.exec('set role authenticated');
+status = (await query('select get_cooling_status() as value'))[0].value;
+await assert.rejects(enableAuto(status.automatic_revision,boot), /settings changed/);
+await enableAuto(status.automatic_revision,newBoot);
+await db.exec('set role anon');
+const restartedBoot = 'd'.repeat(32);
+automaticResponse = await exchange('OFF',0,{boot:restartedBoot,register:true,autoSupported:true});
+assert.equal(automaticResponse.automatic_enabled,false,'reboot requires explicit automatic enable again');
+await db.exec('reset role');
+await db.exec('update profiles set is_active=false');
+await db.exec('set role authenticated');
+await assert.rejects(enableAuto(0,restartedBoot), /active operator/);
+await db.exec('reset role');
 await db.close();
-console.log('PASS: cooling roles, device secret, commissioning, idempotency, Stop priority, expiry, reboot and stalled-task heartbeat.');
+console.log('PASS: cooling roles, device secret, commissioning, idempotency, Stop priority, expiry, reboot, stalled-task heartbeat, automatic configuration and delayed-enable protection.');

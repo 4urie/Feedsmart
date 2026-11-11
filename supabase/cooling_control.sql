@@ -9,6 +9,8 @@ create table if not exists cooling_private.controller (
 );
 revoke all on cooling_private.controller from public, anon, authenticated;
 insert into cooling_private.controller(device_id) values ('esp32_1') on conflict do nothing;
+alter table cooling_private.controller add column if not exists automatic_enabled boolean not null default false;
+alter table cooling_private.controller add column if not exists automatic_revision bigint not null default 0;
 
 create table if not exists public.cooling_status (
   device_id text primary key check (device_id = 'esp32_1'),
@@ -24,6 +26,10 @@ create table if not exists public.cooling_status (
 );
 alter table public.cooling_status add column if not exists control_mode text not null
   default 'interlocked' check (control_mode in ('interlocked','mosfet_only'));
+alter table public.cooling_status add column if not exists automatic_supported boolean not null default false;
+alter table public.cooling_status add column if not exists automatic_enabled boolean not null default false;
+alter table public.cooling_status add column if not exists automatic_running boolean not null default false;
+alter table public.cooling_status add column if not exists ambient_c double precision;
 insert into public.cooling_status(device_id) values ('esp32_1') on conflict do nothing;
 create table if not exists public.cooling_commands (
   id bigint generated always as identity primary key,
@@ -77,6 +83,9 @@ begin
   update public.cooling_commands set status='expired', result='command_expired'
     where status='pending' and expires_at <= now();
   if p_action='start' then
+    if (select automatic_enabled from cooling_private.controller where device_id='esp32_1') then
+      raise exception 'Turn off automatic cooling before a manual Start';
+    end if;
     if p_expected_ack_id is null or p_expected_ack_id <> s.ack_id then
       raise exception 'Controller acknowledgement changed; refresh before starting';
     end if;
@@ -90,6 +99,9 @@ begin
       raise exception 'A cooling operation is already pending';
     end if;
   else
+    -- Stop also cancels automation. A delayed enable cannot overtake this revision.
+    update cooling_private.controller set automatic_enabled=false, automatic_revision=automatic_revision+1
+      where device_id='esp32_1';
     -- Stop supersedes every older start; it can be queued even if status is stale.
     update public.cooling_commands set status='superseded', result='superseded_by_stop'
       where status in ('pending','accepted');
@@ -102,12 +114,43 @@ end $$;
 revoke all on function public.request_cooling(text,uuid,integer,bigint) from public, anon, authenticated;
 grant execute on function public.request_cooling(text,uuid,integer,bigint) to authenticated;
 
+create or replace function public.enable_automatic_cooling(p_expected_revision bigint, p_expected_boot_id text)
+returns void language plpgsql security definer set search_path = '' as $$
+declare s public.cooling_status%rowtype; cfg cooling_private.controller%rowtype;
+begin
+  if not exists (select 1 from public.profiles where id=auth.uid() and is_active and role in ('admin','caretaker')) then
+    raise exception 'An active operator account is required';
+  end if;
+  perform pg_advisory_xact_lock(130013);
+  select * into cfg from cooling_private.controller where device_id='esp32_1' for update;
+  select * into s from public.cooling_status where device_id='esp32_1' for update;
+  if p_expected_revision is distinct from cfg.automatic_revision or
+     p_expected_boot_id is distinct from s.boot_id or s.boot_id is null then
+    raise exception 'Cooling settings changed; refresh before enabling automatic cooling';
+  end if;
+  if not cfg.commissioned or not s.hardware_ready or not s.automatic_supported then
+    raise exception 'Automatic cooling requires commissioned, updated firmware';
+  end if;
+  if s.reported_at is null or s.reported_at < now()-interval '10 seconds' or s.state <> 'OFF' or s.output_on then
+    raise exception 'Cooling controller is offline or not OFF';
+  end if;
+  if exists (select 1 from public.cooling_commands where status in ('pending','accepted')) then
+    raise exception 'A cooling operation is already pending';
+  end if;
+  update cooling_private.controller set automatic_enabled=true, automatic_revision=automatic_revision+1
+    where device_id='esp32_1';
+end $$;
+revoke all on function public.enable_automatic_cooling(bigint,text) from public, anon, authenticated;
+grant execute on function public.enable_automatic_cooling(bigint,text) to authenticated;
+
 -- Separate device secret: the public anon key alone cannot read/ack commands.
 create or replace function public.cooling_exchange(p_token text, p_boot_id text, p_register boolean, p_report jsonb)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare cfg cooling_private.controller%rowtype; s public.cooling_status%rowtype;
   cmd public.cooling_commands%rowtype; seq bigint; ack bigint; st text; output boolean; ready boolean; why text;
 begin
+  -- Read the configuration under the same lock as Stop and automatic enable.
+  perform pg_advisory_xact_lock(130013);
   select * into cfg from cooling_private.controller where device_id='esp32_1';
   if p_token is null or length(p_token) < 64 or cfg.token_sha256 is null or
      encode(sha256(convert_to(p_token,'UTF8')),'hex') <> cfg.token_sha256 then
@@ -124,7 +167,11 @@ begin
   if coalesce(p_report->>'control_mode','interlocked') not in ('interlocked','mosfet_only') then
     raise exception 'Invalid controller report';
   end if;
-  perform pg_advisory_xact_lock(130013);
+  if coalesce((p_report->>'automatic_running')::boolean,false) and
+     (not output or not coalesce((p_report->>'automatic_enabled')::boolean,false) or
+      not coalesce((p_report->>'automatic_supported')::boolean,false)) then
+    raise exception 'Invalid controller report';
+  end if;
   select * into s from public.cooling_status where device_id='esp32_1' for update;
   if s.boot_id is distinct from p_boot_id then
     if not p_register or st <> 'OFF' or output or ack <> 0 then raise exception 'Register OFF after reboot'; end if;
@@ -132,11 +179,19 @@ begin
       where status in ('pending','accepted');
     update public.cooling_status set boot_id=p_boot_id, report_seq=-1 where device_id='esp32_1';
     s.report_seq := -1;
+    -- Reboot always requires an operator to enable automation again.
+    update cooling_private.controller set automatic_enabled=false, automatic_revision=automatic_revision+1
+      where device_id='esp32_1' returning * into cfg;
   end if;
   if seq > s.report_seq then
     update public.cooling_status set report_seq=seq, state=st, output_on=output,
       hardware_ready=ready, commissioned=cfg.commissioned,
-      control_mode=coalesce(p_report->>'control_mode','interlocked'), reason=why, ack_id=ack, reported_at=now()
+      control_mode=coalesce(p_report->>'control_mode','interlocked'), reason=why, ack_id=ack, reported_at=now(),
+      automatic_supported=coalesce((p_report->>'automatic_supported')::boolean,false),
+      automatic_enabled=coalesce((p_report->>'automatic_enabled')::boolean,false),
+      automatic_running=coalesce((p_report->>'automatic_running')::boolean,false),
+      ambient_c=case when (p_report->>'ambient_c')::double precision between -40 and 125
+                      then (p_report->>'ambient_c')::double precision else null end
       where device_id='esp32_1';
     update public.cooling_commands set
       status=case when st='ERROR' then 'rejected' when st='OFF' then 'completed' else 'accepted' end,
@@ -150,7 +205,7 @@ begin
       (select 1 from public.profiles where id=c.requested_by and is_active and role in ('admin','caretaker'));
   select * into cmd from public.cooling_commands where boot_id=p_boot_id and status='pending'
     and expires_at>now() order by id desc limit 1;
-  return jsonb_build_object('commissioned',cfg.commissioned,'command',
+  return jsonb_build_object('commissioned',cfg.commissioned,'automatic_enabled',cfg.automatic_enabled,'command',
     case when cmd.id is null then null else jsonb_build_object('id',cmd.id,'boot_id',cmd.boot_id,
       'action',cmd.action,'duration_ms',cmd.duration_ms,'expires_epoch',floor(extract(epoch from cmd.expires_at))) end);
 end $$;
@@ -163,9 +218,10 @@ begin
   if not exists (select 1 from public.profiles where id=auth.uid() and is_active and role in ('admin','caretaker')) then
     raise exception 'An active operator account is required';
   end if;
-  return (select to_jsonb(s) || jsonb_build_object('server_now',now(),'command',
+  return (select to_jsonb(s) || jsonb_build_object('server_now',now(),
+    'automatic_requested',cfg.automatic_enabled,'automatic_revision',cfg.automatic_revision,'command',
     (select to_jsonb(c) from public.cooling_commands c order by id desc limit 1))
-    from public.cooling_status s where device_id='esp32_1');
+    from public.cooling_status s join cooling_private.controller cfg using (device_id) where s.device_id='esp32_1');
 end $$;
 revoke all on function public.get_cooling_status() from public, anon, authenticated;
 grant execute on function public.get_cooling_status() to authenticated;

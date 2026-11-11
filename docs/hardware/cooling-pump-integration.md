@@ -1,9 +1,45 @@
 # ESP32 #1 water-cooling integration
 
-This implements explicit **Start Cooling (1?20 seconds)** and **Stop Cooling** on
-GPIO 13. It does not enable automatic temperature-triggered operation. The
-temperature recommendations in the app are not pump commands. Start/Stop is the
-commissioning scope; no continuous-running or unattended cycle is provided.
+GPIO13 supports manual **Start Cooling (1-20 seconds)** and **Stop Cooling**, plus
+operator-enabled automatic cooling from the MLX90614 **ambient** temperature.
+The automatic mode uses bounded pulses rather than continuous pump operation.
+
+## Automatic ambient cooling
+
+1. Reapply the updated `supabase/cooling_control.sql` on an existing installation
+   (after any older cooling migrations). It preserves credentials and commissioning,
+   adds automatic-mode fields/RPC, and initially leaves automation disabled.
+2. Upload the updated Feeder 1 sketch and rebuild/restart the Flutter app.
+3. With the commissioned controller online and OFF, an admin/caretaker can turn
+   on **Automatic cooling** in the Water cooling card. The switch reflects the
+   requested setting; the status waits for controller acknowledgement.
+
+Ambient at **34 C or higher for five continuous seconds** requests a five-second
+pump pulse. Each pulse is followed by at least **60 seconds OFF**. Cooling demand
+remains active between 33 and 34 C to avoid rapid toggling; **33 C or below** ends
+demand and stops an active automatic pulse. The next demand needs another five
+seconds at 34 C or above. Manual duration selection does not change automatic
+pulse length. The pulse/rest settings are commissioning defaults; verify actual
+water delivery and temperature response on this installation.
+
+The controller needs fresh ambient readings (less than five seconds old), water
+above 10%, fresh authenticated cloud exchanges, Wi-Fi, commissioning and the
+configured hardware interlock. Invalid or stale temperature while an automatic
+pulse runs causes a latched fault. Existing water/connection/interlock faults
+also stop output and require operator Stop; recovery never resumes that faulted
+cycle automatically. A temperature fault while idle prevents automatic starts.
+
+**Stop Cooling** also disables automatic mode, including while the temperature
+stays high. Turning the automatic switch off sends the same Stop request.
+A revision check prevents a delayed enable request from undoing a newer Stop.
+Manual Start is unavailable while automatic mode is enabled. After a controller
+reboot, automatic mode is disabled and must be enabled again by an operator.
+The app cannot confirm physical flow; its status reports the commanded output.
+
+Native automatic/manual controller tests, SQL contract tests and Flutter checks
+cover threshold/delay, hysteresis, pulse/rest bounds, Stop priority, rejected
+delayed enables, permissions, sensor faults and reset behavior. Physical pump,
+sensor and temperature-response validation: **NOT RUN**. No hardware was operated.
 
 ## Wiring modes
 
@@ -13,13 +49,13 @@ commissioning scope; no continuous-running or unattended cycle is provided.
 - **MOSFET-only (this installation):** `COOLING_MOSFET_ONLY=1` in the ignored
   local `cooling_config.h`. GPIO13 drives the existing MOSFET trigger, with common
   signal ground. Leave GPIO35 unconnected. `COOLING_HARDWARE_VERIFIED` remains
-  false because no independent cutoff has been verified. The five-second limit
+  false because no independent cutoff has been verified. The runtime limit
   is software only: a frozen ESP32 or shorted MOSFET can leave the pump running.
   Use supervised operation with a readily accessible physical power disconnect.
 
 Both modes retain fresh water above 10%, authenticated operator commands,
 validated TLS, explicit database enable, connection-loss shutdown, and no
-automatic restart. Do not jumper GPIO35 to simulate a cutoff.
+automatic fault recovery. Do not jumper GPIO35 to simulate a cutoff.
 
 ### Update this existing MOSFET-only installation
 
@@ -39,7 +75,7 @@ automatic restart. Do not jumper GPIO35 to simulate a cutoff.
    uses server time plus elapsed request time, so an incorrect phone/PC clock
    cannot by itself mark fresh reports stale. Old reports still expire at 10 s.
 6. With fresh water readings and the existing pump wiring checked, use a
-   supervised Start/Stop test. Start lasts at most five seconds while the control
+   supervised Start/Stop test. Manual Start lasts at most 20 seconds while the control
    task runs. Confirm actual stopping locally; an app report is not flow feedback.
 
 The independent-cutoff installation and commissioning phases below apply to
@@ -73,7 +109,7 @@ Have a suitably qualified person install and verify all of the following:
   the independent device must interrupt pump power without ESP32 cooperation.
 - Confirm the pump's actual duty cycle, pressure protection, hose/nozzle rating,
   supply capacity, and motor transient suppression with its documentation.
-  The five-second software cap is an initial engineering limit, not a
+  The automatic five-second pulse is an initial engineering limit, not a
   manufacturer-approved duty rating or proof of livestock cooling effectiveness.
 
 Existing connections remain GPIO13 → MOSFET PWM+/TRIG, ESP32 GND → signal GND,

@@ -15,6 +15,7 @@ class FarmReminderState {
     this.tasks = const [],
     this.allTasks = const [],
     this.loading = true,
+    this.syncing = false,
     this.error,
     this.notificationError,
     this.pending = 0,
@@ -25,6 +26,7 @@ class FarmReminderState {
   /// Includes archived pigs' records and inactive rules for historical review.
   final List<FarmReminder> allTasks;
   final bool loading;
+  final bool syncing;
   final String? error, notificationError;
   final int pending;
 }
@@ -46,6 +48,7 @@ class FarmReminderController extends StateNotifier<FarmReminderState> {
   final bool Function()? canComplete;
   Future<void> _queue = Future.value();
   bool _loaded = false;
+  bool _syncing = false;
   Future<void> _serialize(Future<void> Function() action) {
     final next = _queue.then((_) async {
       if (!mounted) return;
@@ -53,6 +56,7 @@ class FarmReminderController extends StateNotifier<FarmReminderState> {
         await action();
       } catch (_) {
         if (mounted) {
+          _syncing = false;
           _publish(
             error:
                 'Could not save or sync reminders. Check connectivity and database setup, then retry.',
@@ -85,15 +89,18 @@ class FarmReminderController extends StateNotifier<FarmReminderState> {
       tasks: visibleReminders(records, rules, getPigs()),
       allTasks: records,
       loading: false,
+      syncing: _syncing,
       error: error,
       notificationError: notificationError,
       pending: repository.pending.length,
     );
   }
 
-  Future<void> _finish({bool sync = true}) async {
+  Future<void> _finish({bool sync = true, String? syncError}) async {
     await repository.persist();
-    String? error;
+    String? error = syncError;
+    _syncing = sync && repository.client != null;
+    _publish(error: error);
     if (sync) {
       try {
         await repository.sync();
@@ -102,6 +109,7 @@ class FarmReminderController extends StateNotifier<FarmReminderState> {
       }
     }
     if (!mounted) return;
+    _syncing = false;
     _publish(error: error);
     try {
       await notifications.schedule(state.tasks);
@@ -140,13 +148,16 @@ class FarmReminderController extends StateNotifier<FarmReminderState> {
       await repository.load();
       _loaded = true;
     }
+    _syncing = repository.client != null;
+    _publish(); // Local care records must not wait for the network.
+    String? error;
     try {
       await repository.sync();
     } catch (_) {
-      /* Keep the durable local outbox. */
+      error = 'Showing saved reminders. Cloud sync pending; tap Retry.';
     }
     await _generate();
-    await _finish();
+    await _finish(sync: error == null, syncError: error);
   });
   Future<void> reconcile() => _serialize(() async {
     if (!_loaded) return;
