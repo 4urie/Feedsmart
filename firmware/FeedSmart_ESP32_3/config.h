@@ -20,10 +20,10 @@ constexpr char NVS_NAMESPACE[] = "feeder3";
 constexpr char FEEDER_ID[] = "feeder_3";
 
 constexpr unsigned long MAX_FEED_MS = 90000;
-constexpr unsigned long JOG_DURATION_MS = 90000; // 3000 = 3 seconds; 5000 = 5 seconds.
+constexpr unsigned long JOG_DURATION_MS = 6000; // Run the jog for 6 seconds.
 static_assert(JOG_DURATION_MS > 0 && JOG_DURATION_MS <= MAX_FEED_MS,
               "Jog duration must be positive and within MAX_FEED_MS.");
 constexpr float MAX_PORTION_G = 2000.0f;
 constexpr float STABLE_SPREAD_G = 5.0f;
 
-constexpr int MOTOR_PWM = 180; // 0..255; tune under load.
+constexpr int MOTOR_PWM = 200; // 0..255; matches Feeder 1 MOTOR_SPEED.

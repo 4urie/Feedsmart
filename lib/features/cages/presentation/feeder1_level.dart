@@ -5,6 +5,7 @@ import '../../../models/feed_weight.dart';
 import '../../iot/iot_providers.dart';
 import '../../feeding/domain/feeder_target.dart';
 import '../../../shared/widgets/feeder_level_visual.dart';
+import '../../../shared/widgets/status_badge.dart';
 
 /// A current reading is never inferred from the demo sensor stream.
 double? currentFeeder1Weight(FeedWeight? reading, DateTime now) {
@@ -30,7 +31,12 @@ class Feeder1LevelCard extends ConsumerWidget {
 
 class FeederLevelCard extends ConsumerWidget {
   final FeederTarget target;
-  const FeederLevelCard({super.key, required this.target});
+  final bool showStatus;
+  const FeederLevelCard({
+    super.key,
+    required this.target,
+    this.showStatus = false,
+  });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -59,6 +65,32 @@ class FeederLevelCard extends ConsumerWidget {
               '${target.label} feed level',
               style: theme.textTheme.titleSmall,
             ),
+            if (showStatus) ...[
+              const SizedBox(height: 8),
+              StatusBadge(
+                label: offline
+                    ? 'Device offline'
+                    : fraction == null
+                    ? state.isLoading
+                          ? 'Checking sensor'
+                          : 'No reading'
+                    : weight! > capacity
+                    ? 'Check scale'
+                    : fraction < 0.10
+                    ? 'Critically Low'
+                    : fraction < 0.25
+                    ? 'Running Low'
+                    : 'Normal',
+                level: fraction != null && fraction < 0.10
+                    ? StatusLevel.danger
+                    : fraction != null &&
+                          (fraction < 0.25 || weight! > capacity)
+                    ? StatusLevel.warning
+                    : fraction == null
+                    ? StatusLevel.info
+                    : StatusLevel.safe,
+              ),
+            ],
             const SizedBox(height: 8),
             Center(
               child: FeederLevelVisual(fraction: fraction, offline: offline),

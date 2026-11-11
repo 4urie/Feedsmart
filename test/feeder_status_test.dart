@@ -2,6 +2,23 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:feedsmart/features/feeding/domain/feeder_target.dart';
 
 void main() {
+  test('Feeder 1 blocks dispensing when its controller confirms disabled', () {
+    final now = DateTime.now();
+    FeederSnapshot snapshot(bool enabled) => FeederSnapshot(
+      evaluatedAt: now,
+      lastSeenAt: now,
+      firmwareVersion: 'feedsmart-weight-1.0',
+      calibrated: true,
+      controlBootId: '1234567890abcdef',
+      armed: enabled,
+    );
+    expect(
+      snapshot(false).unavailableReason(FeederTarget.all.first),
+      'Enable feeding on this controller first.',
+    );
+    expect(snapshot(true).unavailableReason(FeederTarget.all.first), isNull);
+  });
+
   test(
     'quantity outcomes use inclusive 20 g tolerance and valid final weights',
     () {

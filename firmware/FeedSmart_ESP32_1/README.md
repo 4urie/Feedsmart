@@ -224,6 +224,20 @@ settling and sampling. Verify sensor loss and no-flow still stop the motor.
 
 ## Persistent scale setup (Feeder 1 only)
 
+Setup recovery: tare checks raw spread against a fixed 4000-count setup limit
+(about 19 g at the installation's nominal gain), independent of the saved gain.
+Reference calibration checks stability using the newly calculated gain, not
+the old one. A bad saved gain can therefore be recalibrated without erasing NVS.
+The reference must change the ADC by at least 100 counts and ten times the batch
+spread; its spread must also be at most 20 g at the candidate gain. Negative
+gain is supported. Timeouts, saturation and storage verification remain faults.
+Serial setup output reports raw mean, spread, reference change and candidate
+gain to help distinguish poor response from noise. These checks do not prove
+correct mounting or calibration; remove/reapply a verified weight afterward.
+The fixed tare threshold needs verification on the installed hardware. Feeding
+stability checks are unchanged. If recovery is needed, upload, tare the EMPTY
+hopper, then ADD a known reference and run `scale calibrate <grams>`.
+
 The offset and factor are stored together as a versioned, checksummed record in
 ESP32 Preferences (`scale1/config`). Writes happen only for explicit setup,
 not on each reading. Saved records are verified before use; missing or invalid
@@ -326,3 +340,16 @@ stop, total deadline and millis rollover. Physical timing under blocked UART,
 TLS load, disconnected scale and a jammed auger: **NOT RUN**. No task-based
 cutoff can run while interrupts/scheduling are globally disabled; verify
 enable-pin timing on the installed hardware before unattended use.
+
+## App enable/disable feeding
+
+Reapply `supabase/feeder_enable_control.sql`, then upload this firmware and
+update the app. Feeder 1 starts with feeding disabled after each boot. Use
+**Enable feeding** on its cage control card before dispensing or scheduling
+feed. Enable/disable requests apply only while idle and are bound to the
+current boot; enabling never starts the motor. A latched Serial `stop` must
+still be cleared with `resume` before enabling. Disabling is not an emergency
+stop. Older firmware shows an update notice instead of an active control.
+
+Database deployment, firmware compilation, flashing and hardware validation
+for this change: **NOT RUN**.

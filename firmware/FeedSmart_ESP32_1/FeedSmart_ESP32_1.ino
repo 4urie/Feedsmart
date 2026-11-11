@@ -30,6 +30,7 @@ WifiFallback wifiFallback;
 #include "portion_control.h"
 #include "motor_cutoff.h"
 #include "scale_settings.h"
+#include "scale_setup.h"
 #include <atomic>
 #include <time.h>
 #include <WebServer.h>
@@ -124,6 +125,8 @@ unsigned long latestSensorAt = 0;
 bool sensorSnapshotReady = false;
 std::atomic<bool> scaleTared{false};
 std::atomic<bool> motorStopRequested{false};
+std::atomic<bool> feedingEnabled{false};
+String controlBootId;
 Preferences scalePrefs;
 bool scaleStorageReady = false;
 SemaphoreHandle_t scaleOperationMutex = nullptr;
@@ -253,7 +256,7 @@ bool startMotorWindow(uint8_t pwm, uint32_t duration, uint32_t portionAt,
   if (configMs > 20) Serial.printf("Timing: PWM setup (driver OFF) %lu ms\n", (unsigned long)configMs);
   portENTER_CRITICAL(&motorMux);
   const uint32_t now = millis();
-  const bool allowed = motorDeadlineHandle && duration && !motorStopRequested.load() &&
+  const bool allowed = motorDeadlineHandle && duration && !motorStopRequested.load() && feedingEnabled.load() &&
     !motorCutoffFault.load() && !portion::deadlineReached(now, portionAt, portionLimit);
   if (allowed) {
     motorStartedAt = now;
@@ -374,6 +377,8 @@ void sendHeartbeat() {
                 "\",\"last_seen_at\":\"" + isoNow() +
                 "\",\"firmware_version\":\"" + firmwareVersion +
                 "\",\"wifi_rssi\":" + String(WiFi.RSSI()) +
+                ",\"armed\":" + (feedingEnabled.load() ? String("true") : String("false")) +
+                ",\"control_boot_id\":\"" + controlBootId + "\"" +
                 ",\"calibrated\":" + (scaleTared.load() ? String("true") : String("false")) +
                 ",\"scale_mode\":\"hopper\",\"online\":true}";
 
@@ -441,7 +446,7 @@ void waterSensorTask(void*) {
   }
 }
 
-bool readStableScaleRaw(double& average) {
+bool readSetupScaleRaw(double& average, double& spread) {
   double sum = 0, low = INFINITY, high = -INFINITY;
   for (int i = 0; i < 10; ++i) {
     if (!scale.wait_ready_timeout(1000, 1)) {
@@ -457,11 +462,10 @@ bool readStableScaleRaw(double& average) {
     low = fmin(low, raw);
     high = fmax(high, raw);
   }
-  if ((high - low) / fabs(scale.get_scale()) > 20) {
-    Serial.println("Scale setup failed: readings unstable. Settings unchanged.");
-    return false;
-  }
   average = sum / 10;
+  spread = high - low;
+  Serial.printf("Scale setup raw: mean=%.1f, spread=%.1f counts; saved factor=%.6f.\n",
+                average, spread, scale.get_scale());
   return true;
 }
 
@@ -535,10 +539,22 @@ void handleScaleCommand(const String& command) {
   }
   stopMotor();
   Serial.println(tare ? "Taring EMPTY hopper; keep it still." : "Measuring known reference; keep it still.");
-  double raw = 0;
-  if (readStableScaleRaw(raw)) {
-    if (tare) saveScaleSettings(int32_t(lround(raw)), scale.get_scale());
-    else saveScaleSettings(scale.get_offset(), (raw - scale.get_offset()) / knownGrams);
+  double raw = 0, spread = 0;
+  if (readSetupScaleRaw(raw, spread)) {
+    if (tare) {
+      if (scaleSetup::stableTare(spread))
+        saveScaleSettings(int32_t(lround(raw)), scale.get_scale());
+      else Serial.println("Scale tare failed: raw readings unstable (limit 4000 counts). Check mounting, wiring and vibration. Settings unchanged.");
+    } else {
+      const double delta = raw - scale.get_offset();
+      const double candidate = delta / knownGrams;
+      Serial.printf("Scale reference: change=%.1f counts, candidate factor=%.6f counts/g.\n", delta, candidate);
+      if (!scaleSetup::responsive(delta, spread))
+        Serial.println("Scale calibration failed: reference change too small relative to noise. Tare EMPTY, then ADD the reference; check load-cell wiring and mounting. Settings unchanged.");
+      else if (!scaleSetup::stableReference(spread, candidate))
+        Serial.println("Scale calibration failed: reference unstable or gain invalid. Keep the reference still; check wiring. Settings unchanged.");
+      else saveScaleSettings(scale.get_offset(), float(candidate));
+    }
   }
   xSemaphoreGive(scaleOperationMutex);
 }
@@ -1030,6 +1046,10 @@ void flushPortionResult() {
 }
 
 void setup() {
+  char bootToken[17];
+  snprintf(bootToken, sizeof(bootToken), "%08lx%08lx",
+           (unsigned long)esp_random(), (unsigned long)esp_random());
+  controlBootId = bootToken;
   digitalWrite(COOLING_PUMP_PIN, LOW);
   pinMode(COOLING_PUMP_PIN, OUTPUT);
   Serial.begin(115200);
@@ -1165,6 +1185,56 @@ analogWriteResolution(MOTOR_LPWM, 8);
   Serial.println("Ready");
 }
 
+// Idle-only state requests use the same boot-bound protocol as Feeders 2 and 3.
+int feederControlRequest(const char* method, const String& path, const String& body, String& response) {
+  CloudRequestGuard guard;
+  if (!guard) return -1;
+  WiFiClientSecure tls;
+  HTTPClient http;
+  if (!beginCloudHttp(http, tls, String(supabaseUrl) + "/rest/v1/" + path)) return -1;
+  http.addHeader("apikey", supabaseAnonKey);
+  http.addHeader("Authorization", String("Bearer ") + supabaseAnonKey);
+  http.addHeader("Content-Type", "application/json");
+  int code = http.sendRequest(method, body);
+  response = http.getString();
+  http.end();
+  return code;
+}
+
+bool serviceFeederControl() {
+  String response;
+  int code = feederControlRequest("GET", String("feeder_control_requests?device_id=eq.") + deviceId +
+    "&boot_id=eq." + controlBootId + "&status=eq.pending&order=created_at.desc&limit=1", "", response);
+  JsonDocument list;
+  if (code != 200 || deserializeJson(list, response) || !list.is<JsonArray>() || list.size() != 1) return false;
+  int64_t id = list[0]["id"] | int64_t(0);
+  if (id <= 0) return true;
+  JsonDocument body;
+  body["p_id"] = id;
+  body["p_device_id"] = deviceId;
+  body["p_boot_id"] = controlBootId;
+  String payload;
+  serializeJson(body, payload);
+  code = feederControlRequest("POST", "rpc/claim_feeder_control", payload, response);
+  JsonDocument claim;
+  if (code != 200 || deserializeJson(claim, response) || !claim["enabled"].is<bool>()) return true;
+  int64_t expiry = claim["expires_at_epoch"] | int64_t(0);
+  bool wanted = claim["enabled"].as<bool>();
+  bool success = time(nullptr) >= 1700000000 && time(nullptr) < expiry && !motorIsActive() &&
+    (!wanted || (motorDeadlineHandle && !motorStopRequested.load()));
+  if (success) {
+    feedingEnabled.store(wanted);
+    if (!wanted) stopMotor();
+    Serial.println(wanted ? "Cloud: feeding enabled." : "Cloud: feeding disabled.");
+  }
+  body["p_success"] = success;
+  payload = "";
+  serializeJson(body, payload);
+  feederControlRequest("POST", "rpc/finish_feeder_control", payload, response);
+  sendHeartbeat();
+  return true;
+}
+
 void loop() {
   wifiFallback.tick();
 
@@ -1246,6 +1316,9 @@ void loop() {
     flushPortionResult();
     return;
   }
+
+  if (serviceFeederControl()) return;
+  if (!feedingEnabled.load()) return;
 
   String url = String(supabaseUrl) + "/rest/v1/feed_commands?"
                + "device_id=eq." + deviceId

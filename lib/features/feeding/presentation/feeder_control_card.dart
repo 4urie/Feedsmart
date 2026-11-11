@@ -156,7 +156,7 @@ class _FeederControlCardState extends ConsumerState<FeederControlCard> {
                 demoBusy: demoBusy,
                 checking: _sending || (!demo && _justQueued && state.isLoading),
               ),
-              if (!demo && target.usesManagedScale) ...[
+              if (!demo) ...[
                 const SizedBox(height: 16),
                 Text(
                   snapshot?.armed == null

@@ -1,3 +1,5 @@
+import '../../cages/presentation/feeder1_level.dart';
+import '../../feeding/domain/feeder_target.dart';
 import 'package:feedsmart/shared/widgets/farm_art.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,7 +18,6 @@ class SensorsHubScreen extends ConsumerWidget {
     final waterMessage = water == null
         ? ref.watch(sharedWaterMessageProvider)
         : SharedWaterMessage.noReading;
-    final feedCurrentAsync = ref.watch(feedCurrentProvider);
     final farmTempAsync = ref.watch(farmTemperatureProvider);
 
     return Scaffold(
@@ -25,11 +26,6 @@ class SensorsHubScreen extends ConsumerWidget {
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => Center(child: Text('Error: $e')),
         data: (reading) {
-          const capacityKg = feeder1FeedCapacityKg;
-          final feedWeightKg = feedCurrentAsync.value?.weightKg;
-          final feedLevel = feedWeightKg == null
-              ? reading.feedLevel
-              : ((feedWeightKg / capacityKg) * 100).clamp(0, 100).toDouble();
           final ambientTemp =
               farmTempAsync.value?.ambientC ?? reading.temperature;
           final critical = ambientTemp >= 38;
@@ -39,86 +35,95 @@ class SensorsHubScreen extends ConsumerWidget {
             builder: (context, constraints) {
               final isCompact = constraints.maxWidth < 420;
 
-              return GridView.count(
-                crossAxisCount: 2,
+              return ListView(
                 padding: const EdgeInsets.all(16),
-                mainAxisSpacing: 12,
-                crossAxisSpacing: 12,
-                childAspectRatio: isCompact ? 0.68 : 0.82,
                 children: [
-                  _SensorTile(
-                    icon: Icons.grass_rounded,
-                    color: feedLevel < 25
-                        ? Colors.red.shade600
-                        : Colors.green.shade600,
-                    label: 'Feeder 1',
-                    value: '${feedLevel.toStringAsFixed(0)}%',
-                    sub: feedLevel < 10
-                        ? 'Critically Low'
-                        : feedLevel < 25
-                        ? 'Running Low'
-                        : 'Normal',
-                    statusLevel: feedLevel < 25
-                        ? StatusLevel.warning
-                        : StatusLevel.safe,
-                    onTap: () => context.push('/app/sensors/feed'),
+                  Text(
+                    'Farm Overview',
+                    style: Theme.of(context).textTheme.titleLarge,
                   ),
-                  _SensorTile(
-                    icon: Icons.water_drop_outlined,
-                    color: water == null
-                        ? Colors.grey
-                        : water < 25
-                        ? Colors.red.shade600
-                        : Colors.blue.shade600,
-                    label: waterDemo ? 'Shared Water (Demo)' : 'Shared Water',
-                    value: water == null
-                        ? waterMessage.title
-                        : '${water.toStringAsFixed(0)}%',
-                    sub: water == null
-                        ? switch (waterMessage) {
-                            SharedWaterMessage.checking => 'Checking sensor',
-                            SharedWaterMessage.deviceOffline =>
-                              'Check power and Wi-Fi',
-                            SharedWaterMessage.noReading =>
-                              'Check sensor connection',
-                          }
-                        : water < 10
-                        ? 'Critically Low'
-                        : water < 25
-                        ? 'Running Low'
-                        : 'Normal',
-                    statusLevel: water == null
-                        ? StatusLevel.info
-                        : water < 25
-                        ? StatusLevel.warning
-                        : StatusLevel.safe,
-                    onTap: () => context.push('/app/sensors/water'),
+                  const SizedBox(height: 12),
+                  GridView.count(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    crossAxisCount: 2,
+                    padding: EdgeInsets.zero,
+                    mainAxisSpacing: 12,
+                    crossAxisSpacing: 12,
+                    childAspectRatio: isCompact ? 0.68 : 0.82,
+                    children: [
+                      _SensorTile(
+                        icon: Icons.water_drop_outlined,
+                        color: water == null
+                            ? Colors.grey
+                            : water < 25
+                            ? Colors.red.shade600
+                            : Colors.blue.shade600,
+                        label: waterDemo
+                            ? 'Shared Water (Demo)'
+                            : 'Shared Water',
+                        value: water == null
+                            ? waterMessage.title
+                            : '${water.toStringAsFixed(0)}%',
+                        sub: water == null
+                            ? switch (waterMessage) {
+                                SharedWaterMessage.checking =>
+                                  'Checking sensor',
+                                SharedWaterMessage.deviceOffline =>
+                                  'Check power and Wi-Fi',
+                                SharedWaterMessage.noReading =>
+                                  'Check sensor connection',
+                              }
+                            : water < 10
+                            ? 'Critically Low'
+                            : water < 25
+                            ? 'Running Low'
+                            : 'Normal',
+                        statusLevel: water == null
+                            ? StatusLevel.info
+                            : water < 25
+                            ? StatusLevel.warning
+                            : StatusLevel.safe,
+                        onTap: () => context.push('/app/sensors/water'),
+                      ),
+                      _SensorTile(
+                        icon: Icons.thermostat,
+                        color: critical
+                            ? Colors.red.shade700
+                            : coolingNeeded
+                            ? Colors.red.shade600
+                            : warm
+                            ? Colors.orange.shade700
+                            : Colors.green.shade600,
+                        label: 'Temperature',
+                        value: '${ambientTemp.toStringAsFixed(1)} C',
+                        sub: critical
+                            ? 'Critical'
+                            : coolingNeeded
+                            ? 'Cooling recommended'
+                            : warm
+                            ? 'Warm'
+                            : 'Normal',
+                        statusLevel: critical
+                            ? StatusLevel.danger
+                            : (coolingNeeded || warm)
+                            ? StatusLevel.warning
+                            : StatusLevel.safe,
+                        onTap: () => context.push('/app/sensors/temperature'),
+                      ),
+                    ],
                   ),
-                  _SensorTile(
-                    icon: Icons.thermostat,
-                    color: critical
-                        ? Colors.red.shade700
-                        : coolingNeeded
-                        ? Colors.red.shade600
-                        : warm
-                        ? Colors.orange.shade700
-                        : Colors.green.shade600,
-                    label: 'Temperature',
-                    value: '${ambientTemp.toStringAsFixed(1)} C',
-                    sub: critical
-                        ? 'Critical'
-                        : coolingNeeded
-                        ? 'Cooling recommended'
-                        : warm
-                        ? 'Warm'
-                        : 'Normal',
-                    statusLevel: critical
-                        ? StatusLevel.danger
-                        : (coolingNeeded || warm)
-                        ? StatusLevel.warning
-                        : StatusLevel.safe,
-                    onTap: () => context.push('/app/sensors/temperature'),
+                  const SizedBox(height: 24),
+                  Text(
+                    'Feed Levels',
+                    style: Theme.of(context).textTheme.titleLarge,
                   ),
+                  const SizedBox(height: 12),
+                  for (final target in FeederTarget.all)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: FeederLevelCard(target: target, showStatus: true),
+                    ),
                 ],
               );
             },

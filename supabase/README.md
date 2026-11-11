@@ -211,3 +211,12 @@ The database dispatches daily UTC+8 schedules without requiring the phone app
 to remain open; the controller must be online and ready at the selected time.
 See [feeding schedule setup and verification](../docs/hardware/feeding-schedules.md)
 for prerequisites, skipped runs, command expiry, pausing and demo behavior.
+
+### Feeder 1 enable/disable control
+
+Reapply `feeder_enable_control.sql` to extend existing control tables and RPCs
+to Feeder 1 (including both `feeder1` and `feeder_1` cage IDs). Upload the updated
+Feeder 1 firmware and update the app. Feeding starts disabled after each boot;
+use **Enable feeding** in its cage before requesting feed. Requests apply only
+while idle, expire after 45 seconds, and require controller confirmation.
+The migration does not change the current device state or start a motor.

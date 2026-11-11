@@ -40,29 +40,27 @@ class FeederRepository {
           // Resync after joining/rejoining; fallback reads cover socket outages.
           if (!events.isClosed) events.add(null);
         });
-        if (target.usesManagedScale) {
-          // A missing optional control migration must not break heartbeat updates.
-          controlChannel = client.channel(
-            'feeder-control-${target.deviceId}-${_nextSubscription++}',
-          );
-          controlChannel!
-              .onPostgresChanges(
-                event: PostgresChangeEvent.all,
-                schema: 'public',
-                table: 'feeder_control_requests',
-                filter: PostgresChangeFilter(
-                  type: PostgresChangeFilterType.eq,
-                  column: 'device_id',
-                  value: target.deviceId,
-                ),
-                callback: (_) {
-                  if (!events.isClosed) events.add(null);
-                },
-              )
-              .subscribe((status, error) {
+        // A missing optional control migration must not break heartbeat updates.
+        controlChannel = client.channel(
+          'feeder-control-${target.deviceId}-${_nextSubscription++}',
+        );
+        controlChannel!
+            .onPostgresChanges(
+              event: PostgresChangeEvent.all,
+              schema: 'public',
+              table: 'feeder_control_requests',
+              filter: PostgresChangeFilter(
+                type: PostgresChangeFilterType.eq,
+                column: 'device_id',
+                value: target.deviceId,
+              ),
+              callback: (_) {
                 if (!events.isClosed) events.add(null);
-              });
-        }
+              },
+            )
+            .subscribe((status, error) {
+              if (!events.isClosed) events.add(null);
+            });
       },
       onCancel: () async {
         if (channel != null) await client.removeChannel(channel!);
@@ -205,7 +203,7 @@ class FeederRepository {
     }
     final bootId = device?['control_boot_id'] as String?;
     Map<String, dynamic>? control;
-    if (target.usesManagedScale && bootId != null) {
+    if (bootId != null) {
       final controls = await client
           .from('feeder_control_requests')
           .select('status, enabled, expires_at')

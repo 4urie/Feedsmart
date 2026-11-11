@@ -21,6 +21,7 @@ class _ControlRepository extends FeederRepository {
   bool busy = false;
   bool pending = false;
   bool armed = false;
+  int feederNumber = 2;
   _ControlRepository() : super(_UnusedClient());
 
   @override
@@ -50,7 +51,7 @@ class _ControlRepository extends FeederRepository {
     required bool enabled,
   }) async {
     expect(cageId, 'cage2');
-    expect(target.deviceId, 'esp32_2');
+    expect(target.deviceId, 'esp32_$feederNumber');
     calls.add(enabled);
     pending = true;
   }
@@ -79,14 +80,14 @@ Future<void> _render(
         feederRepositoryProvider.overrideWithValue(repository),
         currentUserProvider.overrideWithValue(user),
       ],
-      child: const MaterialApp(
+      child: MaterialApp(
         home: Scaffold(
           body: SingleChildScrollView(
             child: FeederControlCard(
               cage: Cage(
                 id: 'cage2',
                 name: 'Cage 2',
-                feederId: 'feeder_2',
+                feederId: repository.feederNumber == 1 ? 'feeder1' : 'feeder_2',
                 capacity: 5,
               ),
             ),
@@ -99,6 +100,21 @@ Future<void> _render(
 }
 
 void main() {
+  testWidgets('Feeder 1 can request disabling and waits for confirmation', (
+    tester,
+  ) async {
+    final repo = _ControlRepository()
+      ..feederNumber = 1
+      ..armed = true;
+    await _render(tester, repo, manager);
+    expect(find.text('Feeding enabled'), findsOneWidget);
+    await tester.tap(find.text('Disable feeding'));
+    await tester.pumpAndSettle();
+    expect(repo.calls, [false]);
+    expect(find.text('Feeding enabled'), findsOneWidget);
+    expect(find.textContaining('Waiting for the controller'), findsOneWidget);
+  });
+
   testWidgets(
     'enabling sends only a state request and waits for confirmation',
     (tester) async {

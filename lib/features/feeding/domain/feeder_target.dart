@@ -124,6 +124,9 @@ class FeederSnapshot {
     if (target.number == 1 && calibrated != true) {
       return 'Scale setup required. Save the empty-hopper tare on Feeder 1.';
     }
+    if (target.number == 1 && controlBootId != null && armed != true) {
+      return 'Enable feeding on this controller first.';
+    }
     if (target.usesManagedScale) {
       if (calibrated != true) {
         return 'Scale setup required. Calibrate ${target.label} before feeding.';

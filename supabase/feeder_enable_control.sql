@@ -5,7 +5,7 @@ alter table public.devices add column if not exists control_boot_id text;
 
 create table if not exists public.feeder_control_requests (
   id bigint generated always as identity primary key,
-  device_id text not null check (device_id in ('esp32_2', 'esp32_3')),
+  device_id text not null check (device_id in ('esp32_1', 'esp32_2', 'esp32_3')),
   cage_id text not null,
   boot_id text not null,
   enabled boolean not null,
@@ -15,6 +15,10 @@ create table if not exists public.feeder_control_requests (
   handled_at timestamptz,
   requested_by uuid references auth.users(id) on delete set null
 );
+alter table public.feeder_control_requests drop constraint if exists feeder_control_requests_device_id_check;
+alter table public.feeder_control_requests add constraint feeder_control_requests_device_id_check
+  check (device_id in ('esp32_1', 'esp32_2', 'esp32_3'));
+
 create index if not exists feeder_control_requests_lookup_idx
   on public.feeder_control_requests(device_id, created_at desc);
 alter table public.feeder_control_requests enable row level security;
@@ -22,7 +26,7 @@ revoke all on public.feeder_control_requests from public, anon, authenticated;
 grant select on public.feeder_control_requests to anon, authenticated;
 drop policy if exists "Controllers read their fleet requests" on public.feeder_control_requests;
 create policy "Controllers read their fleet requests" on public.feeder_control_requests
-  for select to anon using (device_id in ('esp32_2', 'esp32_3'));
+  for select to anon using (device_id in ('esp32_1', 'esp32_2', 'esp32_3'));
 drop policy if exists "Active users read feeder control requests" on public.feeder_control_requests;
 create policy "Active users read feeder control requests" on public.feeder_control_requests
   for select to authenticated using (exists (select 1 from public.profiles
@@ -38,12 +42,13 @@ begin
                  and is_active and role in ('admin', 'caretaker')) then
     raise exception 'An active feeding account is required';
   end if;
-  if p_device_id not in ('esp32_2', 'esp32_3') or p_enabled is null then
+  if p_device_id not in ('esp32_1', 'esp32_2', 'esp32_3') or p_enabled is null then
     raise exception 'This controller does not support app enable/disable';
   end if;
   perform pg_advisory_xact_lock(hashtextextended(p_device_id, 0));
   select feeder_id into feeder from public.cages where id = p_cage_id for update;
-  if (p_device_id = 'esp32_2' and feeder is distinct from 'feeder_2') or
+  if (p_device_id = 'esp32_1' and (feeder is null or feeder not in ('feeder1', 'feeder_1'))) or
+     (p_device_id = 'esp32_2' and feeder is distinct from 'feeder_2') or
      (p_device_id = 'esp32_3' and feeder is distinct from 'feeder_3') then
     raise exception 'Feeder assignment changed';
   end if;
@@ -83,7 +88,8 @@ begin
       and exists (select 1 from public.devices where device_id = p_device_id
                   and control_boot_id = p_boot_id)
       and exists (select 1 from public.cages where id = feeder_control_requests.cage_id
-                  and feeder_id = case p_device_id when 'esp32_2' then 'feeder_2' when 'esp32_3' then 'feeder_3' end)
+                  and (case when p_device_id = 'esp32_1' then feeder_id in ('feeder1', 'feeder_1')
+                  else feeder_id = case p_device_id when 'esp32_2' then 'feeder_2' when 'esp32_3' then 'feeder_3' end end))
     returning * into request;
   if not found then return null; end if;
   return jsonb_build_object('id', request.id, 'enabled', request.enabled,
@@ -112,6 +118,10 @@ begin
   if exists (select 1 from public.feeder_control_requests where device_id = new.device_id
              and status in ('pending', 'claimed') and expires_at > now()) then
     raise exception 'Wait for the feeder state request to finish';
+  end if;
+  if new.device_id = 'esp32_1' and exists (select 1 from public.devices
+      where device_id = new.device_id and control_boot_id is not null and armed is distinct from true) then
+    raise exception 'Enable feeding on this controller first';
   end if;
   return new;
 end $$;

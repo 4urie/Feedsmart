@@ -6,8 +6,8 @@ It identifies as `esp32_3` / `feeder_3` and controls one motor and one HX711.
 - Driver wiring: RPWM 27, LPWM 14, R_EN + L_EN 25. Feeder 3 drives LPWM and keeps RPWM low, reversing its previous motor direction for timed dispensing, calibrated feeding, and jog. No wiring change is required.
 - HX711: DOUT 34, SCK 32.
 - Serial: 115200 baud, Newline; send `arm`, then `jog 3`.
-- Current jog duration: **90 seconds**. Send `stop` to stop early, or change
-  `JOG_DURATION_MS` to `3000` and re-upload for 3 seconds.
+- Current jog duration: **6 seconds**, at PWM **200/255**, matching Feeder 1's
+  configured speed. Send `stop` to stop early.
 - `stop`, then `read 3` checks the HX711; uncalibrated output is raw counts.
 - Until the load cell is calibrated, Feeder 3 accepts an armed cloud feeding command with `grams = 0` and a 1-30 second `duration_seconds`. This runs the motor for that time without measuring feed weight. Apply `supabase/connect_three_feeders.sql` again and upload this firmware before using the app's timed control. Calibrated feeding still uses grams.
 - Cloud is enabled in the prepared local folder. Credentials are in Git-ignored
