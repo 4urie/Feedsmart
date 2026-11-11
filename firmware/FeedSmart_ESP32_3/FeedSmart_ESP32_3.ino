@@ -26,10 +26,13 @@ WifiFallback wifiFallback;
 #include "config.h"
 #include "feed_level.h"
 #include "portion_policy.h"
+#include "weight_measurement.h"
 
 // One feeder per ESP32. Index 0 is FEEDER_NUMBER from config.h.
 // GPIO numbers, not header positions.
 constexpr int FEEDER_COUNT = 1;
+static_assert(managed_portion::localMotorTestMs <= MAX_FEED_MS,
+              "Local motor test must fit the maximum feed duration.");
 // Reverse Feeder 3: PWM drives the BTS7960 LPWM input; RPWM stays low.
 const uint8_t DRIVE_PWM[] = {14};
 const uint8_t INACTIVE_PWM[] = {27};
@@ -47,16 +50,15 @@ bool armed = false; // Explicit arm after every boot.
 String serialLine;
 
 // The motor loop never waits on heartbeat HTTPS; a background task owns it.
-enum Phase { IDLE, BASELINE, PULSE, SETTLING, MEASURE, JOG };
+enum Phase { IDLE, BASELINE, PULSE, SETTLING, MEASURE, TIMED_FEED, JOG };
 Phase phase = IDLE;
 int active = -1;
 float target = 0, baseline = 0, delivered = 0, progress = 0;
 unsigned long started = 0, phaseAt = 0, pulseMs = 0, progressAt = 0;
 unsigned long timedRunMs = 0;
 unsigned long lastSampleAt = 0;
-int samples = 0;
-double total = 0;
-float lowest = 0, highest = 0;
+weight_measurement::Pipeline portionMeasurement, idleMeasurement;
+double diagnosticTarget = NAN;
 String cloudId;
 String pendingResult;
 bool measuredValid = false;
@@ -146,13 +148,6 @@ bool motorTimingFault() {
   return fault;
 }
 
-void resetSamples() {
-  samples = 0;
-  total = 0;
-  lowest = INFINITY;
-  highest = -INFINITY;
-}
-
 bool readRaw(int i, long& raw) {
   if (!scales[i].is_ready()) return false;
   raw = scales[i].read();
@@ -161,7 +156,10 @@ bool readRaw(int i, long& raw) {
 
 void finish(bool success, const char* reason) {
   motorsOff();
-  const unsigned long elapsed = millis() - started;
+  portENTER_CRITICAL(&motorMux);
+  const uint32_t elapsed = (phase == TIMED_FEED || phase == JOG)
+    ? uint32_t(motorWindowStoppedAt - motorWindowAt) : 0;
+  portEXIT_CRITICAL(&motorMux);
   if (measuredValid && isfinite(delivered) && delivered >= 0)
     Serial.printf("Feeder %d: %s; measured %.1f g; %s\n",
                   FEEDER_NUMBER, success ? "DONE" : "FAILED", delivered, reason);
@@ -185,21 +183,29 @@ void finish(bool success, const char* reason) {
 }
 
 bool validRequest(int i, float grams) {
+  // Hopper scale stability is telemetry only; it must not gate timed feeding.
   return armed && pwmReady && phase == IDLE && i >= 0 && i < FEEDER_COUNT &&
-         tared[i] && isfinite(factor[i]) && fabsf(factor[i]) > 0.001f &&
-         (direction[i] == -1 || direction[i] == 1) && isfinite(grams) && grams >= 20 &&
-         grams <= MAX_PORTION_G;
+         managed_portion::dispenseDurationMs(grams) != 0;
 }
 
 void beginFeed(int i, float grams) {
+  motorsOff();
   active = i;
   target = grams;
   delivered = progress = 0;
   measuredValid = false;
   started = phaseAt = progressAt = lastSampleAt = millis();
-  resetSamples();
-  phase = BASELINE;
-  Serial.printf("Feeder %d: target %.1f g\n", FEEDER_NUMBER, grams);
+  portionMeasurement.reset();
+  diagnosticTarget = grams;
+  timedRunMs = managed_portion::dispenseDurationMs(grams);
+  if (!startMotorWindow(i, timedRunMs)) {
+    finish(false, "motor start failed");
+    return;
+  }
+  phase = TIMED_FEED;
+  phaseAt = motorWindowAt;
+  Serial.printf("Feeder %d: %.0f g => timed dispense for %lu ms at %.3f g/s; actual grams are unmeasured.\n",
+    FEEDER_NUMBER, grams, timedRunMs, managed_portion::dispenseGramsPerSecond);
 }
 
 bool validTimedRequest(int i, float seconds) {
@@ -212,6 +218,7 @@ void beginTimedFeed(int i, float seconds) {
   active = i;
   delivered = 0;
   measuredValid = false;
+  diagnosticTarget = NAN;
   timedRunMs = static_cast<unsigned long>(seconds * 1000);
   started = millis();
   if (!startMotorWindow(i, timedRunMs)) {
@@ -221,6 +228,17 @@ void beginTimedFeed(int i, float seconds) {
   phase = JOG;
   phaseAt = motorWindowAt;
   Serial.printf("Feeder %d: timed dispense for %lu ms (grams unmeasured)\n", FEEDER_NUMBER, timedRunMs);
+}
+
+bool startUiJog(uint32_t durationMs) {
+  if (durationMs < MIN_JOG_MS || durationMs > MAX_FEED_MS || !armed || !pwmReady ||
+      phase != IDLE || cloudId.length() || motorCutoffHandle == nullptr) return false;
+  beginTimedFeed(0, durationMs / 1000.0f);
+  return phase == JOG;
+}
+
+void stopUiJog() {
+  if (phase == JOG) finish(false, "operator stop");
 }
 
 void startPulse() {
@@ -237,11 +255,12 @@ void startPulse() {
 void updateFeed() {
   if (phase == IDLE) return;
   const unsigned long now = millis();
-  if (phase == JOG) {
+  if (phase == JOG || phase == TIMED_FEED) {
     if (!motorWindowRunning() || managed_portion::deadlineReached(now, phaseAt, timedRunMs)) {
       motorsOff();
       if (motorTimingFault()) finish(false, "motor timing fault");
-      else finish(true, "timed motor run complete");
+      else finish(true, phase == TIMED_FEED
+          ? "time-based dispense complete" : "timed motor run complete");
     }
     return;
   }
@@ -269,12 +288,17 @@ void updateFeed() {
       if (motorTimingFault()) { finish(false, "motor timing fault"); return; }
       phase = SETTLING;
       phaseAt = millis();
+      portionMeasurement.add(live, now); // The driver is already off.
       return;
     }
   }
+  if (ready) {
+    const double rawGrams = (double(raw) - offset[active]) / factor[active];
+    portionMeasurement.add(rawGrams, now);
+  }
   if (phase == SETTLING) {
     if (now - phaseAt >= 700) {
-      resetSamples();
+      portionMeasurement.reset();
       phase = MEASURE;
       phaseAt = now;
     }
@@ -285,14 +309,9 @@ void updateFeed() {
   if (!ready) return;
   float grams = (double(raw) - offset[active]) / factor[active];
   if (!isfinite(grams)) { finish(false, "invalid weight"); return; }
-  lowest = fminf(lowest, grams);
-  highest = fmaxf(highest, grams);
-  total += grams;
-  if (++samples < 5) return;
-  const float average = total / samples;
-  const bool stable = highest - lowest <= STABLE_SPREAD_G;
-  resetSamples();
-  if (!stable) return;
+  // Stability observes raw samples, not the delayed display or EMA.
+  if (!portionMeasurement.stability.stable(now)) return;
+  const float average = float(portionMeasurement.stability.mean);
   if (phase == BASELINE) {
     baseline = average;
     if (direction[active] == -1 && baseline < target) {
@@ -318,16 +337,41 @@ void updateFeed() {
 }
 
 // Calibration only runs with motors disabled and controller disarmed.
-bool averageRaw(int i, double& average) {
-  double sum = 0;
-  for (int n = 0; n < 10; ++n) {
-    if (!scales[i].wait_ready_timeout(1000, 1)) return false;
+bool averageRaw(int i, double& average, bool calibration = false, double mass = 0) {
+  const uint32_t began = millis();
+  uint32_t first = 0, last = 0;
+  unsigned count = 0;
+  double low = INFINITY, high = -INFINITY, mean = 0;
+  while (uint32_t(millis() - began) < weight_measurement::collectionTimeoutMs) {
+    if (!scales[i].is_ready()) { delay(1); continue; }
     long raw;
-    if (!readRaw(i, raw)) return false;
-    sum += raw;
+    if (!readRaw(i, raw)) {
+      Serial.println("HX711 ADC at or near saturation; check load, supply and sensor connections.");
+      return false;
+    }
+    const uint32_t now = millis();
+    if (count && uint32_t(now - last) >= weight_measurement::staleMs) {
+      Serial.println("HX711 conversions stopped during sampling.");
+      return false;
+    }
+    if (!count) first = now;
+    last = now;
+    low = fmin(low, raw); high = fmax(high, raw);
+    mean += (raw - mean) / ++count;
+    if (count < weight_measurement::minimumSamples ||
+        uint32_t(now - first) < weight_measurement::stabilityDurationMs) continue;
+    if (!weight_measurement::calibrationStable(low, high, mean, offset[i],
+        factor[i], calibration ? mass : 0)) {
+      Serial.printf("HX711 sample rejected: mean %.0f counts, range %.0f counts, reference change %.0f counts.\n",
+                    mean, high - low, mean - offset[i]);
+      Serial.println("Check for movement/noise; calibration also needs a sufficient change from the empty tare.");
+      return false;
+    }
+    average = mean;
+    return true;
   }
-  average = sum / 10;
-  return true;
+  Serial.printf("HX711 sampling timed out after %u conversions; check DOUT GPIO34, SCK GPIO32 and sensor power.\n", count);
+  return false;
 }
 
 void handleLine(String line) {
@@ -379,8 +423,18 @@ void handleLine(String line) {
   int i = feeder == FEEDER_NUMBER ? 0 : -1;
   if (i < 0 || i >= FEEDER_COUNT) {
     Serial.printf("This board controls Feeder %d only (%s).\n", FEEDER_NUMBER, DEVICE_ID);
-    Serial.printf("Commands: tare %d | cal %d 1000 | mode %d hopper/tray | read %d | arm | jog %d | feed %d 50 | stop.\n",
-                  FEEDER_NUMBER, FEEDER_NUMBER, FEEDER_NUMBER, FEEDER_NUMBER, FEEDER_NUMBER, FEEDER_NUMBER);
+    Serial.printf("Commands: tare %d | cal %d 1000 | mode %d hopper/tray | read %d | raw %d | arm | jog %d | feed %d 50 | test60 %d | stop.\n",
+                  FEEDER_NUMBER, FEEDER_NUMBER, FEEDER_NUMBER, FEEDER_NUMBER, FEEDER_NUMBER, FEEDER_NUMBER, FEEDER_NUMBER, FEEDER_NUMBER);
+    return;
+  }
+  if (line == "test60 3" && FEEDER_NUMBER == 3) {
+    if (!managed_portion::localMotorTestAllowed(armed, pwmReady, phase == IDLE,
+                                               cloudId.length() != 0, motorCutoffHandle != nullptr)) {
+      Serial.println("Test rejected: send stop first; check PWM/cutoff and resolve any pending cloud result.");
+      return;
+    }
+    beginTimedFeed(i, managed_portion::localMotorTestMs / 1000.0f);
+    if (phase == JOG) Serial.println("Local motor test: 60 seconds at configured PWM; send stop to end early. Feed weight is not measured.");
     return;
   }
   if (!strcmp(command, "jog")) {
@@ -391,25 +445,48 @@ void handleLine(String line) {
   }
   if (!strcmp(command, "feed")) {
     sscanf(line.c_str(), "%15s %d %f", command, &feeder, &value);
-    if (cloudId.length() || !validRequest(i, value)) Serial.println("Rejected: check arm, calibration, mode, amount, pending cloud result.");
+    if (cloudId.length() || !validRequest(i, value)) Serial.println("Rejected: check arm, amount, and pending cloud result.");
     else beginFeed(i, value);
     return;
   }
   if (armed) { Serial.println("Send stop before calibration/settings/read."); return; }
+  if (!strcmp(command, "raw")) {
+    const uint32_t rawStarted = millis();
+    while (!scales[i].is_ready() && uint32_t(millis() - rawStarted) < 1000) delay(1);
+    if (!scales[i].is_ready()) Serial.println("HX711 not ready; no conversion available now.");
+    else {
+      const long sample = scales[i].read();
+      Serial.printf("HX711 raw ADC: %ld%s\n", sample,
+                    sample <= -8388600L || sample >= 8388600L ? " (saturated)" : "");
+    }
+    return;
+  }
   if (!strcmp(command, "mode")) {
     sscanf(line.c_str(), "%15s %d %15s", command, &feeder, mode);
     int d = !strcmp(mode, "hopper") ? -1 : !strcmp(mode, "tray") ? 1 : 0;
     if (!d) { Serial.println("Use hopper or tray."); return; }
     feedLevelSample.valid = false;
+    idleMeasurement.reset();
     direction[i] = d;
     prefs.putInt(key("mode", i).c_str(), d);
     Serial.println("Mode saved.");
     return;
   }
+  const bool calibrating = !strcmp(command, "cal");
+  if (calibrating) {
+    sscanf(line.c_str(), "%15s %d %f", command, &feeder, &value);
+    if (!tared[i] || !isfinite(value) || value <= 0) {
+      Serial.println("Tare empty first, then use cal with positive known grams."); return;
+    }
+  }
   double raw;
-  if (!averageRaw(i, raw)) { Serial.println("HX711 unavailable/saturated."); return; }
+  if (!averageRaw(i, raw, calibrating, value)) {
+    Serial.println("HX711 unavailable, saturated or unstable; settings unchanged."); return;
+  }
   if (!strcmp(command, "tare")) {
     feedLevelSample.valid = false;
+    idleMeasurement.reset();
+    portionMeasurement.reset();
     offset[i] = lround(raw);
     tared[i] = true;
     prefs.putLong(key("zero", i).c_str(), offset[i]);
@@ -421,6 +498,8 @@ void handleLine(String line) {
       Serial.println("Tare empty first, then add known grams and use cal."); return;
     }
     feedLevelSample.valid = false;
+    idleMeasurement.reset();
+    portionMeasurement.reset();
     factor[i] = (raw - offset[i]) / value;
     prefs.putFloat(key("factor", i).c_str(), factor[i]);
     Serial.printf("Saved factor %.6f counts/g. Remove mass and verify read.\n", factor[i]);
@@ -479,12 +558,20 @@ String utcNow() {
   return String(out);
 }
 
-// Only the main loop reads HX711. Feeding retains exclusive use of samples.
+// The main loop samples HX711 while idle for telemetry; motor runs suspend reads.
 void serviceIdleFeedLevel() {
-  if (phase != IDLE) { feedLevelSample.valid = false; return; }
+  if (phase != IDLE && phase != JOG) { feedLevelSample.valid = false; idleMeasurement.reset(); return; }
   if (!scales[0].is_ready()) return;
   const long raw = scales[0].read();
-  feedLevelSample.update(raw, offset[0], factor[0], tared[0], direction[0], millis());
+  const uint32_t now = millis();
+  feedLevelSample.update(raw, offset[0], factor[0], tared[0], direction[0], now);
+  if (raw <= -8388600L || raw >= 8388600L || !tared[0] ||
+      !isfinite(factor[0]) || fabsf(factor[0]) <= 0.001f) {
+    idleMeasurement.reset(); return;
+  }
+  idleMeasurement.add((double(raw) - offset[0]) / factor[0], now);
+  if (feedLevelSample.valid) feedLevelSample.kg = float(fmax(0.0, idleMeasurement.display) / 1000.0);
+  if (phase != IDLE) feedLevelSample.valid = false;
 }
 
 String utcAt(time_t instant) {
@@ -533,7 +620,7 @@ void heartbeatTask(void*) {
       body["feed_weight_kg"] = nullptr;
       body["feed_weight_updated_at"] = nullptr;
     }
-    body["firmware_version"] = "single-feeder-cloud-1.3";
+    body["firmware_version"] = "single-feeder-cloud-1.4";
     String payload;
     serializeJson(body, payload);
     int heartbeatCode = request("POST", "devices?on_conflict=device_id", payload, response,
@@ -663,7 +750,7 @@ void serviceCloud() {
   else {
     measuredValid = false;
     started = millis();
-    finish(false, "feeder assignment, amount or scale setup invalid");
+    finish(false, "feeder assignment, arm state, or amount invalid");
   }
 }
 
@@ -717,11 +804,30 @@ void setup() {
   Serial.printf("%s ready: Feeder %d only, DISARMED. Type help. Nothing runs on boot.\n", DEVICE_ID, FEEDER_NUMBER);
 }
 
+void serviceWeightDebug() {
+  if (!weight_measurement::serialDebug) return;
+  static uint32_t last = 0;
+  const uint32_t now = millis();
+  if (uint32_t(now - last) < weight_measurement::debugIntervalMs) return;
+  last = now;
+  const auto& sample = (phase != IDLE && phase != JOG) ? portionMeasurement : idleMeasurement;
+  const bool fresh = sample.fresh(now);
+  char line[128];
+  const int size = snprintf(line, sizeof(line),
+    "W raw=%.2f filt=%.2f disp=%.2f stable=%d motor=%d target=%.1f final=%.2f g\n",
+    fresh ? sample.raw : NAN, fresh ? sample.filtered : NAN, fresh ? sample.display : NAN,
+    fresh && sample.stability.stable(now), motorWindowRunning(), diagnosticTarget,
+    measuredValid ? double(delivered) : NAN);
+  if (size > 0 && size < int(sizeof(line)) && Serial.availableForWrite() >= size)
+    Serial.write(reinterpret_cast<const uint8_t*>(line), size);
+}
+
 void loop() {
   serviceSerial();
   updateFeed();
   serviceIdleFeedLevel();
   publishHeartbeatState();
+  serviceWeightDebug();
   serviceCloud();
   delay(1);
 }

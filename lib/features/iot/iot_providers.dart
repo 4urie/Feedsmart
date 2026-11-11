@@ -11,6 +11,7 @@ import '../../api_service.dart';
 import '../../models/farm_temperature.dart';
 import '../../models/feed_weight.dart';
 import '../../models/alert_item.dart';
+import '../notifications/data/alerts_repository.dart';
 import '../../core/supabase_config.dart';
 import '../pigs/domain/feeding_log_entry.dart';
 import '../feeding/domain/feeder_target.dart';
@@ -178,8 +179,6 @@ final powerStatusProvider = StreamProvider<PowerStatus>((ref) {
   return ref.watch(mockIotServiceProvider).power;
 });
 
-DateTime? _lastOfflineAlertInsertedAt;
-
 /// Dashboard and feeder controls share the same heartbeat and local expiry.
 final deviceConnectionStatusProvider =
     Provider.autoDispose<AsyncValue<DeviceConnectionStatus>>((ref) {
@@ -194,75 +193,13 @@ final deviceConnectionStatusProvider =
               hasLiveSource: live,
             ),
           );
-      final status = state.valueOrNull;
-      if (!state.hasError && status != null && live && !status.isOnline) {
-        unawaited(_insertOfflineAlertIfNeeded(status));
-      }
       return state;
     });
 
-Future<void> _insertOfflineAlertIfNeeded(DeviceConnectionStatus status) async {
-  final now = DateTime.now();
-  final lastInserted = _lastOfflineAlertInsertedAt;
-  if (lastInserted != null && now.difference(lastInserted).inMinutes < 15) {
-    return;
-  }
-
-  final client = SupabaseConfig.client;
-  if (client == null) return;
-
-  _lastOfflineAlertInsertedAt = now;
-  try {
-    await client.from('alerts').insert({
-      'type': AlertType.offlineAutonomous.key,
-      'message': status.offlineMessage,
-      'severity': AlertSeverity.warning.key,
-      'timestamp': now.toUtc().toIso8601String(),
-    });
-    _lastOfflineAlertInsertedAt = now;
-  } catch (_) {
-    // Offline status is still shown in-app even if alert persistence fails.
-  }
-}
-
 /// Latest persisted alerts from Supabase.
 final alertsProvider = StreamProvider.autoDispose<List<AlertItem>>((ref) {
-  return _pollAlerts();
+  return ref.watch(alertsRepositoryProvider)?.watch() ?? Stream.value(const []);
 });
-
-Stream<List<AlertItem>> _pollAlerts() async* {
-  yield await _fetchAlerts();
-  yield* Stream.periodic(
-    const Duration(seconds: 20),
-  ).asyncMap((_) => _fetchAlerts());
-}
-
-Future<List<AlertItem>> _fetchAlerts() async {
-  final client = SupabaseConfig.client;
-  if (client == null) return const <AlertItem>[];
-
-  try {
-    final List<dynamic> rows = await client
-        .from('alerts')
-        .select('type, message, severity, timestamp')
-        .order('timestamp', ascending: false)
-        .limit(50);
-
-    return rows
-        .map((row) => Map<String, dynamic>.from(row as Map))
-        .map(
-          (row) => AlertItem(
-            type: _alertTypeFromKey(row['type']?.toString()),
-            message: row['message']?.toString() ?? '',
-            severity: _alertSeverityFromKey(row['severity']?.toString()),
-            timestamp: _parseDate(row['timestamp']) ?? DateTime.now(),
-          ),
-        )
-        .toList();
-  } catch (_) {
-    return const <AlertItem>[];
-  }
-}
 
 /// Stream of autonomous dispense events.
 final dispenseEventProvider = StreamProvider<DispenseEvent>((ref) {
@@ -602,18 +539,4 @@ DateTime? _parseDate(dynamic value) {
   final raw = value?.toString();
   if (raw == null || raw.isEmpty) return null;
   return DateTime.tryParse(raw)?.toLocal();
-}
-
-AlertType _alertTypeFromKey(String? key) {
-  return AlertType.values.firstWhere(
-    (type) => type.key == key,
-    orElse: () => AlertType.offlineAutonomous,
-  );
-}
-
-AlertSeverity _alertSeverityFromKey(String? key) {
-  return AlertSeverity.values.firstWhere(
-    (severity) => severity.key == key,
-    orElse: () => AlertSeverity.info,
-  );
 }

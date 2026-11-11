@@ -14,7 +14,7 @@ await db.exec(`
     cage_id text, cage_name text, schedule_name text, status public.feeding_log_status,
     grams integer not null, duration_seconds numeric, motor_on boolean);
   insert into devices values ('esp32_2','single-feeder-cloud-1.2',now()),
-    ('esp32_3','single-feeder-cloud-1.3',now());
+    ('esp32_3','single-feeder-cloud-1.4',now());
   insert into feed_commands(id,device_id,status,grams) values
     (101,'esp32_2','pending',300), (102,'esp32_3','pending',0),
     (103,'esp32_3','pending',300);
@@ -33,7 +33,7 @@ await assert.rejects(db.exec("insert into feed_commands values (1,'esp32_2','pen
 await db.exec("insert into feed_commands(id,device_id,status,grams) values (2,'esp32_2','processing',0)");
 await db.exec("update feed_commands set status='done' where id=2");
 assert.equal((await db.query('select * from feeding_logs')).rows.length, 0);
-await db.exec("update devices set firmware_version='single-feeder-cloud-1.3' where device_id='esp32_2'");
+await db.exec("update devices set firmware_version='single-feeder-cloud-1.4' where device_id='esp32_2'");
 let id = 3;
 for (const device of ['esp32_2', 'esp32_3']) {
   for (const [weight, status, expected] of [

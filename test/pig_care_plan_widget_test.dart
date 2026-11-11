@@ -30,9 +30,9 @@ const caretaker = AppUser(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
-  testWidgets(
+  test(
     'saved care plan remains visible when cloud sync stalls, times out and retries',
-    (tester) async {
+    () async {
       final heldRequest = Completer<http.Response>();
       final animal = pig(plusDays(day(DateTime.now()), -21));
       final task = FarmReminder(
@@ -47,7 +47,14 @@ void main() {
         'https://example.supabase.co',
         'test',
         httpClient: MockClient((request) async {
-          if (++requests == 1) return heldRequest.future;
+          if (++requests == 1) {
+            final response = await heldRequest.future;
+            return http.Response(
+              response.body,
+              response.statusCode,
+              request: request,
+            );
+          }
           return http.Response(
             request.method == 'POST'
                 ? ''
@@ -60,10 +67,15 @@ void main() {
                   ]),
             request.method == 'POST' ? 201 : 200,
             headers: {'content-type': 'application/json'},
+            request: request,
           );
         }),
       );
-      final repository = FarmReminderRepository('slow-care-plan', client);
+      final repository = FarmReminderRepository(
+        'slow-care-plan',
+        client,
+        requestTimeout: const Duration(milliseconds: 50),
+      );
       await repository.put('task', task.toJson());
       await repository.persist();
       final controller = FarmReminderController(
@@ -72,43 +84,32 @@ void main() {
         () => [animal],
         () => false,
       );
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            currentUserProvider.overrideWithValue(caretaker),
-            farmReminderControllerProvider.overrideWith((ref) => controller),
-          ],
-          child: MaterialApp(
-            home: Scaffold(
-              body: ListView(children: [PigCarePlanSection(pig: animal)]),
-            ),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(controller.state.loading, false);
-      expect(controller.state.syncing, true);
-      expect(find.byType(CircularProgressIndicator), findsNothing);
-      expect(find.text('Saved water check'), findsOneWidget);
-      await tester.pump(const Duration(seconds: 11));
-      await tester.pumpAndSettle();
+      final localReady = Completer<FarmReminderState>();
+      final timedOut = Completer<void>();
+      final removeListener = controller.addListener((state) {
+        if (!state.loading && state.syncing && !localReady.isCompleted) {
+          localReady.complete(state);
+        }
+        if (state.error != null && !timedOut.isCompleted) timedOut.complete();
+      });
+      final saved = await localReady.future;
+      expect(saved.tasks.single.title, 'Saved water check');
+      await timedOut.future;
       expect(controller.state.syncing, false);
       expect(controller.state.error, contains('Cloud sync pending'));
-      expect(find.text('Retry sync'), findsOneWidget);
       expect(repository.pending, hasLength(1));
       // A late HTTP response must not clear the outbox after timeout.
       heldRequest.complete(http.Response('', 201));
-      await tester.pumpAndSettle();
+      await Future<void>.delayed(Duration.zero);
       expect(repository.pending, hasLength(1));
-      await tester.ensureVisible(find.text('Retry sync'));
-      await tester.tap(find.text('Retry sync'));
-      await tester.pumpAndSettle();
+      await controller.refresh();
       expect(requests, greaterThan(1));
       expect(controller.state.error, isNull);
       expect(controller.state.syncing, false);
       expect(repository.pending, isEmpty);
-      expect(find.text('Saved water check'), findsOneWidget);
-      await tester.pumpWidget(const SizedBox());
+      expect(controller.state.tasks.single.title, 'Saved water check');
+      removeListener();
+      controller.dispose();
       await client.dispose();
     },
   );

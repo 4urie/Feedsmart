@@ -12,6 +12,8 @@ class StageChip extends StatelessWidget {
         return Colors.indigo.shade500;
       case PigStage.grower:
         return Colors.teal.shade600;
+      case PigStage.finisher:
+        return Colors.orange.shade700;
       case PigStage.lactating:
         return Colors.pink.shade500;
     }
@@ -23,6 +25,8 @@ class StageChip extends StatelessWidget {
         return Icons.egg_outlined;
       case PigStage.grower:
         return Icons.trending_up;
+      case PigStage.finisher:
+        return Icons.check_circle_outline;
       case PigStage.lactating:
         return Icons.favorite_outline;
     }

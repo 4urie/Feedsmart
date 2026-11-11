@@ -8,6 +8,16 @@ enum class ScaleBatchResult { stable, unstable, unavailable };
 namespace portion {
 constexpr double toleranceG = 20;
 constexpr double continuousCutoffG = 100;
+// Calibrate this feeder independently using collected grams / motor-on seconds.
+constexpr double dispenseGramsPerSecond = 100.0 / 3.0;
+constexpr uint32_t maxTimedDispenseMs = 90000;
+inline uint32_t dispenseDurationMs(double requestedG) {
+  if (!isfinite(requestedG) || requestedG < 20 || requestedG > 2000 ||
+      !isfinite(dispenseGramsPerSecond) || dispenseGramsPerSecond <= 0) return 0;
+  const double ms = requestedG * 1000.0 / dispenseGramsPerSecond;
+  if (!isfinite(ms) || ms < 1 || ms > maxTimedDispenseMs) return 0;
+  return uint32_t(ms + 0.5);
+}
 inline bool continuousDispensing(double remainingG) {
   return isfinite(remainingG) && remainingG > continuousCutoffG;
 }
@@ -16,22 +26,41 @@ inline uint32_t bulkRunMs(double remainingG) {
   if (!continuousDispensing(remainingG)) return 0;
   return uint32_t(fmin(6000.0, 3000.0 + remainingG * 10.0));
 }
-// Compare readings with a straight-line weight-loss trend. A falling hopper
-// can have a large total spread even when each reading follows the trend.
-inline bool runningBatchStable(const double* samples, const uint32_t* times,
-                               double& maxDeviationG) {
-  const uint32_t span = times[4] - times[0];
-  if (!span) return false;
-  for (int i = 0; i < 5; ++i) if (!isfinite(samples[i])) return false;
-  maxDeviationG = 0;
-  for (int i = 1; i < 4; ++i) {
-    const double fraction = double(uint32_t(times[i] - times[0])) / span;
-    if (fraction <= 0 || fraction >= 1) return false;
-    const double expected = samples[0] + (samples[4] - samples[0]) * fraction;
-    maxDeviationG = fmax(maxDeviationG, fabs(samples[i] - expected));
+// Motor-on readings are expected to move and can be non-linear as feed first
+// catches, then falls. Filter only the no-flow progress estimate; callers keep
+// raw readings for invalid-sensor, direction and target-cutoff safety checks.
+class RunningProgress {
+ public:
+  void reset() { *this = RunningProgress(); }
+
+  double add(double grams, uint32_t now) {
+    if (!isfinite(grams)) { reset(); return NAN; }
+    if (count && now == at) return filtered;
+    const uint32_t elapsed = count ? uint32_t(now - at) : 0;
+    samples[next] = grams;
+    next = (next + 1) % 3;
+    if (count < 3) ++count;
+    double median = grams;
+    if (count == 3) {
+      median = fmax(fmin(samples[0], samples[1]),
+                    fmin(fmax(samples[0], samples[1]), samples[2]));
+    }
+    if (!isfinite(filtered)) filtered = median;
+    else {
+      constexpr double timeConstantMs = 250;
+      filtered += (1.0 - exp(-double(elapsed) / timeConstantMs)) *
+          (median - filtered);
+    }
+    at = now;
+    return filtered;
   }
-  return maxDeviationG <= 35;
-}
+
+ private:
+  double samples[3] = {};
+  double filtered = NAN;
+  unsigned count = 0, next = 0;
+  uint32_t at = 0;
+};
 inline bool targetReached(double deliveredG, double targetG) {
   return isfinite(deliveredG) && isfinite(targetG) && targetG > 0 && deliveredG > 0 &&
          deliveredG >= targetG - toleranceG;

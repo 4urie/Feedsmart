@@ -1,5 +1,30 @@
 # FeedSmart Supabase Setup
 
+For Starter/Grower/Finisher life stages, apply
+[`pig_finisher_stage.sql`](pig_finisher_stage.sql) to an existing database before
+using the updated app. The migration adds the Finisher enum value and preserves
+legacy Lactating pigs and feeding history; it does not move pigs or change cages.
+For a new database, `schema.sql` already defines Finisher. Assign each physical
+feeder to its correct cage in the app: Finisher = Feeder 1, Grower = Feeder 2,
+Starter = Feeder 3. The pig form picks the active cage associated with that
+feeder; it refuses missing, duplicate or full destinations. Confirm the physical
+pig is moved to the displayed cage. Existing pig assignments are not bulk moved;
+legacy Lactating records require an explicit current stage when edited. Finisher
+has no automatic health-schedule audience; choose one explicitly if needed.
+Migration/database deployment and physical cage checks are NOT RUN.
+
+For faster Feeder 1 dispense detection, apply
+[`feeder1_fast_commands.sql`](feeder1_fast_commands.sql) after
+`feeder_enable_control.sql` and the existing portion migrations, then upload the
+updated Feeder 1 firmware. It batches telemetry and queue lookup and issues no
+feeding commands. See [Feeder 1 setup](../firmware/FeedSmart_ESP32_1/README.md#faster-dispense-requests).
+
+For live sensor/device alerts and durable acknowledgements, apply
+[`live_alerts.sql`](live_alerts.sql) after existing schema/feeder migrations, then
+rebuild the app. See [live alert activation and delivery](../docs/notifications/live-alerts.md).
+The app shows live records instead of sample alerts when Supabase is configured.
+Enable phone notifications separately in Notifications & Alerts.
+
 For the Admin/Caretaker health module, apply `farm_reminders_migration.sql`, then
 [`health_management_migration.sql`](health_management_migration.sql), after the base
 schema (including for new installations). Deploy the migration before the updated
@@ -165,29 +190,21 @@ existing database.
 See [`docs/farm-reminders.md`](../docs/farm-reminders.md) for defaults,
 notification behavior, offline synchronization, and verification steps.
 
-For Feeder 1 weight-based portions, apply `feeder1_weight_portions.sql` while idle,
-then deploy the updated Feeder 1 firmware and app. See the firmware README for
-startup tare, commissioning, result recovery, and verification instructions.
+For time-based gram requests, reapply `feeder1_weight_portions.sql` while idle,
+then deploy the updated Feeder 1 firmware and app. The script cancels queued
+Feeder 1 commands and gates new commands on the time-based firmware heartbeat.
+Scale setup remains optional for feed-level telemetry.
 
-### Tolerance-based hopper portions
+### Time-based gram portions on all feeders
 
-After `feeder1_weight_portions.sql`, apply `tolerance_feed_quantities.sql`
-before using the updated Feeder 1 firmware. It preserves the existing command
-API and records requested grams, actual grams (nullable on sensor failure),
-20 g tolerance, quantity result, and fault reason in `feeding_logs`.
-Unknown measurements retain legacy `grams = 0` for compatibility; use
-`actual_dispensed_grams` to distinguish unknown from measured zero.
-
-### Tolerance portions on Feeders 2 and 3
-
-After `tolerance_feed_quantities.sql`, apply
-`tolerance_feed_quantities_all_feeders.sql` and update the two controllers.
-The migration cancels pending measured commands on Feeders 2 and 3 when they
-do not have a recent updated-firmware heartbeat, and rejects new measured
-commands until the relevant updated firmware heartbeat is recent.
-Timed commands (`grams = 0`) retain their existing behavior and are unmeasured.
-Measured command results use the existing `feeding_logs` trigger for all three
-feeders; an unknown final reading is stored as null, with status Unknown.
+After `tolerance_feed_quantities.sql` and `connect_three_feeders.sql`, reapply
+`tolerance_feed_quantities_all_feeders.sql` to gate Feeder 2 and 3 gram commands
+on a recent `single-feeder-cloud-1.4` heartbeat. Together with
+`feeder1_weight_portions.sql`, this makes all three feeders convert requested
+grams to a single motor window at 30 ms/g (100 g per 3 seconds). Load-cell
+measurements do not control motor start or stop. Timed results keep
+`dispensed_grams` null because actual delivered weight is not measured; the logs
+retain requested grams, runtime, and an Unknown quantity result.
 
 For Feeder 2's last settled progress after a failed portion, apply
 `feeder_last_settled_progress.sql` while the feeder is idle, then upload the
@@ -209,11 +226,12 @@ migration. No database or physical device is changed by this file alone.
 
 ### Functional daily feeding schedules
 
-After the existing cage-archive, three-feeder, portion/tolerance and feeder
-enable/control migrations, apply `feeding_schedule_dispatch.sql`, then enable
+After the existing cage-archive, three-feeder, time-based portion and feeder
+enable/control migrations, reapply `feeding_schedule_dispatch.sql`, then enable
 Supabase Cron and apply `feeding_schedule_cron.sql`. Update the app afterward.
 The database dispatches daily UTC+8 schedules without requiring the phone app
-to remain open; the controller must be online and ready at the selected time.
+to remain open; the controller must be online, armed, and on the time-based
+firmware at the selected time. Scale calibration and mode are not prerequisites.
 See [feeding schedule setup and verification](../docs/hardware/feeding-schedules.md)
 for prerequisites, skipped runs, command expiry, pausing and demo behavior.
 

@@ -4,6 +4,10 @@
 #include <Preferences.h>
 #include <ArduinoJson.h>
 
+bool scheduleLocalJog(uint32_t jogMs);
+extern std::atomic<bool> motorStopRequested;
+void requestLocalJogStop();
+
 // One atomic NVS value keeps the previous profile intact until a new one works.
 class WifiProvisioning {
  public:
@@ -55,6 +59,37 @@ class WifiProvisioning {
     WebServer server(80);
     server.on("/info", HTTP_GET, [&server, feeder]() {
       server.send(200, "application/json", String("{\"feeder\":") + feeder + ",\"protocol\":1}");
+    });
+    server.on("/", HTTP_GET, [&server, feeder]() {
+      if (feeder != 1) { server.send(404, "text/plain", "Not found"); return; }
+      server.send(200, "text/html", "<!doctype html><html><head><meta name='viewport' content='width=device-width,initial-scale=1'>"
+        "<title>Feeder 1 motor jog</title><style>body{font:16px sans-serif;max-width:30rem;margin:2rem auto;padding:0 1rem}"
+        "input,button{font:inherit;padding:.7rem;margin:.4rem 0;width:100%}.stop{background:#b42318;color:white}</style></head><body>"
+        "<h1>Feeder 1 motor test</h1><p>Jog duration (0.25–60 seconds). Unmeasured; requires feeding disabled.</p>"
+        "<form method='post' action='/jog'><label>Seconds <input name='seconds' type='number' min='0.25' max='60' step='0.25' value='3' required></label>"
+        "<button type='submit'>Run motor jog</button></form><form method='post' action='/jog-stop'>"
+        "<button class='stop' type='submit'>Stop motor</button></form></body></html>");
+    });
+    server.on("/jog", HTTP_POST, [&server, feeder]() {
+      if (feeder != 1) { server.send(404, "text/plain", "Not found"); return; }
+      const String raw = server.arg("seconds");
+      char* end = nullptr;
+      const double seconds = strtod(raw.c_str(), &end);
+      if (raw.length() == 0 || end == raw.c_str() || *end != '\0' || !isfinite(seconds) ||
+          seconds < 0.25 || seconds > 60) {
+        server.send(400, "text/plain", "Duration must be 0.25 to 60 seconds.");
+        return;
+      }
+      if (!scheduleLocalJog(static_cast<uint32_t>(seconds * 1000.0 + 0.5))) {
+        server.send(409, "text/plain", "Jog unavailable. Disable feeding, clear stop, resolve pending results, and ensure the motor is idle.");
+        return;
+      }
+      server.send(202, "text/plain", "Jog started. Return to the page to stop it early.");
+    });
+    server.on("/jog-stop", HTTP_POST, [&server, feeder]() {
+      if (feeder != 1) { server.send(404, "text/plain", "Not found"); return; }
+      requestLocalJogStop();
+      server.send(200, "text/plain", "Stop requested if a jog is running.");
     });
     server.on("/wifi", HTTP_POST, [&server]() {
       String ssid = server.arg("ssid");

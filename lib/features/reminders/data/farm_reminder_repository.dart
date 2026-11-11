@@ -10,11 +10,12 @@ class FarmReminderRepository {
     this.scope,
     this.client, {
     this.completionOnly = false,
+    this.requestTimeout = const Duration(seconds: 10),
   });
   final bool completionOnly;
   final String scope;
   final SupabaseClient? client;
-  static const requestTimeout = Duration(seconds: 10);
+  final Duration requestTimeout;
   Map<String, Map<String, dynamic>> rows = {};
   Map<String, bool> pending = {};
   String get _key => 'farm_reminders_v1_$scope';

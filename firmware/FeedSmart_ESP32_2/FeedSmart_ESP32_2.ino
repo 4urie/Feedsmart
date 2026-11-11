@@ -54,17 +54,19 @@ bool armed = false; // Explicit arm after every boot.
 String serialLine;
 
 // The motor loop never waits on heartbeat HTTPS; a background task owns it.
-enum Phase { IDLE, FEED, JOG };
+enum Phase { IDLE, FEED, TIMED_FEED, JOG };
 Phase phase = IDLE;
 int active = -1;
 unsigned long started = 0, phaseAt = 0, timedRunMs = 0;
 double delivered = 0;
+double diagnosticTarget = NAN;
 feeder2_portion::Controller portionController;
 String cloudId;
 String pendingResult;
 bool measuredValid = false;
 portMUX_TYPE motorMux = portMUX_INITIALIZER_UNLOCKED;
 bool motorWindowActive = false;
+bool motorWindowTimed = false;
 int motorWindowFault = 0;
 feeder2_portion::Guard motorGuard;
 uint32_t motorWindowAt = 0, motorWindowMs = 0, motorWindowStoppedAt = 0;
@@ -80,6 +82,7 @@ struct HeartbeatState {
   uint32_t feedSampleAt;
 };
 FeedLevelSample feedLevelSample;
+weight_measurement::Pipeline idleMeasurement;
 QueueHandle_t heartbeatStateQueue = nullptr;
 SemaphoreHandle_t cloudRequestMutex = nullptr;
 // Serialize TLS allocations while keeping all motor control on the loop task.
@@ -101,7 +104,9 @@ void motorCutoffTask(void*) {
     portENTER_CRITICAL(&motorMux);
     const uint32_t now = millis();
     if (motorWindowActive) {
-      const auto decision = feeder2_portion::cutoff(now, motorWindowAt, motorWindowMs, motorGuard);
+      const auto decision = motorWindowTimed
+        ? feeder2_portion::timedCutoff(now, motorWindowAt, motorWindowMs)
+        : feeder2_portion::cutoff(now, motorWindowAt, motorWindowMs, motorGuard);
       if (decision.stop) {
         digitalWrite(ENABLE[0], LOW);
         motorWindowStoppedAt = millis();
@@ -128,16 +133,18 @@ void motorsOff() {
   }
 }
 
-bool startMotorWindow(int i, uint32_t duration, uint8_t pwm) {
+bool startMotorWindow(int i, uint32_t duration, uint8_t pwm, bool timed = false) {
   motorsOff();
   if (!motorCutoffHandle || !duration || !ledcWrite(DRIVE_PWM[i], pwm)) return false;
   portENTER_CRITICAL(&motorMux);
   const uint32_t now = millis();
-  const auto decision = feeder2_portion::cutoff(now, now, duration, motorGuard);
+  const auto decision = timed ? feeder2_portion::timedCutoff(now, now, duration)
+                              : feeder2_portion::cutoff(now, now, duration, motorGuard);
   const bool allowed = !motorWindowFault && !decision.stop;
   if (allowed) {
     motorWindowAt = motorWindowStoppedAt = now;
     motorWindowMs = duration;
+    motorWindowTimed = timed;
     motorWindowActive = true;
     digitalWrite(ENABLE[i], HIGH);
   } else if (decision.fault) motorWindowFault = decision.fault;
@@ -175,7 +182,10 @@ bool readRaw(int i, long& raw) {
 
 void finish(bool success, const char* reason) {
   motorsOff();
-  const unsigned long elapsed = millis() - started;
+  portENTER_CRITICAL(&motorMux);
+  const uint32_t elapsed = (phase == TIMED_FEED || phase == JOG)
+    ? uint32_t(motorWindowStoppedAt - motorWindowAt) : 0;
+  portEXIT_CRITICAL(&motorMux);
   const bool hasLastSettled = phase == FEED && portionController.hasSettledMeasurement &&
     isfinite(portionController.actual) && portionController.actual >= 0;
   if (measuredValid && isfinite(delivered) && delivered >= 0)
@@ -204,9 +214,7 @@ void finish(bool success, const char* reason) {
 
 bool validRequest(int i, float grams) {
   return armed && pwmReady && phase == IDLE && i >= 0 && i < FEEDER_COUNT &&
-         tared[i] && isfinite(factor[i]) && fabsf(factor[i]) > 0.001f &&
-         (direction[i] == -1 || direction[i] == 1) && isfinite(grams) && grams >= 20 &&
-         grams <= MAX_PORTION_G;
+         portion::dispenseDurationMs(grams) != 0;
 }
 
 void beginFeed(int i, float grams) {
@@ -215,9 +223,16 @@ void beginFeed(int i, float grams) {
   delivered = 0;
   measuredValid = false;
   started = millis();
-  portionController.begin(grams, direction[i], started);
-  phase = FEED;
-  Serial.printf("Feeder %d: target %.1f g; checking 5 fresh stable baseline readings.\n", FEEDER_NUMBER, grams);
+  diagnosticTarget = grams;
+  timedRunMs = portion::dispenseDurationMs(grams);
+  if (!startMotorWindow(i, timedRunMs, MOTOR_PWM, true)) {
+    finish(false, "motor start failed");
+    return;
+  }
+  phase = TIMED_FEED;
+  phaseAt = motorWindowAt;
+  Serial.printf("Feeder %d: %.0f g => timed dispense for %lu ms at %.3f g/s; actual grams are unmeasured.\n",
+    FEEDER_NUMBER, grams, timedRunMs, portion::dispenseGramsPerSecond);
 }
 
 bool validTimedRequest(int i, float seconds) {
@@ -230,9 +245,10 @@ void beginTimedFeed(int i, float seconds) {
   active = i;
   delivered = 0;
   measuredValid = false;
+  diagnosticTarget = NAN;
   timedRunMs = static_cast<unsigned long>(seconds * 1000);
   started = millis();
-  if (!startMotorWindow(i, timedRunMs, MOTOR_PWM)) {
+  if (!startMotorWindow(i, timedRunMs, MOTOR_PWM, true)) {
     finish(false, "motor start failed");
     return;
   }
@@ -241,8 +257,28 @@ void beginTimedFeed(int i, float seconds) {
   Serial.printf("Feeder %d: timed dispense for %lu ms (grams unmeasured)\n", FEEDER_NUMBER, timedRunMs);
 }
 
+bool startUiJog(uint32_t durationMs) {
+  if (durationMs < MIN_JOG_MS || durationMs > MAX_JOG_MS || !armed || !pwmReady ||
+      phase != IDLE || cloudId.length()) return false;
+  beginTimedFeed(0, durationMs / 1000.0f);
+  return phase == JOG;
+}
+
+void stopUiJog() {
+  if (phase == JOG) finish(false, "operator stop");
+}
+
+
 void updateFeed() {
   if (phase == IDLE) return;
+  if (phase == TIMED_FEED) {
+    if (!motorWindowRunning() || portion::deadlineReached(millis(), phaseAt, timedRunMs)) {
+      motorsOff();
+      const char* fault = motorFaultReason();
+      finish(!fault, fault ? fault : "time-based dispense complete");
+    }
+    return;
+  }
   if (phase == JOG) {
     if (!motorWindowRunning() || portion::deadlineReached(millis(), phaseAt, timedRunMs)) {
       motorsOff();
@@ -295,16 +331,29 @@ void updateFeed() {
 }
 
 // Calibration only runs with motors disabled and controller disarmed.
-bool averageRaw(int i, double& average) {
-  double sum = 0;
-  for (int n = 0; n < 10; ++n) {
-    if (!scales[i].wait_ready_timeout(1000, 1)) return false;
+bool averageRaw(int i, double& average, bool calibration = false, double mass = 0) {
+  const uint32_t began = millis();
+  uint32_t first = 0, last = 0;
+  unsigned count = 0;
+  double low = INFINITY, high = -INFINITY, mean = 0;
+  while (uint32_t(millis() - began) < weight_measurement::collectionTimeoutMs) {
+    if (!scales[i].is_ready()) { delay(1); continue; }
     long raw;
     if (!readRaw(i, raw)) return false;
-    sum += raw;
+    const uint32_t now = millis();
+    if (count && uint32_t(now - last) >= weight_measurement::staleMs) return false;
+    if (!count) first = now;
+    last = now;
+    low = fmin(low, raw); high = fmax(high, raw);
+    mean += (raw - mean) / ++count;
+    if (count < weight_measurement::minimumSamples ||
+        uint32_t(now - first) < weight_measurement::stabilityDurationMs) continue;
+    if (!weight_measurement::calibrationStable(low, high, mean, offset[i],
+        factor[i], calibration ? mass : 0)) return false;
+    average = mean;
+    return true;
   }
-  average = sum / 10;
-  return true;
+  return false;
 }
 
 String supabaseHost() {
@@ -454,7 +503,7 @@ void handleLine(String line) {
   }
   if (!strcmp(command, "feed")) {
     sscanf(line.c_str(), "%15s %d %f", command, &feeder, &value);
-    if (cloudId.length() || !validRequest(i, value)) Serial.println("Rejected: check arm, calibration, mode, amount, pending cloud result.");
+    if (cloudId.length() || !validRequest(i, value)) Serial.println("Rejected: check arm, amount, and pending cloud result.");
     else beginFeed(i, value);
     return;
   }
@@ -464,15 +513,26 @@ void handleLine(String line) {
     int d = !strcmp(mode, "hopper") ? -1 : !strcmp(mode, "tray") ? 1 : 0;
     if (!d) { Serial.println("Use hopper or tray."); return; }
     feedLevelSample.valid = false;
+    idleMeasurement.reset();
     direction[i] = d;
     prefs.putInt(key("mode", i).c_str(), d);
     Serial.println("Mode saved.");
     return;
   }
+  const bool calibrating = !strcmp(command, "cal");
+  if (calibrating) {
+    sscanf(line.c_str(), "%15s %d %f", command, &feeder, &value);
+    if (!tared[i] || !isfinite(value) || value <= 0) {
+      Serial.println("Tare empty first, then use cal with positive known grams."); return;
+    }
+  }
   double raw;
-  if (!averageRaw(i, raw)) { Serial.println("HX711 unavailable/saturated."); return; }
+  if (!averageRaw(i, raw, calibrating, value)) {
+    Serial.println("HX711 unavailable, saturated or unstable; settings unchanged."); return;
+  }
   if (!strcmp(command, "tare")) {
     feedLevelSample.valid = false;
+    idleMeasurement.reset();
     offset[i] = lround(raw);
     tared[i] = true;
     prefs.putLong(key("zero", i).c_str(), offset[i]);
@@ -484,6 +544,7 @@ void handleLine(String line) {
       Serial.println("Tare empty first, then add known grams and use cal."); return;
     }
     feedLevelSample.valid = false;
+    idleMeasurement.reset();
     factor[i] = (raw - offset[i]) / value;
     prefs.putFloat(key("factor", i).c_str(), factor[i]);
     Serial.printf("Saved factor %.6f counts/g. Remove mass and verify read.\n", factor[i]);
@@ -539,12 +600,21 @@ String utcNow() {
   return String(out);
 }
 
-// Only the main loop reads HX711. Feeding retains exclusive use of samples.
+// The main loop samples HX711 while idle for telemetry; motor runs suspend reads.
 void serviceIdleFeedLevel() {
-  if (phase != IDLE) { feedLevelSample.valid = false; return; }
+  if (phase != IDLE) { feedLevelSample.valid = false; idleMeasurement.reset(); return; }
   if (!scales[0].is_ready()) return;
   const long raw = scales[0].read();
-  feedLevelSample.update(raw, offset[0], factor[0], tared[0], direction[0], millis());
+  const uint32_t now = millis();
+  feedLevelSample.update(raw, offset[0], factor[0], tared[0], direction[0], now);
+  if (raw <= -8388600L || raw >= 8388600L || !tared[0] ||
+      !isfinite(factor[0]) || fabsf(factor[0]) <= 0.001f) {
+    idleMeasurement.reset(); return;
+  }
+  idleMeasurement.add((double(raw) - offset[0]) / factor[0], now);
+  // Preserve validity/timestamps and cloud fields; only the display value changes.
+  if (feedLevelSample.valid) feedLevelSample.kg = float(fmax(0.0, idleMeasurement.display) / 1000.0);
+  if (phase != IDLE) feedLevelSample.valid = false;
 }
 
 String utcAt(time_t instant) {
@@ -593,7 +663,7 @@ void heartbeatTask(void*) {
       body["feed_weight_kg"] = nullptr;
       body["feed_weight_updated_at"] = nullptr;
     }
-    body["firmware_version"] = "single-feeder-cloud-1.3";
+    body["firmware_version"] = "single-feeder-cloud-1.4";
     String payload;
     serializeJson(body, payload);
     int heartbeatCode = request("POST", "devices?on_conflict=device_id", payload, response,
@@ -723,7 +793,7 @@ void serviceCloud() {
   else {
     measuredValid = false;
     started = millis();
-    finish(false, "feeder assignment, amount or scale setup invalid");
+    finish(false, "feeder assignment, arm state, or amount invalid");
   }
 }
 
@@ -780,11 +850,31 @@ void setup() {
   Serial.printf("%s ready: Feeder %d only, DISARMED. Type help. Nothing runs on boot.\n", DEVICE_ID, FEEDER_NUMBER);
 }
 
+void serviceWeightDebug() {
+  if (!weight_measurement::serialDebug) return;
+  static uint32_t last = 0;
+  const uint32_t now = millis();
+  if (uint32_t(now - last) < weight_measurement::debugIntervalMs) return;
+  last = now;
+  const auto& sample = phase == FEED ? portionController.measurement : idleMeasurement;
+  const bool fresh = sample.fresh(now);
+  char line[128];
+  const int size = snprintf(line, sizeof(line),
+    "W raw=%.2f filt=%.2f disp=%.2f stable=%d motor=%d target=%.1f final=%.2f g\n",
+    fresh ? sample.raw : NAN, fresh ? sample.filtered : NAN, fresh ? sample.display : NAN,
+    fresh && sample.stability.stable(now), motorWindowRunning(),
+    diagnosticTarget,
+    measuredValid ? delivered : NAN);
+  if (size > 0 && size < int(sizeof(line)) && Serial.availableForWrite() >= size)
+    Serial.write(reinterpret_cast<const uint8_t*>(line), size);
+}
+
 void loop() {
   serviceSerial();
   updateFeed();
   serviceIdleFeedLevel();
   publishHeartbeatState();
+  serviceWeightDebug();
   serviceCloud();
   delay(1);
 }

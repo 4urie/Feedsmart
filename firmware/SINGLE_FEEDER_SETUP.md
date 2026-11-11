@@ -98,24 +98,22 @@ Use `3` in those commands on ESP32 #3. Each `read` prints one averaged sample.
 Set `mode 2 hopper` for loss of weight from a storage hopper, or `mode 2 tray`
 for gain of weight in a receiving tray. Use `mode 3 ...` on ESP32 #3. Keep
 animals from touching/eating from a tray while measuring a portion.
-There is no default mode; feeding requires calibration and an explicit mode.
-Calibration, tare and mode persist, with no automatic tare on boot.
+There is no default mode; calibrated telemetry requires calibration and an
+explicit mode. Calibration, tare and mode persist, with no automatic tare on
+boot. Scale calibration and mode are optional for time-based gram feeding; they
+are used for load-cell telemetry.
 
 ESP32 #2 retains its existing channel-0 calibration in NVS namespace `feeder2`.
 ESP32 #3 uses namespace `feeder3`; calibration does not transfer between boards.
 Recalibrate a sensor when its mounting changes. Keep pending operations resolved
 before changing device identities or moving a previously configured board.
 
-When ready, add feed, send `arm`, then `feed 2 50` or `feed 3 50`. Check actual
-output on a separate scale. The controller uses a stable baseline, short motor
-pulses and settled weight readings. Initial pulse lengths are 350 ms far from
-target and 80 ms within 100 g, with 700 ms settling and five-sample windows.
-These settings require tuning for your mechanism; they do not guarantee accuracy.
-
-The firmware stops on timeout, missing/saturated readings, unstable weight,
-wrong weight direction, substantial overshoot, or no measured feed flow. Default
-portion limits are 20-2000 g, with a 5 g target tolerance. Current cycle time
-limit is 90 seconds. Hopper loss includes spills and does not measure consumption.
+When ready, add feed, send `arm`, then `feed 2 100` or `feed 3 100`. Each request
+runs the motor for 3 seconds at the initial rate of 100 g per 3 seconds; 500 g
+runs for 15 seconds and 1,000 g for 30 seconds. Actual output depends on the
+auger, feed and hopper conditions, so compare samples on a separate scale and
+tune the 30 ms/g rate for the installed feeder. The controller uses the timed
+deadline and operator stop; scale readings do not affect the motor window.
 
 ## Cloud connection
 
@@ -123,7 +121,8 @@ The prepared local folders now enable cloud mode. Each uses Git-ignored
 `secrets.h` for Wi-Fi and Supabase credentials, plus the public `tls_ca.h`
 trust certificate. `secrets.example.h` is the template for another checkout.
 Apply `add_device_heartbeat.sql` followed by `connect_three_feeders.sql`, upload
-the updated sketches, check `status`, then arm each calibrated controller.
+the updated sketches, check `status`, then arm each controller. Calibration is
+optional for feeding and remains available for feed-level telemetry.
 
 The updated app routes cage assignments to the correct board and reads actual
 command status. Follow the [mobile connection guide](../docs/hardware/mobile-app-connection.md).

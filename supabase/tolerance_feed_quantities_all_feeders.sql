@@ -1,13 +1,13 @@
--- Apply after tolerance_feed_quantities.sql and connect_three_feeders.sql.
--- Upgrade both controllers before submitting measured portions to them.
+-- Reapply after tolerance_feed_quantities.sql and connect_three_feeders.sql.
+-- Require the time-based controller firmware before queuing gram-based portions.
 begin;
 
 -- Prevent portions queued under older firmware from running during upgrade.
 update public.feed_commands fc set status = 'failed', handled_at = now(),
-  result_reason = 'Cancelled during tolerance upgrade; submit a new portion'
+  result_reason = 'Cancelled during timed-control upgrade; submit a new portion'
 where fc.device_id in ('esp32_2', 'esp32_3') and fc.status = 'pending' and fc.grams > 0
   and not exists (select 1 from public.devices d where d.device_id = fc.device_id
-    and d.firmware_version = 'single-feeder-cloud-1.3'
+    and d.firmware_version = 'single-feeder-cloud-1.4'
     and d.last_seen_at > now() - interval '30 seconds');
 
 create or replace function public.guard_managed_feeder_tolerance()
@@ -17,10 +17,10 @@ begin
       and not exists (
         select 1 from public.devices d
         where d.device_id = new.device_id
-          and d.firmware_version = 'single-feeder-cloud-1.3'
+          and d.firmware_version = 'single-feeder-cloud-1.4'
           and d.last_seen_at > now() - interval '30 seconds'
       ) then
-    raise exception 'Update feeder firmware and wait for its heartbeat before feeding by weight';
+    raise exception 'Update feeder firmware and wait for its heartbeat before time-based feeding';
   end if;
   return new;
 end;
@@ -30,7 +30,7 @@ create trigger feed_commands_managed_tolerance before insert on public.feed_comm
 for each row execute function public.guard_managed_feeder_tolerance();
 
 -- Reuse the existing trigger created by feeder1_weight_portions.sql.
--- Timed commands have grams=0 and remain unmeasured.
+-- Gram-based time runs also remain unmeasured by the controller.
 create or replace function public.log_feeder1_portion()
 returns trigger language plpgsql security definer set search_path = public as $$
 declare
@@ -50,7 +50,7 @@ begin
        tolerance_grams, quantity_status, result_reason)
     values ('portion-' || new.id, coalesce(new.handled_at, now()), new.cage_id,
       coalesce((select name from public.cages where id = new.cage_id), new.device_id),
-      'Measured portion: requested ' || new.grams || ' g (' || outcome || ')',
+      'Timed portion: requested ' || new.grams || ' g (' || outcome || ')',
       (case when new.status = 'done' then 'completed' else 'failed' end)::public.feeding_log_status,
       coalesce(round(new.dispensed_grams)::integer, 0),
       coalesce(new.actual_duration_seconds, 0), false, new.grams,

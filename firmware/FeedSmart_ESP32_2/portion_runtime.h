@@ -1,7 +1,8 @@
 #pragma once
 #include "portion_control.h"
+#include "weight_measurement.h"
 
-// Feeder 1's portion policy, driven without blocking Serial or the main loop.
+// Legacy weight-feedback policy; gram requests now use a single timed window.
 namespace feeder2_portion {
 inline double delivered(double baseline, double weight, int direction) {
   return direction * (weight - baseline);
@@ -24,6 +25,10 @@ struct Guard {
 };
 
 struct Cutoff { bool stop; int fault; };
+// Timed motor windows must never depend on the hopper sensor or legacy guard.
+inline Cutoff timedCutoff(uint32_t now, uint32_t motorAt, uint32_t planned) {
+  return {portion::deadlineReached(now, motorAt, planned), 0};
+}
 inline Cutoff cutoff(uint32_t now, uint32_t motorAt, uint32_t planned,
                      const Guard& guard) {
   int fault = 0;
@@ -62,6 +67,7 @@ class Controller {
   enum class Phase { baseline, running, settling, measure, retry, done };
   Phase phase = Phase::done;
   Guard guard;
+  weight_measurement::Pipeline measurement;
   portion::FlowTracker flow;
   portion::Stage stage = portion::stage(0);
   double actual = 0;
@@ -87,6 +93,7 @@ class Controller {
     if (motorFault) return fail(motorFault, true);
     if (invalid || (ready && !isfinite(weight))) return fail("scale unavailable", true);
     if (ready) {
+      measurement.add(weight, now);
       guard.sampleValid = true;
       guard.weight = weight;
       guard.sampleAt = now;
@@ -108,16 +115,11 @@ class Controller {
         return {Action::stop};
       }
       if (bulk && ready) {
-        values[count] = weight;
-        times[count] = now;
-        sum += weight;
-        if (++count == 5) {
-          double deviation;
-          if (!portion::runningBatchStable(values, times, deviation))
-            return fail("scale unstable during continuous dispensing", true);
-          observe(delivered(guard.baseline, sum / count, guard.direction), now);
-          resetSamples();
-        }
+        // Weight changes while the motor is on. Filter it only for progress;
+        // raw samples above still enforce sensor, direction and target safety.
+        const double progressWeight = runningProgress.add(weight, now);
+        if (isfinite(progressWeight))
+          observe(delivered(guard.baseline, progressWeight, guard.direction), now);
       }
       return {};
     }
@@ -126,26 +128,23 @@ class Controller {
       if (uint32_t(now - phaseAt) >= wait) {
         phase = guard.measured ? Phase::measure : Phase::baseline;
         phaseAt = now;
-        resetSamples(); // Discard conversions acquired before settling ended.
+        resetMotion(); // Discard motor-on progress history before settling.
+        measurement.reset();
       }
       return {};
     }
-    if (uint32_t(now - phaseAt) >= 4000) return fail("scale unavailable or unstable", true);
-    if (!ready) return {};
-    low = fmin(low, weight);
-    high = fmax(high, weight);
-    sum += weight;
-    if (++count < 5) return {};
-    const double average = sum / count;
-    const bool stable = high - low <= 35;
-    resetSamples();
-    if (!stable) {
+    if (uint32_t(now - phaseAt) >= weight_measurement::collectionTimeoutMs) {
       if (retried) return fail("scale unavailable or unstable", true);
       retried = true;
       phase = Phase::retry;
       phaseAt = now;
+      measurement.reset();
       return {};
     }
+    if (!ready || !measurement.stability.stable(now)) return {};
+    // Use only the confirmed stationary window, excluding any pre-window EMA tail.
+    const double average = measurement.stability.mean;
+    resetMotion();
     if (phase == Phase::baseline) {
       const char* fault = guard.direction == -1 ? portion::validate(average, guard.target) :
         average < 0 ? "invalid tray baseline" : nullptr;
@@ -171,23 +170,25 @@ class Controller {
     const double remaining = guard.target - actual;
     bulk = portion::continuousDispensing(remaining);
     stage = bulk ? portion::stage(remaining) : portion::boostedStage(remaining, flow.boostLevel());
+    // Feeder 2 needs more drive under load. Keep the near-target precision
+    // stage unchanged and preserve the shared policy's timing/boost decisions.
+    const uint8_t extraPwm = remaining > 100 ? 20 : remaining > 50 ? 15 : remaining >= 20 ? 10 : 0;
+    stage.pwm = uint8_t(stage.pwm + extraPwm);
     runMs = bulk ? portion::bulkRunMs(remaining) : stage.onMs;
     phase = Phase::running;
     phaseAt = now;
     retried = false;
     measuredValid = false; // Actual delivery is unknown while feed is moving.
-    resetSamples();
+    resetMotion();
     return {Action::start, stage.pwm, runMs};
   }
 
  private:
   uint32_t phaseAt = 0, runMs = 0;
-  int count = 0;
-  double sum = 0, low = INFINITY, high = -INFINITY, values[5] = {};
-  uint32_t times[5] = {};
+  portion::RunningProgress runningProgress;
   bool retried = false;
 
-  void resetSamples() { count = 0; sum = 0; low = INFINITY; high = -INFINITY; }
+  void resetMotion() { runningProgress.reset(); }
   void observe(double amount, uint32_t now) {
     if (flow.observe(amount)) guard.progressAt = now;
   }

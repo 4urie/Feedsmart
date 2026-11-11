@@ -34,8 +34,8 @@ class _WidgetRepository extends FeederRepository {
     if (failStatus) throw StateError('Network unavailable');
     return FeederSnapshot(
       firmwareVersion: target.number == 1
-          ? 'feedsmart-weight-1.0'
-          : 'single-feeder-cloud-1.3',
+          ? 'feedsmart-time-1.0'
+          : 'single-feeder-cloud-1.4',
       lastSeenAt: online
           ? DateTime.now()
           : DateTime.now().subtract(const Duration(minutes: 2)),
@@ -137,7 +137,10 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Measured weight unavailable'), findsOneWidget);
+      expect(
+        find.text('The motor duration uses the initial rate of 100 g per 3 seconds.'),
+        findsOneWidget,
+      );
       expect(
         find.textContaining('Remaining based on last reading'),
         findsNothing,
@@ -267,7 +270,7 @@ void main() {
       expect(find.text('Acknowledged'), findsOneWidget);
       expect(find.text('Last feeding completed'), findsNothing);
       expect(
-        find.text('Feeder acknowledged. Measured weight is not yet available.'),
+        find.text('Time-based dispensing is running for the planned duration.'),
         findsOneWidget,
       );
       expect(

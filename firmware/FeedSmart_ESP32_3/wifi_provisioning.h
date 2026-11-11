@@ -3,6 +3,10 @@
 #include <WebServer.h>
 #include <Preferences.h>
 #include <ArduinoJson.h>
+#include "config.h"
+
+bool startUiJog(uint32_t durationMs);
+void stopUiJog();
 
 // One atomic NVS value keeps the previous profile intact until a new one works.
 class WifiProvisioning {
@@ -55,6 +59,35 @@ class WifiProvisioning {
     WebServer server(80);
     server.on("/info", HTTP_GET, [&server, feeder]() {
       server.send(200, "application/json", String("{\"feeder\":") + feeder + ",\"protocol\":1}");
+    });
+    server.on("/", HTTP_GET, [&server, feeder]() {
+      if (feeder != 3) { server.send(404, "text/plain", "Not found"); return; }
+      server.send(200, "text/html", "<!doctype html><html><head><meta name='viewport' content='width=device-width,initial-scale=1'>"
+        "<title>Feeder 3 motor jog</title><style>body{font:16px sans-serif;max-width:30rem;margin:2rem auto;padding:0 1rem}"
+        "input,button{font:inherit;padding:.7rem;margin:.4rem 0;width:100%}.stop{background:#b42318;color:white}</style></head><body>"
+        "<h1>Feeder 3 motor test</h1><p>Jog duration (0.25–90 seconds). Unmeasured; requires the feeder to be armed and idle.</p>"
+        "<form method='post' action='/jog'><label>Seconds <input name='seconds' type='number' min='0.25' max='90' step='0.25' value='3' required></label>"
+        "<button type='submit'>Run motor jog</button></form><form method='post' action='/jog-stop'>"
+        "<button class='stop' type='submit'>Stop motor</button></form></body></html>");
+    });
+    server.on("/jog", HTTP_POST, [&server, feeder]() {
+      if (feeder != 3) { server.send(404, "text/plain", "Not found"); return; }
+      const String raw = server.arg("seconds");
+      char* end = nullptr;
+      const double seconds = strtod(raw.c_str(), &end);
+      if (!raw.length() || end == raw.c_str() || *end != '\0' || !isfinite(seconds) ||
+          seconds < double(MIN_JOG_MS) / 1000.0 || seconds > double(MAX_FEED_MS) / 1000.0) {
+        server.send(400, "text/plain", "Duration must be 0.25 to 90 seconds."); return;
+      }
+      if (!startUiJog(static_cast<uint32_t>(seconds * 1000.0 + 0.5))) {
+        server.send(409, "text/plain", "Jog unavailable. Arm the feeder, resolve pending results, and ensure the motor is idle."); return;
+      }
+      server.send(202, "text/plain", "Jog started.");
+    });
+    server.on("/jog-stop", HTTP_POST, [&server, feeder]() {
+      if (feeder != 3) { server.send(404, "text/plain", "Not found"); return; }
+      stopUiJog();
+      server.send(200, "text/plain", "Stop requested if a jog is running.");
     });
     server.on("/wifi", HTTP_POST, [&server]() {
       String ssid = server.arg("ssid");

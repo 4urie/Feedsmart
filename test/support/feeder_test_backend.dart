@@ -80,8 +80,8 @@ class FeederTestBackend {
           'firmware_version':
               firmwareVersion ??
               (assignedId == 'feeder1' || assignedId == 'feeder_1'
-                  ? 'feedsmart-weight-1.0'
-                  : 'single-feeder-cloud-1.3'),
+                  ? 'feedsmart-time-1.0'
+                  : 'single-feeder-cloud-1.4'),
           'armed': armed,
           'calibrated': calibrated,
           'scale_mode': mode,

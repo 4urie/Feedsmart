@@ -16,7 +16,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
-  setUp(() => SharedPreferences.setMockInitialValues({}));
+  // Explicit feeder layout for these display tests, independent of demo defaults.
+  setUp(
+    () => SharedPreferences.setMockInitialValues({
+      'feedsmart_cage_feeder_assignments':
+          '{"cage1":"feeder1","cage2":null,"cage3":null}',
+    }),
+  );
 
   final demoReading = SensorReading(
     feedLevel: 80,

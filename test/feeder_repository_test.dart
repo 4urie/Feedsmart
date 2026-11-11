@@ -56,7 +56,7 @@ void main() {
       repository.enqueue(cageId: 'cage', grams: 500),
       throwsFormatException,
     );
-    backend.firmwareVersion = 'feedsmart-weight-1.0';
+    backend.firmwareVersion = 'feedsmart-time-1.0';
     for (final grams in [0, 19, 2001]) {
       await expectLater(
         repository.enqueue(cageId: 'cage', grams: grams),
@@ -66,21 +66,9 @@ void main() {
     expect(backend.inserts, isEmpty);
   });
 
-  test('Feeder 1 blocks portions until scale setup is saved', () async {
+  test('Feeder 1 accepts timed gram requests without scale setup', () async {
     backend.assignedId = 'feeder1';
     backend.calibrated = false;
-    await expectLater(
-      repository.enqueue(cageId: 'cage', grams: 500),
-      throwsA(
-        isA<FormatException>().having(
-          (error) => error.message,
-          'message',
-          contains('Scale setup required'),
-        ),
-      ),
-    );
-    expect(backend.inserts, isEmpty);
-    backend.calibrated = true;
     await repository.enqueue(cageId: 'cage', grams: 500);
     expect(backend.inserts.single['grams'], 500);
   });
@@ -103,7 +91,7 @@ void main() {
   }
 
   for (final feeder in ['feeder_2', 'feeder_3']) {
-    test('$feeder requires updated firmware for measured portions', () async {
+    test('$feeder requires time-based firmware for gram portions', () async {
       backend.assignedId = feeder;
       backend.firmwareVersion = 'single-feeder-cloud-1.2';
       await expectLater(
@@ -144,23 +132,10 @@ void main() {
   );
 
   for (final feeder in ['feeder_2', 'feeder_3']) {
-    test('$feeder requires calibration before a gram portion', () async {
+    test('$feeder accepts gram portions without scale setup', () async {
       backend.assignedId = feeder;
       backend.calibrated = false;
       backend.mode = 'unset';
-      await expectLater(
-        repository.enqueue(cageId: 'cage', grams: 500),
-        throwsA(
-          isA<FormatException>().having(
-            (error) => error.message,
-            'message',
-            contains('Scale setup required'),
-          ),
-        ),
-      );
-      expect(backend.inserts, isEmpty);
-      backend.calibrated = true;
-      backend.mode = 'hopper';
       await repository.enqueue(cageId: 'cage', grams: 500);
       expect(backend.inserts.single['grams'], 500);
     });
@@ -185,7 +160,7 @@ void main() {
   });
 
   test(
-    'offline, disarmed and unset calibrated scale cannot receive portions',
+    'offline and disarmed controllers cannot receive portions',
     () async {
       backend.online = false;
       await expectLater(
@@ -200,11 +175,8 @@ void main() {
       );
       backend.armed = true;
       backend.mode = 'unset';
-      await expectLater(
-        repository.enqueue(cageId: 'cage'),
-        throwsFormatException,
-      );
-      expect(backend.inserts, isEmpty);
+      await repository.enqueue(cageId: 'cage');
+      expect(backend.inserts.single['grams'], 50);
     },
   );
 

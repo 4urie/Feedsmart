@@ -11,6 +11,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../features/cages/data/cages_repository.dart';
 import '../../../features/cages/domain/cage.dart';
 import '../../../features/pigs/data/pigs_repository.dart';
+import '../../../features/pigs/domain/stage_cage_assignment.dart';
 import '../../../models/pig.dart';
 import '../../feeding/presentation/feeder_control_card.dart';
 import '../../feeding/domain/feeder_target.dart';
@@ -299,13 +300,22 @@ class _CageDetailView extends ConsumerWidget {
     List<Pig> allPigs,
   ) async {
     final unassigned = allPigs
-        .where((p) => !p.isArchived && !cage.assignedPigIds.contains(p.rfid))
+        .where(
+          (p) =>
+              !p.isArchived &&
+              !cage.assignedPigIds.contains(p.rfid) &&
+              cageForStage(p.stage, ref.read(cagesNotifierProvider))?.id ==
+                  cage.id &&
+              cageHasRoomFor(cage, p.rfid, currentCageId: p.cageId),
+        )
         .toList();
 
     if (unassigned.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('All pigs are already assigned to a cage.'),
+          content: Text(
+            'No eligible pigs for this cage, or the cage is full. Check its feeder assignment and pig life stages.',
+          ),
         ),
       );
       return;

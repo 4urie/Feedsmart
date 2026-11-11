@@ -1,6 +1,7 @@
 import '../../sensors/presentation/water_tank_card.dart';
 import 'package:feedsmart/shared/widgets/farm_art.dart';
 import '../../feeding/presentation/feeder_control_card.dart';
+import '../../feeding/presentation/bulk_feeding_card.dart';
 import '../../feeding/domain/feeder_target.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -19,6 +20,7 @@ import '../../../models/sensor_reading.dart';
 import '../../../shared/widgets/kpi_card.dart';
 import '../../../shared/widgets/section_header.dart';
 import 'dashboard_health_reminders.dart';
+import '../../notifications/data/alerts_repository.dart';
 
 class DashboardScreen extends ConsumerWidget {
   const DashboardScreen({super.key});
@@ -116,6 +118,8 @@ class DashboardScreen extends ConsumerWidget {
               canViewReports: user?.can(UserPermission.viewReports) ?? false,
             ),
             const SizedBox(height: 20),
+            const BulkFeedingCard(),
+            const SizedBox(height: 8),
             const SectionHeader(title: 'Connected devices'),
             const FeederConnectionsCard(),
             const SizedBox(height: 14),
@@ -190,19 +194,29 @@ class DashboardScreen extends ConsumerWidget {
             ),
             Consumer(
               builder: (context, ref, child) {
-                final service = ref.watch(mockIotServiceProvider);
-                final supabaseAlertsAsync = ref.watch(alertsProvider);
-                final connectionAsync = ref.watch(
-                  deviceConnectionStatusProvider,
-                );
+                final demo = ref.watch(alertsDemoModeProvider);
+                final data = ref.watch(alertsProvider);
+                final alerts = demo
+                    ? ref.watch(mockIotServiceProvider).alerts
+                    : (data.valueOrNull ?? const <AlertItem>[])
+                          .where((a) => a.needsAttention)
+                          .toList();
                 return Column(
-                  children: _activeAlerts(
-                    mockAlerts: service.alerts
-                        .where((a) => a.type != AlertType.waterLow)
-                        .toList(),
-                    supabaseAlerts: supabaseAlertsAsync.value ?? const [],
-                    connection: connectionAsync.value,
-                  ).take(3).map((a) => _AlertTile(alert: a)).toList(),
+                  children: [
+                    if (demo) const Text('Demo alerts — example data'),
+                    if (!demo && data.hasError)
+                      const Text(
+                        'Live alerts unavailable. Check the connection and alert setup.',
+                      ),
+                    if (!demo && data.isLoading)
+                      const LinearProgressIndicator(),
+                    if (!demo &&
+                        !data.isLoading &&
+                        !data.hasError &&
+                        alerts.isEmpty)
+                      const Text('No unacknowledged alerts.'),
+                    ...alerts.take(3).map((a) => _AlertTile(alert: a)),
+                  ],
                 );
               },
             ),
@@ -391,32 +405,6 @@ class _QuickAccess extends StatelessWidget {
       },
     );
   }
-}
-
-List<AlertItem> _activeAlerts({
-  required List<AlertItem> mockAlerts,
-  required List<AlertItem> supabaseAlerts,
-  required DeviceConnectionStatus? connection,
-}) {
-  final alerts = <AlertItem>[...supabaseAlerts, ...mockAlerts];
-
-  if (connection != null &&
-      connection.hasLiveSource &&
-      !connection.isOnline &&
-      !alerts.any((alert) => alert.type == AlertType.offlineAutonomous)) {
-    alerts.insert(
-      0,
-      AlertItem(
-        type: AlertType.offlineAutonomous,
-        message: connection.offlineMessage,
-        severity: AlertSeverity.warning,
-        timestamp: DateTime.now(),
-      ),
-    );
-  }
-
-  alerts.sort((a, b) => b.timestamp.compareTo(a.timestamp));
-  return alerts;
 }
 
 // ── KPI Row ─────────────────────────────────────────────────────────────────

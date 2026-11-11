@@ -2,12 +2,29 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:feedsmart/features/feeding/domain/feeder_target.dart';
 
 void main() {
+  test('Feeder 1 and 2 accept feeding when scale calibration is unavailable', () {
+    final now = DateTime.now();
+    for (final target in FeederTarget.all.take(2)) {
+      for (final calibrated in [false, null]) {
+        final snapshot = FeederSnapshot(
+          evaluatedAt: now,
+          lastSeenAt: now,
+          firmwareVersion: target.number == 1
+              ? 'feedsmart-time-1.0'
+              : 'single-feeder-cloud-1.4',
+          armed: true,
+          calibrated: calibrated,
+        );
+        expect(snapshot.unavailableReason(target), isNull);
+      }
+    }
+  });
   test('Feeder 1 blocks dispensing when its controller confirms disabled', () {
     final now = DateTime.now();
     FeederSnapshot snapshot(bool enabled) => FeederSnapshot(
       evaluatedAt: now,
       lastSeenAt: now,
-      firmwareVersion: 'feedsmart-weight-1.0',
+      firmwareVersion: 'feedsmart-time-1.0',
       calibrated: true,
       controlBootId: '1234567890abcdef',
       armed: enabled,

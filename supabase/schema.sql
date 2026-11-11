@@ -10,7 +10,7 @@
   end $$;
 
   do $$ begin
-    create type public.pig_stage as enum ('starter', 'grower', 'lactating');
+    create type public.pig_stage as enum ('starter', 'grower', 'finisher', 'lactating');
   exception when duplicate_object then null;
   end $$;
 

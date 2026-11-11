@@ -20,11 +20,12 @@ constexpr char NVS_NAMESPACE[] = "feeder2";
 // Must exactly match cages.feeder_id / feed_commands.feeder_id in your database.
 constexpr char FEEDER_ID[] = "feeder_2";
 
-// Measured portions use Feeder 1's adaptive deadline in portion_control.h.
+// Time-based gram portions are capped by the 20-2000 g conversion policy.
 constexpr unsigned long MAX_JOG_MS = 90000;
-constexpr unsigned long JOG_DURATION_MS = 90000; // 3000 = 3 seconds; 5000 = 5 seconds.
+constexpr unsigned long MIN_JOG_MS = 250;
+constexpr unsigned long JOG_DURATION_MS = 90000; // Default for serial jog; UI duration is selected per run.
 static_assert(JOG_DURATION_MS > 0 && JOG_DURATION_MS <= MAX_JOG_MS,
               "Jog duration must be positive and within MAX_JOG_MS.");
 constexpr float MAX_PORTION_G = 2000.0f;
 
-constexpr int MOTOR_PWM = 180; // Timed/jog only; measured portions use staged PWM.
+constexpr int MOTOR_PWM = 255; // Fixed PWM for time-based gram portions and jog.

@@ -2,6 +2,7 @@ import 'package:feedsmart/shared/widgets/farm_art.dart';
 import 'dart:async';
 import 'dart:math';
 import 'feeder_control_card.dart';
+import 'bulk_feeding_card.dart';
 
 import '../data/feeding_schedule_repository.dart';
 import '../../auth/presentation/auth_providers.dart';
@@ -126,6 +127,8 @@ class FeedingAnalyticsScreen extends ConsumerWidget {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          const BulkFeedingCard(),
+          const SizedBox(height: 8),
           // ── Summary row ──────────────────────────────────────────
           Row(
             children: [
@@ -628,7 +631,7 @@ class _FeedingSchedulesCard extends StatelessWidget {
             const SizedBox(height: 6),
             Text(
               cloud
-                  ? 'Daily / UTC+8 / Feeder must be online, calibrated and enabled. Missed runs are skipped.'
+                  ? 'Daily / UTC+8 / Feeder must be online and enabled. Missed runs are skipped.'
                   : 'Demo schedules run locally while the app is open. Times use this device.',
             ),
             if (!canManage)
@@ -1111,7 +1114,7 @@ Future<void> _showScheduleEditor(
                     const SizedBox(height: 12),
                     Text(
                       cloud
-                          ? 'Runs daily at the selected UTC+8 time. Portions are measured by the load cell.'
+                          ? 'Runs daily at the selected UTC+8 time. Motor time is estimated at 100 g per 3 seconds; actual weight is not measured.'
                           : 'Runs daily at the selected device time while this app is open.',
                     ),
                     SwitchListTile.adaptive(

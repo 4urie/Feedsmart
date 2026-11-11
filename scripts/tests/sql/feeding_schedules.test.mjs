@@ -18,9 +18,9 @@ create table cages(id text primary key,name text,feeder_id text,is_archived bool
 insert into cages values ('c1','Cage 1','feeder1',false),('c2','Cage 2','feeder_2',false),('c3','Cage 3','feeder_3',false);
 create table devices(device_id text primary key,firmware_version text,last_seen_at timestamptz,
   armed boolean,calibrated boolean,scale_mode text);
-insert into devices values ('esp32_1','feedsmart-weight-1.0',now(),null,true,'hopper'),
-  ('esp32_2','single-feeder-cloud-1.3',now(),true,true,'hopper'),
-  ('esp32_3','single-feeder-cloud-1.3',now(),true,true,'hopper');
+insert into devices values ('esp32_1','feedsmart-time-1.0',now(),true,false,'unset'),
+  ('esp32_2','single-feeder-cloud-1.4',now(),true,false,'unset'),
+  ('esp32_3','single-feeder-cloud-1.4',now(),true,false,'unset');
 create table feeding_schedules(id text primary key,name text,cage_id text references cages(id),
   hour integer,minute integer,grams integer,duration_seconds numeric,enabled boolean,
   created_by uuid,last_triggered_at timestamptz);
@@ -80,9 +80,7 @@ assert.equal((await rows("select status from feed_commands where schedule_id='on
 for (const [id,change,reason] of [
   ['offline',"update devices set last_seen_at=now()-interval '31 seconds' where device_id='esp32_2'",/offline/],
   ['disabled',"update devices set last_seen_at=now(),armed=false where device_id='esp32_2'",/disabled/],
-  ['uncalibrated',"update devices set armed=true,calibrated=false where device_id='esp32_2'",/Scale setup/],
   ['firmware',"update devices set calibrated=true,firmware_version='old' where device_id='esp32_2'",/firmware/],
-  ['mode',"update devices set firmware_version='single-feeder-cloud-1.3',scale_mode='unset' where device_id='esp32_2'",/scale mode/],
   ['archived',"update devices set calibrated=true where device_id='esp32_2'; update cages set is_archived=true where id='c2'",/archived/],
 ]) {
   await db.exec("update cages set is_archived=false where id='c2'");

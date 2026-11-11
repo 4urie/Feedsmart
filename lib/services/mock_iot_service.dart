@@ -563,18 +563,17 @@ class MockIotService extends ChangeNotifier {
     ),
     Pig(
       rfid: 'RFID005',
-      name: 'Mama Rose',
+      name: 'Rose',
       breed: 'Large White',
       cageId: 'cage3',
       ageDays: 180,
-      stage: PigStage.lactating,
+      stage: PigStage.finisher,
       status: FeedingStatus.nextFeeding,
       hoursUntilNextFeeding: 5,
       weightKg: 142.5,
       weightHistory: _weightHistory(currentKg: 142.5, dailyGain: 0.20),
       lastFedAt: DateTime.now().subtract(const Duration(hours: 4)),
-      notes:
-          'Currently nursing 9 piglets. High water intake is expected. Increase ration by 10% next week.',
+      notes: 'Monitor growth and follow the farm feed plan.',
       vaccinations: [
         VaccinationRecord(
           vaccine: 'Erysipelas',
@@ -686,7 +685,7 @@ class MockIotService extends ChangeNotifier {
       ),
       HistoryEntry(
         type: HistoryType.feedingLog,
-        message: 'Cage 3 dispensed 650g Lactating (autonomous, duration 13.4s)',
+        message: 'Cage 3 dispensed 650g Finisher (autonomous, duration 13.4s)',
         timestamp: now.subtract(const Duration(hours: 3)),
       ),
       HistoryEntry(

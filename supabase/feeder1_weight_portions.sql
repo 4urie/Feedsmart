@@ -1,4 +1,4 @@
--- Apply after schema.sql and connect_three_feeders.sql, before updated firmware/app.
+-- Reapply after schema.sql and connect_three_feeders.sql before time-based firmware/app.
 begin;
 alter table public.feed_commands
   add column if not exists dispensed_grams numeric(10,2) check (dispensed_grams >= 0),
@@ -7,7 +7,7 @@ alter table public.feed_commands
 
 -- Old queued timed requests must not become weight requests on upgrade.
 update public.feed_commands set status = 'failed', handled_at = now(),
-  result_reason = 'Cancelled during weight-control upgrade; submit a new portion'
+  result_reason = 'Cancelled during timed-control upgrade; submit a new portion'
 where device_id = 'esp32_1' and status = 'pending';
 
 create or replace function public.guard_feeder1_portion()
@@ -18,7 +18,7 @@ begin
     raise exception 'Feeder 1 requires 20-2000 grams per portion';
   end if;
   if not exists (select 1 from public.devices where device_id = 'esp32_1'
-      and firmware_version = 'feedsmart-weight-1.0'
+      and firmware_version = 'feedsmart-time-1.0'
       and last_seen_at > now() - interval '30 seconds') then
     raise exception 'Update Feeder 1 firmware and wait for its heartbeat';
   end if;
@@ -34,15 +34,15 @@ create or replace function public.log_feeder1_portion()
 returns trigger language plpgsql security definer set search_path = public as $$
 begin
   if new.device_id = 'esp32_1' and old.status = 'processing'
-      and new.status in ('done', 'failed') and new.dispensed_grams is not null then
+      and new.status in ('done', 'failed') then
     insert into public.feeding_logs
       (id, timestamp, cage_id, cage_name, schedule_name, status, grams,
        duration_seconds, motor_on)
     values ('portion-' || new.id, coalesce(new.handled_at, now()), new.cage_id,
       coalesce((select name from public.cages where id = new.cage_id), 'Feeder 1'),
-      'Measured portion: requested ' || new.grams || ' g',
+      'Timed portion: requested ' || new.grams || ' g at 100 g per 3 s',
       (case when new.status = 'done' then 'completed' else 'failed' end)::public.feeding_log_status,
-      round(new.dispensed_grams)::integer,
+      coalesce(round(new.dispensed_grams)::integer, 0),
       coalesce(new.actual_duration_seconds, 0), false)
     on conflict (id) do nothing;
   end if;

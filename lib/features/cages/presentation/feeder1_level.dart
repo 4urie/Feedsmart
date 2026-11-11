@@ -122,7 +122,7 @@ class FeederLevelCard extends ConsumerWidget {
             if (!offline &&
                 fraction == null &&
                 !state.isLoading &&
-                target.usesManagedScale)
+                target.hasManagedScaleTelemetry)
               const Text('Requires a calibrated hopper scale.'),
           ],
         ),

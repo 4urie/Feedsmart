@@ -1,15 +1,16 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../features/activity/data/activity_repository.dart';
-import '../../../features/iot/iot_providers.dart';
 import '../../../models/alert_item.dart';
-import '../../../shared/widgets/empty_state.dart';
+import '../../auth/domain/user_permission.dart';
+import '../../auth/presentation/auth_providers.dart';
+import '../../iot/iot_providers.dart';
+import '../../reminders/data/farm_reminder_providers.dart';
+import '../data/alerts_repository.dart';
+import '../data/live_alert_notifications.dart';
+import 'temperature_notifications_card.dart';
 
 class NotificationsScreen extends ConsumerStatefulWidget {
   const NotificationsScreen({super.key});
-
   @override
   ConsumerState<NotificationsScreen> createState() =>
       _NotificationsScreenState();
@@ -17,298 +18,242 @@ class NotificationsScreen extends ConsumerStatefulWidget {
 
 class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
   AlertSeverity? _filter;
-  final Set<String> _acknowledgedAlertIds = {};
+  bool _history = false, _permissionBusy = false;
+  final Set<String> _saving = {};
+  Future<void> _acknowledge(AlertItem alert) async {
+    final id = alert.id;
+    final repository = ref.read(alertsRepositoryProvider);
+    if (id == null ||
+        repository == null ||
+        _saving.contains(id) ||
+        ref.read(currentUserProvider)?.can(UserPermission.acknowledgeAlerts) !=
+            true) {
+      return;
+    }
+    setState(() => _saving.add(id));
+    try {
+      await repository.acknowledge(id, severity: alert.severity);
+      if (!mounted) return;
+      ref.invalidate(alertsProvider);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Acknowledgement saved. Check the condition before taking further action.',
+          ),
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ref.invalidate(alertsProvider);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Acknowledgement was not confirmed. Check the connection and retry.',
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _saving.remove(id));
+    }
+  }
+
+  Future<void> _phoneAlerts(bool enabled) async {
+    final account = ref.read(currentUserProvider)?.id;
+    final settings = ref.read(liveAlertNotificationsProvider.notifier);
+    setState(() => _permissionBusy = true);
+    try {
+      final notifications = ref.read(reminderNotificationsProvider);
+      if (enabled &&
+          (!notifications.supported ||
+              !await notifications.requestPermission())) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Allow notifications in your phone settings. Phone alerts require Android or iOS.',
+              ),
+            ),
+          );
+        }
+        return;
+      }
+      if (!mounted || ref.read(currentUserProvider)?.id != account) return;
+      await settings.setEnabled(enabled);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Could not save phone notification settings. Try again.',
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _permissionBusy = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final service = ref.watch(mockIotServiceProvider);
-    final connection = ref.watch(deviceConnectionStatusProvider).value;
-    final supabaseAlerts = ref.watch(alertsProvider).value ?? const [];
-    final waterDemo = ref.watch(sharedWaterDemoModeProvider);
-    final allAlerts = _activeAlerts(
-      mockAlerts: waterDemo
-          ? service.alerts
-          : service.alerts.where((a) => a.type != AlertType.waterLow).toList(),
-      supabaseAlerts: supabaseAlerts,
-      connection: connection,
-    );
-    final filtered = _filter == null
-        ? allAlerts
-        : allAlerts.where((a) => a.severity == _filter).toList();
-
-    final theme = Theme.of(context);
-
+    final demo = ref.watch(alertsDemoModeProvider);
+    final data = ref.watch(alertsProvider);
+    final preference = ref.watch(liveAlertNotificationsProvider);
+    final user = ref.watch(currentUserProvider);
+    ref.listen(currentUserProvider, (previous, next) {
+      if (previous?.id != next?.id) {
+        _saving.clear();
+      }
+    });
+    final all = demo
+        ? ref.watch(mockIotServiceProvider).alerts
+        : data.valueOrNull ?? <AlertItem>[];
+    bool acked(AlertItem a) => a.acknowledged;
+    final active = all.where((a) => a.resolvedAt == null && !acked(a)).toList();
+    final filtered = (_history ? all : active)
+        .where((a) => _filter == null || a.severity == _filter)
+        .toList();
     return Scaffold(
       appBar: AppBar(
         title: const Text('Notifications & Alerts'),
         actions: [
-          if (_filter != null)
-            TextButton(
-              onPressed: () => setState(() => _filter = null),
-              child: const Text('Clear Filter'),
-            ),
-        ],
-      ),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  _SevChip(
-                    label: 'All (${allAlerts.length})',
-                    selected: _filter == null,
-                    color: theme.colorScheme.primary,
-                    onTap: () => setState(() => _filter = null),
-                  ),
-                  const SizedBox(width: 8),
-                  _SevChip(
-                    label: 'Critical',
-                    selected: _filter == AlertSeverity.critical,
-                    color: Colors.red.shade600,
-                    onTap: () =>
-                        setState(() => _filter = AlertSeverity.critical),
-                  ),
-                  const SizedBox(width: 8),
-                  _SevChip(
-                    label: 'Warning',
-                    selected: _filter == AlertSeverity.warning,
-                    color: Colors.orange.shade700,
-                    onTap: () =>
-                        setState(() => _filter = AlertSeverity.warning),
-                  ),
-                  const SizedBox(width: 8),
-                  _SevChip(
-                    label: 'Info',
-                    selected: _filter == AlertSeverity.info,
-                    color: Colors.blue.shade600,
-                    onTap: () => setState(() => _filter = AlertSeverity.info),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          Expanded(
-            child: filtered.isEmpty
-                ? const EmptyState(
-                    icon: Icons.notifications_none,
-                    title: 'No alerts',
-                    subtitle: 'All systems are running normally.',
-                  )
-                : ListView.builder(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 4,
-                    ),
-                    itemCount: filtered.length,
-                    itemBuilder: (_, i) {
-                      final alert = filtered[i];
-                      final id = _alertId(alert);
-                      return _NotificationCard(
-                        alert: alert,
-                        acknowledged: _acknowledgedAlertIds.contains(id),
-                        onAcknowledge: () => _acknowledge(alert),
-                      );
-                    },
-                  ),
+          IconButton(
+            tooltip: 'Refresh alerts',
+            onPressed: () => ref.invalidate(alertsProvider),
+            icon: const Icon(Icons.refresh),
           ),
         ],
       ),
-    );
-  }
-
-  void _acknowledge(AlertItem alert) {
-    final id = _alertId(alert);
-    setState(() => _acknowledgedAlertIds.add(id));
-    unawaited(
-      ref
-          .read(activityRepositoryProvider)
-          .recordAudit(
-            action: 'acknowledge_alert',
-            entityType: 'alert',
-            entityId: id,
-            entityName: alert.message,
-            details: {'type': alert.type.key, 'severity': alert.severity.key},
-          ),
-    );
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('Alert acknowledged.')));
-  }
-
-  String _alertId(AlertItem alert) =>
-      '${alert.type.key}_${alert.timestamp.toIso8601String()}';
-}
-
-List<AlertItem> _activeAlerts({
-  required List<AlertItem> mockAlerts,
-  required List<AlertItem> supabaseAlerts,
-  required DeviceConnectionStatus? connection,
-}) {
-  final alerts = <AlertItem>[...supabaseAlerts, ...mockAlerts];
-
-  if (connection != null &&
-      connection.hasLiveSource &&
-      !connection.isOnline &&
-      !alerts.any((alert) => alert.type == AlertType.offlineAutonomous)) {
-    alerts.insert(
-      0,
-      AlertItem(
-        type: AlertType.offlineAutonomous,
-        message: connection.offlineMessage,
-        severity: AlertSeverity.warning,
-        timestamp: DateTime.now(),
-      ),
-    );
-  }
-
-  alerts.sort((a, b) => b.timestamp.compareTo(a.timestamp));
-  return alerts;
-}
-
-class _SevChip extends StatelessWidget {
-  final String label;
-  final bool selected;
-  final Color color;
-  final VoidCallback onTap;
-
-  const _SevChip({
-    required this.label,
-    required this.selected,
-    required this.color,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return FilterChip(
-      label: Text(label),
-      selected: selected,
-      onSelected: (_) => onTap(),
-      selectedColor: color.withValues(alpha: 0.15),
-      checkmarkColor: color,
-      labelStyle: TextStyle(
-        color: selected
-            ? color
-            : Theme.of(context).colorScheme.onSurfaceVariant,
-        fontWeight: selected ? FontWeight.w700 : FontWeight.w400,
-      ),
-    );
-  }
-}
-
-class _NotificationCard extends StatelessWidget {
-  final AlertItem alert;
-  final bool acknowledged;
-  final VoidCallback onAcknowledge;
-
-  const _NotificationCard({
-    required this.alert,
-    required this.acknowledged,
-    required this.onAcknowledge,
-  });
-
-  Color _color() {
-    switch (alert.severity) {
-      case AlertSeverity.critical:
-        return Colors.red.shade600;
-      case AlertSeverity.warning:
-        return Colors.orange.shade700;
-      case AlertSeverity.info:
-        return Colors.blue.shade600;
-    }
-  }
-
-  IconData _icon() {
-    switch (alert.type) {
-      case AlertType.feedLow:
-        return Icons.grass;
-      case AlertType.waterLow:
-        return Icons.water_drop;
-      case AlertType.highTemperature:
-        return Icons.thermostat;
-      case AlertType.feedingMissed:
-        return Icons.alarm_off;
-      case AlertType.airQualityBad:
-        return Icons.air;
-      case AlertType.powerFallback:
-        return Icons.power_off;
-      case AlertType.offlineAutonomous:
-        return Icons.cloud_off_outlined;
-    }
-  }
-
-  String _timeAgo() {
-    final diff = DateTime.now().difference(alert.timestamp);
-    if (diff.inMinutes < 1) return 'Just now';
-    if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
-    if (diff.inHours < 24) return '${diff.inHours}h ago';
-    return '${diff.inDays}d ago';
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final color = _color();
-
-    return Card(
-      elevation: 0,
-      color: color.withValues(alpha: 0.07),
-      margin: const EdgeInsets.only(bottom: 8),
-      child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-        leading: Container(
-          padding: const EdgeInsets.all(9),
-          decoration: BoxDecoration(
-            color: color.withValues(alpha: 0.15),
-            shape: BoxShape.circle,
-          ),
-          child: Icon(_icon(), color: color, size: 20),
-        ),
-        title: Text(
-          alert.message,
-          style: theme.textTheme.bodyMedium?.copyWith(
-            fontWeight: FontWeight.w600,
-          ),
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-        ),
-        subtitle: Text(
-          _timeAgo(),
-          style: theme.textTheme.labelSmall?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
-        ),
-        trailing: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          mainAxisSize: MainAxisSize.min,
+      body: RefreshIndicator(
+        onRefresh: () async {
+          ref.invalidate(alertsProvider);
+          try {
+            await ref.read(alertsProvider.future);
+          } catch (_) {}
+        },
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          physics: const AlwaysScrollableScrollPhysics(),
           children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.15),
-                borderRadius: BorderRadius.circular(12),
+            if (demo)
+              const Card(
+                child: Padding(
+                  padding: EdgeInsets.all(12),
+                  child: Text(
+                    'Demo mode: these are sample alerts. Connect Supabase and a feeder for live monitoring.',
+                  ),
+                ),
+              )
+            else ...[
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Phone alerts while app is open'),
+                subtitle: const Text(
+                  'Notify once for new live warnings and critical alerts. Background temperature push is configured below.',
+                ),
+                value: preference.valueOrNull ?? false,
+                onChanged:
+                    user != null && !_permissionBusy && !preference.isLoading
+                    ? _phoneAlerts
+                    : null,
               ),
-              child: Text(
-                alert.severity.badgeLabel,
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: color,
-                  fontWeight: FontWeight.w800,
+              if (preference.hasError)
+                const Text(
+                  'Phone notification settings or delivery failed. Enable again to retry.',
+                ),
+              const TemperatureNotificationsCard(),
+            ],
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              children: [
+                ChoiceChip(
+                  label: Text('Active (${active.length})'),
+                  selected: !_history,
+                  onSelected: (_) => setState(() => _history = false),
+                ),
+                ChoiceChip(
+                  label: const Text('Recent history'),
+                  selected: _history,
+                  onSelected: (_) => setState(() => _history = true),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              children: [
+                ChoiceChip(
+                  label: const Text('All severities'),
+                  selected: _filter == null,
+                  onSelected: (_) => setState(() => _filter = null),
+                ),
+                for (final severity in AlertSeverity.values)
+                  ChoiceChip(
+                    label: Text(severity.badgeLabel),
+                    selected: _filter == severity,
+                    onSelected: (_) => setState(() => _filter = severity),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            if (!demo && data.hasError) ...[
+              const Text(
+                'Live alerts could not be refreshed. Check your connection or ask an administrator to check alert setup. Current system health cannot be confirmed.',
+              ),
+              TextButton(
+                onPressed: () => ref.invalidate(alertsProvider),
+                child: const Text('Retry alerts'),
+              ),
+            ],
+            if (!demo && data.isLoading && data.valueOrNull == null)
+              const Center(child: CircularProgressIndicator())
+            else if (filtered.isEmpty)
+              Text(
+                data.hasError
+                    ? 'No verified alert list is available.'
+                    : _history
+                    ? 'No recent alert records.'
+                    : 'No unacknowledged alerts match this view. Missing readings are not proof that every system is healthy.',
+              ),
+            for (final alert in filtered)
+              Card(
+                child: ListTile(
+                  isThreeLine: true,
+                  leading: Icon(
+                    alert.severity == AlertSeverity.critical
+                        ? Icons.error_outline
+                        : Icons.notifications_outlined,
+                    color: alert.severity == AlertSeverity.critical
+                        ? Theme.of(context).colorScheme.error
+                        : Theme.of(context).colorScheme.primary,
+                  ),
+                  title: Text(alert.message),
+                  subtitle: Text(
+                    '${alert.severity.badgeLabel} · ${alert.timestamp.toLocal()}\n${alert.resolvedAt != null ? 'Recovered' : 'Condition not recorded as recovered'}${acked(alert) ? ' · Acknowledged' : ''}',
+                  ),
+                  trailing: acked(alert)
+                      ? const Icon(
+                          Icons.check_circle_outline,
+                          semanticLabel: 'Acknowledged',
+                        )
+                      : TextButton(
+                          onPressed:
+                              !demo &&
+                                  alert.id != null &&
+                                  !_saving.contains(alert.id) &&
+                                  user?.can(UserPermission.acknowledgeAlerts) ==
+                                      true
+                              ? () => _acknowledge(alert)
+                              : null,
+                          child: Text(
+                            _saving.contains(alert.id) ? 'Saving…' : 'Ack',
+                          ),
+                        ),
                 ),
               ),
-            ),
-            const SizedBox(height: 4),
-            TextButton(
-              onPressed: acknowledged ? null : onAcknowledge,
-              style: TextButton.styleFrom(
-                minimumSize: const Size(0, 28),
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              ),
-              child: Text(acknowledged ? 'Acked' : 'Ack'),
-            ),
           ],
         ),
       ),

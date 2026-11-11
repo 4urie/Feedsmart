@@ -92,12 +92,10 @@ begin
       select * into d from public.devices where device_id=device;
       if d.last_seen_at is null or d.last_seen_at < now()-interval '30 seconds'
         or d.last_seen_at > now()+interval '5 minutes' then raise exception 'Feeder offline'; end if;
-      if d.calibrated is distinct from true then raise exception 'Scale setup required'; end if;
-      if device<>'esp32_1' and d.armed is distinct from true then raise exception 'Feeding disabled'; end if;
-      if device='esp32_1' and d.firmware_version is distinct from 'feedsmart-weight-1.0'
-        or device<>'esp32_1' and d.firmware_version is distinct from 'single-feeder-cloud-1.3'
+      if d.armed is distinct from true then raise exception 'Feeding disabled'; end if;
+      if device='esp32_1' and d.firmware_version is distinct from 'feedsmart-time-1.0'
+        or device<>'esp32_1' and d.firmware_version is distinct from 'single-feeder-cloud-1.4'
         then raise exception 'Update feeder firmware'; end if;
-      if device<>'esp32_1' and coalesce(d.scale_mode,'') not in ('hopper','tray') then raise exception 'Set the scale mode'; end if;
       -- Existing feed-command triggers also check busy controllers and state requests.
       insert into public.feed_commands(device_id,cage_id,feeder_id,action,status,grams,duration_seconds,
         schedule_id,schedule_name,scheduled_for,expires_at)

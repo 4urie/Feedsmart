@@ -3,12 +3,14 @@ import 'weight_entry.dart';
 
 enum FeedingStatus { canEatNow, alreadyFed, nextFeeding }
 
-/// Swine life stage used to pick the correct feed type.
-/// Rough age-based rules (mocked):
-///   starter:   0 – 30 days
-///   grower:    31 – 120 days
-///   lactating: sow is currently lactating (overrides age).
-enum PigStage { starter, grower, lactating }
+/// Feeding stage. Lactating is retained only to read existing records/history.
+enum PigStage { starter, grower, finisher, lactating }
+
+const selectablePigStages = [
+  PigStage.starter,
+  PigStage.grower,
+  PigStage.finisher,
+];
 
 enum PigArchiveReason { sold, slaughtered, died, other }
 
@@ -28,18 +30,22 @@ extension PigStageLabel on PigStage {
         return 'Starter';
       case PigStage.grower:
         return 'Grower';
+      case PigStage.finisher:
+        return 'Finisher';
       case PigStage.lactating:
-        return 'Lactating';
+        return 'Lactating (legacy)';
     }
   }
 
   /// Suggested single-dispense amount in grams (mocked feed chart).
-  int get dispenseGrams {
+  int? get dispenseGrams {
     switch (this) {
       case PigStage.starter:
         return 150;
       case PigStage.grower:
         return 400;
+      case PigStage.finisher:
+        return null; // Configure a ration from the farm feed plan.
       case PigStage.lactating:
         return 650;
     }
@@ -188,24 +194,28 @@ class Pig {
   }
 
   /// Suggested daily feed ration in grams based on life stage.
-  int get suggestedDailyFeedGrams {
+  int? get suggestedDailyFeedGrams {
     switch (stage) {
       case PigStage.starter:
         return 600;
       case PigStage.grower:
         return 1800;
+      case PigStage.finisher:
+        return null;
       case PigStage.lactating:
         return 3000;
     }
   }
 
   /// Suggested daily water allowance in mL based on life stage.
-  int get suggestedDailyWaterMl {
+  int? get suggestedDailyWaterMl {
     switch (stage) {
       case PigStage.starter:
         return 1500;
       case PigStage.grower:
         return 4000;
+      case PigStage.finisher:
+        return null;
       case PigStage.lactating:
         return 7000;
     }

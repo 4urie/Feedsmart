@@ -8,6 +8,16 @@ auto check(uint32_t now, double weight = 4900, bool valid = true,
       valid, now - sampleAge, weight, 5000, 300, now - progressAge);
   }
 int main() {
+  assert(localJogAllowed(false, false, false, true, true));
+  assert(!localJogAllowed(true, false, false, true, true));
+  assert(!localJogAllowed(false, true, false, true, true));
+  assert(!localJogAllowed(false, false, true, true, true));
+  assert(!localJogAllowed(false, false, false, false, true));
+  assert(!localJogAllowed(false, false, false, true, false));
+  assert(!localJogCutoff(60999, 1000, localJogMs, false).stop);
+  assert(localJogCutoff(61000, 1000, localJogMs, false).stop);
+  assert(localJogCutoff(59989, UINT32_MAX - 10, localJogMs, false).stop);
+  assert(localJogCutoff(2000, 1000, localJogMs, true).fault == 3);
   assert(!check(6999).stop);
   // The owner may be blocked through 7489; cutoff runs at 7000 independently.
   assert(check(7000).stop && check(7000).fault == 0);

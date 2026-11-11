@@ -14,7 +14,10 @@ class FeederTarget {
 
   String get label => 'Feeder $number';
   double get feedCapacityKg => number == 3 ? 5 : 9;
-  bool get usesManagedScale => number != 1;
+
+  /// Feeders 2 and 3 publish hopper-level readings through managed telemetry.
+  /// This describes level reporting only; time-based feeding does not require it.
+  bool get hasManagedScaleTelemetry => number == 2 || number == 3;
 
   static FeederTarget? fromId(String? id) {
     final normalized = id?.trim();
@@ -70,6 +73,14 @@ class FeederSnapshot {
 
   bool get isOnline => isOnlineAt(evaluatedAt ?? DateTime.now());
 
+  double? get estimatedMotorRunSeconds {
+    final grams = requestedGrams;
+    if (grams == null || !grams.isFinite || grams < 20 || grams > 2000) {
+      return null;
+    }
+    return grams * 0.03; // Initial calibration: 100 g per 3 seconds.
+  }
+
   FeederSnapshot atTime(DateTime now) => FeederSnapshot(
     evaluatedAt: now,
     firmwareVersion: firmwareVersion,
@@ -118,27 +129,13 @@ class FeederSnapshot {
     if (controlPending) return 'Waiting for the feeder state change.';
     if (isBusy) return 'A feeding is already waiting or running.';
     if (!isOnline) return 'Feeder offline. Check its power and Wi-Fi.';
-    if (target.number == 1 && firmwareVersion != 'feedsmart-weight-1.0') {
-      return 'Update Feeder 1 firmware before feeding by amount.';
+    final expectedFirmware = target.number == 1
+        ? 'feedsmart-time-1.0'
+        : 'single-feeder-cloud-1.4';
+    if (firmwareVersion != expectedFirmware) {
+      return 'Update ${target.label} firmware before time-based feeding.';
     }
-    if (target.number == 1 && calibrated != true) {
-      return 'Scale setup required. Save the empty-hopper tare on Feeder 1.';
-    }
-    if (target.number == 1 && controlBootId != null && armed != true) {
-      return 'Enable feeding on this controller first.';
-    }
-    if (target.usesManagedScale) {
-      if (calibrated != true) {
-        return 'Scale setup required. Calibrate ${target.label} before feeding.';
-      }
-      if (scaleMode != 'hopper' && scaleMode != 'tray') {
-        return 'Choose the scale position during feeder setup.';
-      }
-      if (armed != true) return 'Enable feeding on this controller first.';
-      if (firmwareVersion != 'single-feeder-cloud-1.3') {
-        return 'Update ${target.label} firmware before feeding by amount.';
-      }
-    }
+    if (armed != true) return 'Enable feeding on this controller first.';
     return null;
   }
 
@@ -181,7 +178,7 @@ class FeederSnapshot {
           'pending' => 'Waiting for feeder',
           'processing' => 'Feeding',
           'done' => 'Last feeding completed',
-          'failed' => 'Last feeding failed — check feed supply and scale',
+          'failed' => 'Last feeding failed — check feed supply and controller',
           _ => 'No feeding command yet',
         };
 }

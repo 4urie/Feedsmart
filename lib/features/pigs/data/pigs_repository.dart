@@ -116,6 +116,28 @@ class PigsNotifier extends StateNotifier<List<Pig>> {
     unawaited(_persistPig(updated));
   }
 
+  /// Persist before reporting success for a stage-based cage assignment.
+  Future<void> savePig(Pig pig, {required bool editing}) async {
+    final next = editing
+        ? [
+            for (final current in state)
+              if (current.rfid == pig.rfid) pig else current,
+          ]
+        : [...state, pig];
+    if (editing && !state.any((current) => current.rfid == pig.rfid)) {
+      throw StateError('Pig not found. Refresh and try again.');
+    }
+    if (!editing && state.any((current) => current.rfid == pig.rfid)) {
+      throw StateError('QR ID already exists.');
+    }
+    if (_repository != null) {
+      await _repository.upsertPig(pig);
+    } else {
+      await _saveLocalArchives(next);
+    }
+    if (mounted) state = next;
+  }
+
   void addWeightRecord(String rfid, WeightEntry entry) {
     final pig = findByRfid(rfid);
     if (pig == null) return;

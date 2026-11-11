@@ -7,6 +7,7 @@ import '../../../models/pig.dart';
 import '../../../features/activity/data/activity_repository.dart';
 import '../../../features/cages/data/cages_repository.dart';
 import '../data/pigs_repository.dart';
+import '../domain/stage_cage_assignment.dart';
 
 class AddEditPigScreen extends ConsumerStatefulWidget {
   /// Pass the stored pig ID to edit an existing pig; null means adding a new pig.
@@ -30,7 +31,7 @@ class _AddEditPigScreenState extends ConsumerState<AddEditPigScreen> {
   DateTime? _birthDate;
   String _healthGroup = 'automatic';
   PigStage _stage = PigStage.grower;
-  String? _selectedCageId;
+  bool _saving = false;
   bool _isEditing = false;
 
   @override
@@ -58,7 +59,6 @@ class _AddEditPigScreenState extends ConsumerState<AddEditPigScreen> {
       _birthDate = existing.birthDate;
       _stage = existing.stage;
       _healthGroup = existing.healthGroup ?? 'automatic';
-      _selectedCageId = existing.cageId;
     }
   }
 
@@ -95,13 +95,47 @@ class _AddEditPigScreenState extends ConsumerState<AddEditPigScreen> {
     return ref.read(pigsNotifierProvider).any((pig) => pig.rfid == qrId);
   }
 
-  void _save() {
-    if (!(_formKey.currentState?.validate() ?? false)) return;
+  Future<void> _save() async {
+    if (_saving || !(_formKey.currentState?.validate() ?? false)) return;
+    setState(() => _saving = true);
+    await ref.read(cagesNotifierProvider.notifier).ready;
+    if (!mounted) return;
 
     final notifier = ref.read(pigsNotifierProvider.notifier);
     final existing = _isEditing
         ? notifier.findByRfid(_rfidCtrl.text.trim().toUpperCase())
         : null;
+    final cage = cageForStage(_stage, ref.read(cagesNotifierProvider));
+    if (existing?.isArchived != true && cage == null) {
+      setState(() => _saving = false);
+      final feeder = feederNumberForStage(_stage);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Assign Feeder $feeder to one active cage before saving this pig.',
+          ),
+        ),
+      );
+      return;
+    }
+    if (existing?.isArchived != true &&
+        cage != null &&
+        !cageHasRoomFor(
+          cage,
+          _rfidCtrl.text.trim().toUpperCase(),
+          currentCageId: existing?.cageId,
+        )) {
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '${cage.name} is full. Free a space before assigning this pig.',
+          ),
+        ),
+      );
+      return;
+    }
+    final selectedCageId = existing?.isArchived == true ? null : cage?.id;
     final pig =
         existing?.copyWith(
           name: _nameCtrl.text.trim(),
@@ -111,8 +145,8 @@ class _AddEditPigScreenState extends ConsumerState<AddEditPigScreen> {
           weightKg: double.tryParse(_weightCtrl.text) ?? 0,
           stage: _stage,
           healthGroup: _healthGroup,
-          cageId: _selectedCageId,
-          clearCageId: _selectedCageId == null,
+          cageId: selectedCageId,
+          clearCageId: selectedCageId == null,
           notes: _notesCtrl.text.trim(),
         ) ??
         Pig(
@@ -125,43 +159,42 @@ class _AddEditPigScreenState extends ConsumerState<AddEditPigScreen> {
           weightKg: double.tryParse(_weightCtrl.text) ?? 0,
           stage: _stage,
           healthGroup: _healthGroup,
-          cageId: _selectedCageId,
+          cageId: selectedCageId,
           notes: _notesCtrl.text.trim(),
         );
 
-    if (_isEditing) {
-      notifier.updatePig(pig);
-      unawaited(
-        ref
-            .read(activityRepositoryProvider)
-            .recordAudit(
-              action: 'update_pig',
-              entityType: 'pig',
-              entityId: pig.rfid,
-              entityName: pig.name,
-              details: {'cage_id': pig.cageId, 'stage': pig.stage.name},
-            ),
+    try {
+      await notifier.savePig(pig, editing: _isEditing);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Could not save the pig. Check your connection and try again.',
+          ),
+        ),
       );
-    } else {
-      notifier.addPig(pig);
-      unawaited(
-        ref
-            .read(activityRepositoryProvider)
-            .recordAudit(
-              action: 'create_pig',
-              entityType: 'pig',
-              entityId: pig.rfid,
-              entityName: pig.name,
-              details: {'cage_id': pig.cageId, 'stage': pig.stage.name},
-            ),
-      );
+      return;
     }
+    if (!mounted) return;
+    unawaited(
+      ref
+          .read(activityRepositoryProvider)
+          .recordAudit(
+            action: _isEditing ? 'update_pig' : 'create_pig',
+            entityType: 'pig',
+            entityId: pig.rfid,
+            entityName: pig.name,
+            details: {'cage_id': pig.cageId, 'stage': pig.stage.name},
+          ),
+    );
 
     // Pig persistence already writes cage_id; update both cage lists locally.
-    if (_selectedCageId != null) {
+    if (selectedCageId != null) {
       ref
           .read(cagesNotifierProvider.notifier)
-          .assignPig(_selectedCageId!, pig.rfid, persist: false);
+          .assignPig(selectedCageId, pig.rfid, persist: false);
     } else {
       ref
           .read(cagesNotifierProvider.notifier)
@@ -179,12 +212,19 @@ class _AddEditPigScreenState extends ConsumerState<AddEditPigScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final cages = ref.watch(activeCagesProvider);
+    final cages = ref.watch(cagesNotifierProvider);
+    final selectedCage = cageForStage(_stage, cages);
+    final feeder = feederNumberForStage(_stage);
 
     return Scaffold(
       appBar: AppBar(
         title: Text(_isEditing ? 'Edit Pig' : 'Add New Pig'),
-        actions: [TextButton(onPressed: _save, child: const Text('Save'))],
+        actions: [
+          TextButton(
+            onPressed: _saving ? null : _save,
+            child: const Text('Save'),
+          ),
+        ],
       ),
       body: Form(
         key: _formKey,
@@ -309,8 +349,12 @@ class _AddEditPigScreenState extends ConsumerState<AddEditPigScreen> {
             _sectionLabel(context, 'Stage & Status'),
             DropdownButtonFormField<String>(
               initialValue: _healthGroup,
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 labelText: 'Health schedule group',
+                helperText:
+                    _stage == PigStage.finisher && _healthGroup == 'automatic'
+                    ? 'Finisher has no automatic health group; choose one if needed.'
+                    : null,
               ),
               items: const [
                 DropdownMenuItem(
@@ -333,29 +377,36 @@ class _AddEditPigScreenState extends ConsumerState<AddEditPigScreen> {
                 labelText: 'Life Stage',
                 prefixIcon: Icon(Icons.timeline),
               ),
-              items: PigStage.values
-                  .map((s) => DropdownMenuItem(value: s, child: Text(s.label)))
-                  .toList(),
+              items: [
+                if (_stage == PigStage.lactating)
+                  DropdownMenuItem(
+                    value: PigStage.lactating,
+                    enabled: false,
+                    child: Text(PigStage.lactating.label),
+                  ),
+                ...selectablePigStages.map(
+                  (s) => DropdownMenuItem(value: s, child: Text(s.label)),
+                ),
+              ],
+              validator: (stage) =>
+                  stage == null || feederNumberForStage(stage) == null
+                  ? 'Choose Starter, Grower, or Finisher'
+                  : null,
               onChanged: (s) => setState(() => _stage = s!),
             ),
             const SizedBox(height: 20),
             _sectionLabel(context, 'Cage Assignment'),
-            DropdownButtonFormField<String?>(
-              value: _selectedCageId, // ignore: deprecated_member_use
-              decoration: const InputDecoration(
-                labelText: 'Assign to Cage',
-                prefixIcon: Icon(Icons.grid_view_rounded),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.grid_view_rounded),
+              title: Text(
+                feeder == null ? 'Choose a life stage' : 'Feeder $feeder',
               ),
-              items: [
-                const DropdownMenuItem(value: null, child: Text('Unassigned')),
-                ...cages.map(
-                  (c) => DropdownMenuItem(
-                    value: c.id,
-                    child: Text('${c.name} (${c.occupancy}/${c.capacity})'),
-                  ),
-                ),
-              ],
-              onChanged: (v) => setState(() => _selectedCageId = v),
+              subtitle: Text(
+                selectedCage == null
+                    ? 'Assign this feeder to one active cage first.'
+                    : '${selectedCage.name} (${selectedCage.occupancy}/${selectedCage.capacity}) - assigned automatically. Make sure the pig is physically in this cage.',
+              ),
             ),
             const SizedBox(height: 20),
             _sectionLabel(context, 'Notes'),
@@ -370,7 +421,7 @@ class _AddEditPigScreenState extends ConsumerState<AddEditPigScreen> {
             ),
             const SizedBox(height: 32),
             FilledButton.icon(
-              onPressed: _save,
+              onPressed: _saving ? null : _save,
               icon: const Icon(Icons.save),
               label: Text(_isEditing ? 'Update Pig' : 'Add Pig'),
             ),

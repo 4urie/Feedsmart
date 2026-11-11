@@ -19,6 +19,16 @@ int main() {
   assert(deadlineReached(9, UINT32_MAX - 10, 20));
   assert(!timingFault(450, 350));
   assert(timingFault(451, 350));
+  assert(localMotorTestMs == 60000);
+  assert(localMotorTestAllowed(false, true, true, false, true));
+  assert(!localMotorTestAllowed(true, true, true, false, true));
+  assert(!localMotorTestAllowed(false, false, true, false, true));
+  assert(!localMotorTestAllowed(false, true, false, false, true));
+  assert(!localMotorTestAllowed(false, true, true, true, true));
+  assert(!localMotorTestAllowed(false, true, true, false, false));
+  assert(!deadlineReached(60999, 1000, localMotorTestMs));
+  assert(deadlineReached(61000, 1000, localMotorTestMs));
+  assert(deadlineReached(59989, UINT32_MAX - 10, localMotorTestMs));
 
   // A short settled delivery requires another pulse; delayed falling feed can
   // reach the band or overshoot and must be classified before further pulses.

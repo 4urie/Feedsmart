@@ -15,18 +15,18 @@ int main() {
   assert(bulkRunMs(2000) == 6000);
   assert(bulkRunMs(100) == 0);
   assert(bulkRunMs(NAN) == 0);
-  uint32_t sampleTimes[] = {100, 200, 300, 400, 500};
-  double flowing[] = {1300, 1275, 1250, 1225, 1200};
-  double deviation = NAN;
-  assert(runningBatchStable(flowing, sampleTimes, deviation));
-  assert(deviation == 0); // 100 g of steady flow is not noise.
-  flowing[2] = 1320;
-  assert(!runningBatchStable(flowing, sampleTimes, deviation));
-  assert(deviation > 35);
-  flowing[2] = NAN;
-  assert(!runningBatchStable(flowing, sampleTimes, deviation));
-  sampleTimes[4] = sampleTimes[0];
-  assert(!runningBatchStable(flowing, sampleTimes, deviation));
+  // Motor-on hopper loss is not stationary or necessarily linear. The
+  // progress estimate follows it while a one-sample vibration spike is held
+  // by the median filter. Raw safety checks remain the caller's job.
+  RunningProgress running;
+  assert(running.add(1300, 100) == 1300);
+  assert(running.add(1260, 200) < 1300);
+  const double beforeSpike = running.add(1210, 300);
+  const double afterSpike = running.add(1320, 400);
+  assert(afterSpike < beforeSpike); // Median rejects the isolated rise.
+  const double nonLinear = running.add(1160, 500);
+  assert(isfinite(nonLinear) && nonLinear < afterSpike);
+  assert(running.add(NAN, 600) != running.add(NAN, 600));
   assert(targetReached(190, 200));
   assert(targetReached(199.9, 200));
   assert(!targetReached(279.9, 300));

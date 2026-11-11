@@ -138,13 +138,14 @@ button requests a state change; it does not dispense feed. A request expires in
 45 seconds and is tied to the current boot, so an old request cannot arm a
 restarted board. Changes are allowed only while no feeding command is pending
 or processing. Disable is not an emergency stop: use the physical/Serial stop
-procedure for an active motor. The controller continues to require explicit
-enable after reboot. Feeder 1 uses its existing firmware without an arm control.
+procedure for an active motor. Each controller requires explicit enable after
+reboot.
 
-If scales are mounted and calibrated, confirm the correct mode (`mode 2 hopper`
-or `mode 2 tray`, with `3` on board #3). Configuration commands require `stop`
-first. Serial `arm` remains available as a local alternative. `status` displays
-calibration, mode and arm state. Heartbeats publish these to the app.
+Scale calibration and mode are optional for feeding. If a scale is used for
+feed-level telemetry, confirm its setup (`mode 2 hopper` or `mode 2 tray`, with
+`3` on board #3). Configuration commands require `stop` first. Serial `arm`
+remains available as a local alternative. `status` displays calibration, mode
+and arm state. Heartbeats publish these to the app.
 
 For an idle, disarmed bench test with the motor power off, confirm that each
 button changes only its assigned board's reported armed state, then reboot and
@@ -155,9 +156,10 @@ Supabase anon credential, not per-device authentication; protect database access
 and replace it with per-device credentials before treating command acknowledgements
 as proof of device identity.
 
-Calibration remains through Serial in this version. If you only checked raw
-load-cell output, complete mounted calibration before attempting a portion.
-ESP32 #1 continues using its existing duration-based firmware.
+Calibration remains available through Serial for feed-level telemetry. It is
+optional for feeding: all three ESP32 controllers convert requested grams to a
+motor window at the initial rate of 100 g per 3 seconds. Actual dispensed weight
+is not measured by this control path. ESP32 #1 also uses the time-based control.
 
 ## 3. Install the updated mobile app
 
@@ -188,14 +190,16 @@ never falls back to ESP32 #1. Do not upload one board's identity to another.
 
 ## 5. Send a first portion from the phone
 
-With the feeder clear and scale calibrated, open its cage. Its control card
-must show Online and no setup/busy message. For Feeder 2 or 3, start with **50 g**
-and tap **Dispense feed**. For Feeder 1, the control remains duration in seconds.
+With the feeder clear and enabled, open its cage. Its control card must show
+Online and no setup/busy message. Start with **50 g** and tap **Dispense feed**.
+All three controllers convert grams to a motor run using the initial rate of
+100 g per 3 seconds; load-cell calibration is not required.
 
 Watch the status change **Waiting for feeder -> Feeding -> Last feeding completed**.
 Completion comes from the ESP32's database update; the app does not infer it
-from a timer. Check the actual portion on another scale. A failed result means
-checking feed supply, scale stability and the controller before retrying.
+from a timer. Compare collected mass on another scale to tune the initial rate.
+Actual weight is not measured by the control path. A failed result means
+checking feed supply and the controller before retrying.
 If sending fails or connectivity drops, refresh status before resending: the
 first request may have arrived even if its acknowledgement was lost.
 
@@ -205,8 +209,8 @@ request blocks another request to that same board, including from a second phone
 
 ## Troubleshooting and current limits
 
-- **Online but setup message:** verify mounted calibration, hopper/tray mode,
-  then `arm`; refresh after the next heartbeat.
+- **Online but setup message:** update to time-based firmware, enable feeding,
+  and refresh after the next heartbeat. Scale calibration and mode are optional.
 - **Offline:** check controller power and Wi-Fi, then `status` and heartbeat
   response codes. An active portion can keep running locally during Wi-Fi loss.
 - **Status unavailable:** verify the database migration, login and internet.
@@ -221,9 +225,8 @@ request blocks another request to that same board, including from a second phone
 New feeding requests require a fresh connection. There is no offline firmware
 scheduler. Existing app schedules are checked while the app runs and now use
 the saved cage-to-device assignment. Closing the app is not a reliable scheduler.
-Per-feeder live weights, measured actual grams in cloud history and mobile
-calibration are not implemented by this connection update. Commands use a target
-amount; reported completion does not prove consumption by an animal.
+Commands use a target amount converted at 100 g per 3 seconds. Reported
+completion does not include measured grams or prove consumption by an animal.
 
 ## Sources
 
@@ -234,7 +237,7 @@ amount; reported completion does not prove consumption by an animal.
 ## Fast online/offline status (10-second heartbeat)
 
 Deploy the migration above and install the updated app together with firmware
-`single-feeder-cloud-1.2` on controllers 2/3 and `feedsmart-ap-1.1.0` from
+`single-feeder-cloud-1.4` on controllers 2/3 and `feedsmart-time-1.0` from
 `firmware/FeedSmart_ESP32_1/FeedSmart_ESP32_1.ino` on controller 1. Preserve local secrets,
 calibration, and the existing Wi-Fi configuration. Do not erase flash.
 
@@ -254,11 +257,13 @@ Deployment/live validation is NOT RUN by the coding change. Before using feed:
 - Confirm all three feeders become online and the displayed identities match.
 - Unplug an idle controller and check that only that feeder goes offline around
   20?31 seconds later; reconnect and check automatic recovery.
-- In a supervised, separately authorized feeding test, verify heartbeats continue
-  while motor timing and scale cutoff remain correct. Check free heap and resets,
+- In a supervised feeding test, verify heartbeats continue while the motor runs
+  for the requested time. Confirm scale state does not change the motor window.
+  Check free heap and resets,
   particularly on controller 2 with software TLS.
 - Disconnect the phone network and reconnect; verify status recovers and cached
   online status does not remain indefinitely. Repeat after backgrounding the app.
 
 The migration and firmware sources are prepared locally; they are not applied
-or uploaded automatically. Old firmware is incompatible with the shorter timeout.
+or uploaded automatically. The app accepts gram commands only from the listed
+time-based firmware versions.

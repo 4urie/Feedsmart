@@ -14,7 +14,7 @@ List<Cage> _seedCages() => [
   const Cage(
     id: 'cage1',
     name: 'Cage 1 - Growers',
-    feederId: 'feeder1',
+    feederId: 'feeder_2',
     capacity: 10,
     assignedPigIds: ['RFID001', 'RFID003'],
     feedConsumedGrams: 1000,
@@ -25,6 +25,7 @@ List<Cage> _seedCages() => [
   const Cage(
     id: 'cage2',
     name: 'Cage 2 - Starters',
+    feederId: 'feeder_3',
     capacity: 8,
     assignedPigIds: ['RFID002', 'RFID004'],
     feedConsumedGrams: 600,
@@ -34,7 +35,8 @@ List<Cage> _seedCages() => [
   ),
   const Cage(
     id: 'cage3',
-    name: 'Cage 3 - Sows',
+    name: 'Cage 3 - Finishers',
+    feederId: 'feeder1',
     capacity: 6,
     assignedPigIds: ['RFID005'],
     feedConsumedGrams: 2100,
@@ -64,6 +66,7 @@ class CagesNotifier extends StateNotifier<List<Cage>> {
   final SupabaseCagesRepository? _repository;
   final bool Function()? isFeeding;
   late final Future<void> _initialLoad;
+  Future<void> get ready => _initialLoad;
   Object? lastSyncError;
   bool remoteLoadComplete = false;
 

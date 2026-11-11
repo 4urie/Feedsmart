@@ -260,7 +260,7 @@ class _FeederControlCardState extends ConsumerState<FeederControlCard> {
                   inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                   decoration: const InputDecoration(
                     labelText: 'Feed amount (g)',
-                    helperText: '20-2000 g per portion; tolerance +/-20 g',
+                    helperText: '20–2000 g; estimated at 100 g per 3 seconds',
                     suffixText: 'g',
                     filled: true,
                     fillColor: Color(0xFFF9FCF9),
@@ -456,6 +456,7 @@ class _FeedingProgress extends StatelessWidget {
     final requested = snapshot?.requestedGrams;
     final measured = snapshot?.dispensedGrams;
     final lastSettled = snapshot?.lastSettledGrams;
+    final plannedRunSeconds = snapshot?.estimatedMotorRunSeconds;
     final hasTarget = requested != null && requested.isFinite && requested > 0;
     final hasMeasured = measured != null && measured.isFinite && measured >= 0;
     final hasLastSettled =
@@ -550,7 +551,8 @@ class _FeedingProgress extends StatelessWidget {
           if (hasTarget)
             Text(
               'Requested: ${requested.toStringAsFixed(0)} g | '
-              'Actual: ${hasMeasured ? measured.toStringAsFixed(0) : 'unknown'} g',
+              'Planned motor run: ${plannedRunSeconds?.toStringAsFixed(1) ?? '—'} s | '
+              'Actual weight: ${hasMeasured ? '${measured.toStringAsFixed(0)} g' : 'not measured'}',
               style: const TextStyle(fontSize: 12),
             ),
           if (hasLastSettled)
@@ -570,7 +572,7 @@ class _FeedingProgress extends StatelessWidget {
               semanticsLabel: hasLastSettled
                   ? 'Last settled feeding progress'
                   : progress == null
-                  ? 'Measured progress unavailable'
+                  ? 'Timed dispensing progress is not measured'
                   : 'Measured feeding progress',
             ),
           ),
@@ -581,10 +583,12 @@ class _FeedingProgress extends StatelessWidget {
                 : hasTarget && hasMeasured
                 ? 'Remaining: ${(requested - measured).clamp(0.0, double.infinity).toStringAsFixed(0)} g'
                 : status == 'processing'
-                ? 'Feeder acknowledged. Measured weight is not yet available.'
+                ? 'Time-based dispensing is running for the planned duration.'
                 : status == 'pending'
                 ? 'Waiting for the feeder to acknowledge.'
-                : 'Measured weight unavailable',
+                : status == 'done'
+                ? 'Timed dispense completed. Actual dispensed weight is not measured.'
+                : 'The motor duration uses the initial rate of 100 g per 3 seconds.',
             style: const TextStyle(color: Color(0xFF6D8072), fontSize: 12),
           ),
         ],
@@ -627,16 +631,7 @@ class _FeederFailure extends StatelessWidget {
     final description = switch (detail?.toLowerCase()) {
       'no feed flow' => 'Feed flow stopped before the target.',
       'time limit reached' => 'The feeding time limit was reached.',
-      'amount exceeded tolerance' =>
-        'The measured portion exceeded the tolerance.',
       'motor timing fault' => 'The motor exceeded its allowed run time.',
-      'scale unavailable or unstable' ||
-      'scale unavailable' ||
-      'hx711 missing/saturated' ||
-      'unstable scale' ||
-      'invalid weight' => 'Scale reading unavailable or unstable.',
-      'weight increased during feeding' =>
-        'Hopper weight increased during feeding.',
       'emergency stop' => 'Feeding was stopped by the controller.',
       _ => 'The feeder reported a problem. View details for the reason.',
     };

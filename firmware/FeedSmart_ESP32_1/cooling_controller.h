@@ -285,9 +285,10 @@ void beginCooling() {
     static_cast<unsigned long>(esp_random()), static_cast<unsigned long>(esp_random()),
     static_cast<unsigned long>(esp_random()), static_cast<unsigned long>(esp_random()));
   coolingQueue = xQueueCreate(1, sizeof(cooling::Command));
-  // Above background HTTP tasks (1), below the GPIO control task (3).
+  // Network TLS must stay off Arduino's loop core, where dispensing owns the
+  // motor window. The GPIO control task remains independent of this exchange.
   if (!coolingQueue || xTaskCreate(coolingControlTask, "cooling-control", 4096, nullptr, 3, nullptr) != pdPASS ||
-      xTaskCreate(coolingNetworkTask, "cooling-network", 16384, nullptr, 2, nullptr) != pdPASS) {
+      xTaskCreatePinnedToCore(coolingNetworkTask, "cooling-network", 16384, nullptr, 2, nullptr, 0) != pdPASS) {
     digitalWrite(COOLING_PUMP_PIN, LOW);
     Serial.println("Cooling task initialization failed; restarting with output OFF.");
     ESP.restart();

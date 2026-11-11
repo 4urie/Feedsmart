@@ -45,6 +45,10 @@ struct Simulation {
       sawBulk |= controller.bulk;
       sawMedium |= !strcmp(controller.stage.name, "medium");
       sawSlow |= !strcmp(controller.stage.name, "slow");
+      if (controller.bulk) assert(decision.pwm == 220);
+      else if (!strcmp(controller.stage.name, "medium")) assert(decision.pwm == 205 || decision.pwm == 210);
+      else if (!strcmp(controller.stage.name, "slow")) assert(decision.pwm == 190 || decision.pwm == 195);
+      else if (!strcmp(controller.stage.name, "precision")) assert(decision.pwm == 170 || decision.pwm == 175);
     } else if (decision.action == Action::stop || decision.action == Action::finished) {
       if (running) { motorOffAt = now; ++stops; }
       running = false;
@@ -58,6 +62,13 @@ struct Simulation {
 };
 
 int main() {
+  // Timed operation remains independent of missing or unstable scale data.
+  Guard unavailable;
+  unavailable.measured = true;
+  unavailable.sampleValid = false;
+  assert(cutoff(100, 0, 3000, unavailable).stop);
+  assert(!timedCutoff(100, 0, 3000).stop);
+  assert(timedCutoff(3000, 0, 3000).stop);
   // Full hopper/tray portions stop on a live threshold, then confirm settled grams.
   for (int direction : {-1, 1}) {
     Simulation sim(300, direction);
@@ -67,6 +78,44 @@ int main() {
     assert(sim.sawBulk);
     assert(sim.starts == sim.stops);
   }
+  // Baseline needs a full elapsed second; sub-gram noise never becomes flow.
+  Simulation quiet;
+  for (int i = 0; i < 10; ++i) { quiet.weight = 1000 + (i % 2 ? 0.1 : -0.1); quiet.step(); }
+  assert(!quiet.running && quiet.starts == 0);
+  quiet.step();
+  assert(quiet.running);
+  quiet.rate = 0;
+  quiet.run();
+  assert(!quiet.controller.success && !strcmp(quiet.controller.reason, "no feed flow"));
+
+  // A raw target crossing stops immediately while median/EMA still show baseline.
+  Simulation live;
+  while (!live.running) live.step();
+  live.rate = 0;
+  live.weight = 720;
+  live.step();
+  assert(!live.running && live.controller.phase == Controller::Phase::settling);
+  assert(live.controller.measurement.filtered > 990);
+  assert(!live.controller.measuredValid);
+  live.weight = 710; // Food still falls after driver shutdown.
+  while (live.controller.phase == Controller::Phase::settling) live.step();
+  assert(!live.controller.measurement.fresh(live.now));
+  for (int i = 0; i < 10; ++i) live.step();
+  assert(!live.running && !live.controller.measuredValid);
+  live.step();
+  assert(live.controller.success && live.controller.actual == 290);
+  assert(live.starts == 1);
+
+  // Motion during final measurement cannot become a successful result.
+  Simulation movingFinal;
+  while (movingFinal.controller.phase != Controller::Phase::measure) movingFinal.step();
+  for (int i = 0; i < 100 && movingFinal.controller.phase != Controller::Phase::done; ++i) {
+    movingFinal.weight = 710 + (i % 2 ? 1 : 0);
+    movingFinal.step();
+  }
+  assert(!movingFinal.running && !movingFinal.controller.success);
+  assert(!movingFinal.controller.measuredValid && movingFinal.starts == 1);
+
   // Smaller portions use medium -> slow pulses without losing progress.
   Simulation staged(100);
   staged.rate = 30;
@@ -106,7 +155,7 @@ int main() {
   assert(overloaded.starts == 0 && !overloaded.controller.success);
 
   Simulation saturated;
-  for (int i = 0; i < 5; ++i) saturated.step();
+  while (!saturated.running) saturated.step();
   assert(saturated.running);
   saturated.step(true, true);
   assert(!saturated.running && !saturated.controller.measuredValid);
@@ -114,7 +163,7 @@ int main() {
   assert(!saturated.controller.success);
 
   Simulation disconnected;
-  for (int i = 0; i < 5; ++i) disconnected.step();
+  while (!disconnected.running) disconnected.step();
   for (int i = 0; i < 8; ++i) disconnected.step(false);
   assert(!disconnected.running && !disconnected.controller.measuredValid);
   assert(!strcmp(disconnected.controller.reason, "scale unavailable"));
@@ -141,25 +190,29 @@ int main() {
   assert(falling.starts == 1);
 
   Simulation noisyBulk;
-  for (int i = 0; i < 5; ++i) noisyBulk.step();
+  while (!noisyBulk.running) noisyBulk.step();
   noisyBulk.rate = 0;
   for (double weight : {990.0, 980.0, 900.0, 960.0, 950.0}) {
     noisyBulk.weight = weight;
     noisyBulk.step();
   }
-  assert(!noisyBulk.running && !noisyBulk.controller.measuredValid);
-  assert(!strcmp(noisyBulk.controller.reason, "scale unstable during continuous dispensing"));
+  // Non-linear motor-on hopper loss is progress data, not a stationary-scale
+  // failure. The final motor-off measurement still decides the result.
+  assert(noisyBulk.running && !noisyBulk.controller.measuredValid);
+  noisyBulk.rate = 100;
+  noisyBulk.run();
+  assert(noisyBulk.controller.success);
 
   // A task-latched motor fault cannot be turned into a successful settled result.
   Simulation timing;
-  for (int i = 0; i < 5; ++i) timing.step();
+  while (!timing.running) timing.step();
   timing.fault = 1;
   timing.step();
   assert(!timing.running && !timing.controller.success && !timing.controller.measuredValid);
 
   // Timeout remains a hard fault even if the last sample reaches the target.
   Simulation timeout;
-  for (int i = 0; i < 5; ++i) timeout.step();
+  while (!timeout.running) timeout.step();
   const uint32_t deadline = timeout.controller.guard.portionAt + timeout.controller.guard.limit;
   const auto expired = timeout.controller.update(deadline, true, 700, false, true, 0, nullptr);
   assert(expired.action == Action::finished && !timeout.controller.success);
@@ -167,7 +220,7 @@ int main() {
 
   // One unstable baseline is retried with the motor off, a second fails.
   Simulation retry;
-  for (int i = 0; i < 5; ++i) { retry.weight = 1000 + (i % 2) * 40; retry.step(); }
+  for (int i = 0; i < 40; ++i) { retry.weight = 1000 + (i % 2) * 40; retry.step(); }
   assert(retry.controller.phase == Controller::Phase::retry && retry.starts == 0);
   for (int i = 0; i < 5; ++i) retry.step();
   assert(retry.controller.phase == Controller::Phase::baseline);
@@ -176,9 +229,9 @@ int main() {
   assert(retry.controller.success);
 
   Simulation unstable;
-  for (int i = 0; i < 5; ++i) { unstable.weight = 1000 + (i % 2) * 40; unstable.step(); }
+  for (int i = 0; i < 40; ++i) { unstable.weight = 1000 + (i % 2) * 40; unstable.step(); }
   for (int i = 0; i < 5; ++i) unstable.step();
-  for (int i = 0; i < 5; ++i) { unstable.weight = 1000 + (i % 2) * 40; unstable.step(); }
+  for (int i = 0; i < 40; ++i) { unstable.weight = 1000 + (i % 2) * 40; unstable.step(); }
   assert(unstable.starts == 0 && !unstable.controller.success);
   assert(unstable.controller.phase == Controller::Phase::done);
 
@@ -188,7 +241,7 @@ int main() {
 
   // Independent cutoff still works if the main loop no longer updates.
   Simulation stalled;
-  for (int i = 0; i < 5; ++i) stalled.step();
+  while (!stalled.running) stalled.step();
   assert(cutoff(stalled.now + 750, stalled.motorAt, stalled.duration, stalled.controller.guard).fault == 2);
   auto guard = stalled.controller.guard;
   guard.sampleAt = guard.portionAt + guard.limit;

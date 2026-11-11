@@ -5,6 +5,7 @@ import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 import '../domain/farm_reminder.dart';
 import '../../health/domain/health_reminder.dart';
+import '../../../models/alert_item.dart';
 
 int healthRemindersDueOn(List<HealthReminder> reminders, DateTime date) =>
     reminders
@@ -31,9 +32,12 @@ class ReminderNotifications {
   VoidCallback? onTap;
   VoidCallback? onTemperatureTap;
   VoidCallback? onHealthTap;
+  VoidCallback? onAlertTap;
 
   void _handleTap(String? payload) {
-    if (payload == "/app/sensors/temperature") {
+    if (payload == '/app/more/notifications') {
+      onAlertTap?.call();
+    } else if (payload == "/app/sensors/temperature") {
       onTemperatureTap?.call();
     } else if (payload == '/app/more/health?tab=reminders') {
       onHealthTap?.call();
@@ -111,6 +115,41 @@ class ReminderNotifications {
       ),
       payload: '/app/sensors/temperature',
     );
+  }
+
+  Future<void> showLiveAlert(AlertItem alert) async {
+    if (!supported) return;
+    await initialize();
+    var hash = 2166136261;
+    for (final unit in (alert.id ?? alert.deliveryKey).codeUnits) {
+      hash = ((hash ^ unit) * 16777619) & 0x7fffffff;
+    }
+    await _plugin.show(
+      730000 + hash % 100000,
+      '${alert.severity.badgeLabel}: SwineSense',
+      alert.message,
+      const NotificationDetails(
+        android: AndroidNotificationDetails(
+          'live_farm_alerts',
+          'Live farm alerts',
+          channelDescription:
+              'Live feeder and sensor alerts while the app is running',
+          importance: Importance.high,
+          priority: Priority.high,
+        ),
+        iOS: DarwinNotificationDetails(),
+      ),
+      payload: '/app/more/notifications',
+    );
+  }
+
+  Future<void> cancelLiveAlerts() async {
+    if (!supported) return;
+    await initialize();
+    for (final notification in await _plugin.getActiveNotifications()) {
+      final id = notification.id;
+      if (id != null && id >= 730000 && id < 830000) await _plugin.cancel(id);
+    }
   }
 
   Future<void> cancel() => _serialize(() async {
