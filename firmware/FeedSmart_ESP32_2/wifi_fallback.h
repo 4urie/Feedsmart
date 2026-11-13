@@ -18,7 +18,7 @@ class WifiFallback {
     WiFi.mode(WIFI_STA);
     WiFi.setAutoReconnect(false);
     active_ = true;
-    attempt(false);
+    attempt(true);
   }
   void tick() {
     if (!active_) return;
@@ -29,7 +29,7 @@ class WifiFallback {
     }
     if (connected_) {
       connected_ = false;
-      attempt(false); // Every new connection cycle tries regular WiFi first.
+      attempt(true); // Prefer the hotspot at the start of each connection cycle.
     } else if (millis() - started_ >= 15000UL) {
       attempt(!usingHotspot_);
     }

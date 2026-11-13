@@ -23,6 +23,7 @@ class _WidgetRepository extends FeederRepository {
   double? lastSettledGrams;
   String? resultReason;
   int fetchCount = 0;
+  Object? enqueueError;
   _WidgetRepository() : super(_UnusedClient());
 
   @override
@@ -57,6 +58,7 @@ class _WidgetRepository extends FeederRepository {
     int grams = 50,
     double durationSeconds = 5,
   }) async {
+    if (enqueueError != null) throw enqueueError!;
     sent.add({
       'cage_id': cageId,
       'feeder_id': expectedFeederId,
@@ -67,6 +69,49 @@ class _WidgetRepository extends FeederRepository {
 }
 
 void main() {
+  testWidgets(
+    'Feeder 1 displays the database rejection instead of silently returning idle',
+    (tester) async {
+      final repository = _WidgetRepository()
+        ..enqueueError = const PostgrestException(
+          message: 'Enable feeding on this controller first',
+        );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [feederRepositoryProvider.overrideWithValue(repository)],
+          child: const MaterialApp(
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: FeederControlCard(
+                  cage: Cage(
+                    id: 'cage',
+                    name: 'Cage',
+                    feederId: 'feeder1',
+                    capacity: 5,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Dispense feed'));
+      await tester.tap(find.text('Dispense feed'));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byType(SnackBar),
+          matching: find.text(
+            'Command rejected: Enable feeding on this controller first',
+          ),
+        ),
+        findsOneWidget,
+      );
+      expect(repository.sent, isEmpty);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
   testWidgets(
     'failed feeder shows last settled progress with unknown final amount',
     (tester) async {
@@ -138,7 +183,9 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(
-        find.text('The motor duration uses the initial rate of 100 g per 3 seconds.'),
+        find.text(
+          'The motor duration uses the initial rate of 100 g per 3 seconds.',
+        ),
         findsOneWidget,
       );
       expect(

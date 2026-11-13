@@ -111,6 +111,15 @@ void serviceFeederCommands() {
     Serial.println("Feeding claim deferred: let active cooling refresh on the slow connection.");
     return;
   }
+  // Reserve motor ownership BEFORE claiming an app command. Jogging may run
+  // with app feeding enabled; leave cloud commands pending until it finishes.
+  if (localJogScheduled.load() || xSemaphoreTake(scaleOperationMutex, 0) != pdTRUE) {
+    close();
+    return;
+  }
+  struct ReleaseOperation {
+    ~ReleaseOperation() { xSemaphoreGive(scaleOperationMutex); }
+  } releaseOperation;
   // A relative setURL preserves same-host TLS on Arduino ESP32 3.x.
   // The full lookup body was consumed above, so no response is left in the stream.
   if (!http.setURL("/rest/v1/feed_commands?id=eq." + idString + "&device_id=eq.esp32_1&status=eq.pending")) {
@@ -140,11 +149,8 @@ void serviceFeederCommands() {
       portionPrefs.putString("id", pendingPortionId) == 0) return;
   if (assigned != "feeder1" && assigned != "feeder_1") {
     pendingPortionResult = "{\"status\":\"failed\",\"result_reason\":\"wrong feeder assignment\"}";
-  } else if (xSemaphoreTake(scaleOperationMutex, 0) != pdTRUE) {
-    pendingPortionResult = "{\"status\":\"failed\",\"result_reason\":\"scale setup in progress\"}";
   } else {
     pendingPortionResult = dispensePortion(grams);
-    xSemaphoreGive(scaleOperationMutex);
   }
   portionPrefs.putString("result", pendingPortionResult);
   flushPortionResult();

@@ -44,7 +44,7 @@ For mobile control, follow the [connection guide](../../docs/hardware/mobile-app
 
 ## Automatic Wi-Fi fallback
 
-Regular Wi-Fi is tried first, then the phone hotspot after 15 seconds. Set the
+The phone hotspot is tried first, then regular Wi-Fi after 15 seconds. Set the
 hotspot in this folder's ignored `hotspot_secrets.h` (copy the example if needed).
 Upload the updated sketch once. A working connection is retained; offline
 attempts alternate until a network returns. The hotspot needs 2.4 GHz and mobile

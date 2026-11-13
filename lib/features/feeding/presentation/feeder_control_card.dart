@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../cages/domain/cage.dart';
 import '../../iot/iot_providers.dart';
@@ -282,7 +283,7 @@ class _FeederControlCardState extends ConsumerState<FeederControlCard> {
                 ),
                 label: Text(
                   _sending
-                      ? 'Sending?'
+                      ? 'Sending...'
                       : demo
                       ? 'Simulate feeding'
                       : 'Dispense feed',
@@ -381,18 +382,28 @@ class _FeederControlCardState extends ConsumerState<FeederControlCard> {
         );
       }
     } on FormatException catch (e) {
-      if (mounted) setState(() => _message = e.message);
+      _showSendFailure(e.message);
+    } on PostgrestException catch (e) {
+      _showSendFailure('Command rejected: ${e.message}');
+      if (mounted) ref.invalidate(feederStatusProvider(target.number));
     } catch (_) {
       if (mounted) {
-        setState(
-          () => _message =
-              'Could not confirm the command. Refresh status before trying again.',
+        _showSendFailure(
+          'Could not confirm the command. Refresh status before trying again.',
         );
         ref.invalidate(feederStatusProvider(target.number));
       }
     } finally {
       if (mounted) setState(() => _sending = false);
     }
+  }
+
+  void _showSendFailure(String message) {
+    if (!mounted) return;
+    setState(() => _message = message);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
   }
 }
 
@@ -633,7 +644,12 @@ class _FeederFailure extends StatelessWidget {
       'time limit reached' => 'The feeding time limit was reached.',
       'motor timing fault' => 'The motor exceeded its allowed run time.',
       'emergency stop' => 'Feeding was stopped by the controller.',
-      _ => 'The feeder reported a problem. View details for the reason.',
+      'amount exceeded tolerance' =>
+        'The measured portion exceeded the tolerance.',
+      _ =>
+        detail == null || detail.isEmpty
+            ? 'The feeder reported a problem without a reason.'
+            : detail,
     };
     return Container(
       margin: const EdgeInsets.only(top: 12),

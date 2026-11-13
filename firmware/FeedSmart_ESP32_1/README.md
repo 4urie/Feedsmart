@@ -2,15 +2,22 @@
 
 ## Local motor jog
 
-Upload the updated sketch, disable feeding in the app, and open Serial Monitor
+Upload the updated sketch and open Serial Monitor
 at 115200 baud with Newline. If Serial `stop` was sent previously, send `resume`
 to clear that latch. Send `jog 1` for a 60-second local motor test, or `stop` to
 end it early. The jog uses LPWM at 200/255, the same direction as dispensing,
-and remains disabled for cloud feeding throughout. A locally pending cloud result
+without changing the app's enabled/disabled state. Missing, unstable or
+uncalibrated HX711 readings do not prevent jogging or timed app dispensing.
+A locally pending cloud result
 must be reported before starting. The motor cutoff task enforces the deadline;
 the jog is unmeasured and does not detect no flow or an auger jam. Supervise it,
 collect any feed, and keep a physical power disconnect accessible. Hardware
 operation and actual cutoff timing: **NOT RUN**.
+
+Send `status` to see the app feeding state, stop latch, motor activity, pending
+result, command storage and cutoff-task readiness. Jog rejections print the
+specific blocking condition. Cloud commands stay pending while a local jog or
+scale setup owns the motor; they are not claimed and failed just because it is busy.
 
 ## Faster dispense requests
 
@@ -121,7 +128,7 @@ See the [mobile connection guide](../../docs/hardware/mobile-app-connection.md).
 
 ## Automatic Wi-Fi fallback
 
-Regular Wi-Fi is tried first, then the phone hotspot after 15 seconds. Set the
+The phone hotspot is tried first, then regular Wi-Fi after 15 seconds. Set the
 hotspot in this folder's ignored `hotspot_secrets.h` (copy the example if needed).
 Upload the updated sketch once. A working connection is retained; offline
 attempts alternate until a network returns. The hotspot needs 2.4 GHz and mobile

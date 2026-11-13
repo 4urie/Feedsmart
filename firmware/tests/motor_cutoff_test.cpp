@@ -8,12 +8,14 @@ auto check(uint32_t now, double weight = 4900, bool valid = true,
       valid, now - sampleAge, weight, 5000, 300, now - progressAge);
   }
 int main() {
-  assert(localJogAllowed(false, false, false, true, true));
-  assert(!localJogAllowed(true, false, false, true, true));
-  assert(!localJogAllowed(false, true, false, true, true));
-  assert(!localJogAllowed(false, false, true, true, true));
-  assert(!localJogAllowed(false, false, false, false, true));
-  assert(!localJogAllowed(false, false, false, true, false));
+  // App enable state and scale readings are not inputs to local jogging.
+  assert(localJogAllowed(false, false, true, true));
+  assert(!localJogAllowed(true, false, true, true));
+  assert(!localJogAllowed(false, true, true, true));
+  assert(!localJogAllowed(false, false, false, true));
+  assert(!localJogAllowed(false, false, true, false));
+  assert(localJogBlockReason(false, false, true, true) == nullptr);
+  assert(localJogBlockReason(true, false, true, true) != nullptr);
   assert(!localJogCutoff(60999, 1000, localJogMs, false).stop);
   assert(localJogCutoff(61000, 1000, localJogMs, false).stop);
   assert(localJogCutoff(59989, UINT32_MAX - 10, localJogMs, false).stop);

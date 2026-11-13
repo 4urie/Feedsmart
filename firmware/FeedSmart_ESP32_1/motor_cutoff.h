@@ -41,9 +41,19 @@ class WeightFaultMonitor {
 constexpr uint32_t minLocalJogMs = 250;
 constexpr uint32_t maxLocalJogMs = 60000;
 constexpr uint32_t localJogMs = maxLocalJogMs; // Default serial jog duration.
-inline bool localJogAllowed(bool feedingEnabled, bool stopRequested,
-                            bool pendingResult, bool storageReady, bool cutoffReady) {
-  return !feedingEnabled && !stopRequested && !pendingResult && storageReady && cutoffReady;
+inline const char* localJogBlockReason(bool stopRequested, bool pendingResult,
+                                      bool storageReady, bool cutoffReady) {
+  if (stopRequested) return "emergency stop is latched; send resume, then jog 1";
+  if (pendingResult) return "a claimed app command/result is unresolved; wait for result synchronization";
+  if (!storageReady) return "command storage is unavailable";
+  if (!cutoffReady) return "motor deadline task is unavailable";
+  return nullptr;
+}
+inline bool localJogAllowed(bool stopRequested, bool pendingResult,
+                            bool storageReady, bool cutoffReady) {
+  // Local jogging is valid whether app feeding is enabled or disabled.
+  // Scale availability and stability are deliberately not prerequisites.
+  return localJogBlockReason(stopRequested, pendingResult, storageReady, cutoffReady) == nullptr;
 }
 inline CutoffDecision localJogCutoff(uint32_t now, uint32_t started,
                                     uint32_t planned, bool emergency) {

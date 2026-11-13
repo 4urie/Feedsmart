@@ -65,7 +65,7 @@ class WifiProvisioning {
       server.send(200, "text/html", "<!doctype html><html><head><meta name='viewport' content='width=device-width,initial-scale=1'>"
         "<title>Feeder 1 motor jog</title><style>body{font:16px sans-serif;max-width:30rem;margin:2rem auto;padding:0 1rem}"
         "input,button{font:inherit;padding:.7rem;margin:.4rem 0;width:100%}.stop{background:#b42318;color:white}</style></head><body>"
-        "<h1>Feeder 1 motor test</h1><p>Jog duration (0.25–60 seconds). Unmeasured; requires feeding disabled.</p>"
+        "<h1>Feeder 1 motor test</h1><p>Jog duration (0.25–60 seconds). No scale required. The motor must be idle with emergency stop cleared.</p>"
         "<form method='post' action='/jog'><label>Seconds <input name='seconds' type='number' min='0.25' max='60' step='0.25' value='3' required></label>"
         "<button type='submit'>Run motor jog</button></form><form method='post' action='/jog-stop'>"
         "<button class='stop' type='submit'>Stop motor</button></form></body></html>");
@@ -81,7 +81,7 @@ class WifiProvisioning {
         return;
       }
       if (!scheduleLocalJog(static_cast<uint32_t>(seconds * 1000.0 + 0.5))) {
-        server.send(409, "text/plain", "Jog unavailable. Disable feeding, clear stop, resolve pending results, and ensure the motor is idle.");
+        server.send(409, "text/plain", "Jog unavailable. Clear emergency stop with resume, resolve pending results, and ensure the motor is idle. Send status in Serial Monitor for details.");
         return;
       }
       server.send(202, "text/plain", "Jog started. Return to the page to stop it early.");
