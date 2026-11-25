@@ -11,6 +11,26 @@ class FeederRepository {
   final SupabaseClient client;
   FeederRepository(this.client);
 
+  Future<Map<String, dynamic>?> emptyStatus(String deviceId) async {
+    final result = await client
+        .rpc('get_feeder_empty', params: {'p_device_id': deviceId})
+        .timeout(const Duration(seconds: 5));
+    return result == null ? null : Map<String, dynamic>.from(result as Map);
+  }
+
+  Future<void> requestEmpty(String cageId, String deviceId, bool start) async {
+    await client
+        .rpc(
+          'request_feeder_empty',
+          params: {
+            'p_cage_id': cageId,
+            'p_device_id': deviceId,
+            'p_start': start,
+          },
+        )
+        .timeout(const Duration(seconds: 5));
+  }
+
   /// Notifications trigger a fresh read, including command readiness checks.
   Stream<void> watchChanges(FeederTarget target) {
     late StreamController<void> events;

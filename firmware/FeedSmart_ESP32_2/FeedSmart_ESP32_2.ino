@@ -262,6 +262,8 @@ void pollScaleRequests() {
   scaleRequestState.store(scaleQueued);
 }
 
+#include "empty_feeder.h"
+
 void cloudTask(void*) {
   WifiFallback wifi;
   wifi.begin(WIFI_SSID, WIFI_PASSWORD, HOTSPOT_SSID, HOTSPOT_PASSWORD);
@@ -270,7 +272,8 @@ void cloudTask(void*) {
   unsigned int transportFailures = 0;
   for (;;) {
     wifi.tick();
-    if (WiFi.status() == WL_CONNECTED && millis() - lastAttempt >= 10000UL) {
+    pollEmptyFeeder();
+    if (!emptyExpires.load() && WiFi.status() == WL_CONNECTED && millis() - lastAttempt >= 10000UL) {
       lastAttempt = millis();
       const time_t now = time(nullptr);
       if (now >= 1700000000) {
@@ -287,6 +290,9 @@ void cloudTask(void*) {
         }
       } else {
         Serial.println("Cloud heartbeat: waiting for clock sync");
+        if (wifi.clockSyncTimedOut() && wifi.tryAlternate()) {
+          Serial.println("Clock sync timed out; trying the other WiFi profile");
+        }
       }
     }
     vTaskDelay(pdMS_TO_TICKS(100));
@@ -571,6 +577,7 @@ void setup() {
 }
 
 void loop() {
+  if (applyEmptyFeeder()) return;
   applyAppFeeding();
   applyAppScaleRequest();
   handleSerial();

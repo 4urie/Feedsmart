@@ -18,11 +18,27 @@ class _UnusedClient implements SupabaseClient {
 
 class _ControlRepository extends FeederRepository {
   final calls = <bool>[];
+  final emptyCalls = <bool>[];
+  Map<String, dynamic>? maintenance;
   bool busy = false;
   bool pending = false;
   bool armed = false;
   int feederNumber = 2;
   _ControlRepository() : super(_UnusedClient());
+
+  @override
+  Future<Map<String, dynamic>?> emptyStatus(String deviceId) async =>
+      maintenance;
+
+  @override
+  Future<void> requestEmpty(String cageId, String deviceId, bool start) async {
+    expect(cageId, 'cage2');
+    expect(deviceId, 'esp32_$feederNumber');
+    emptyCalls.add(start);
+    maintenance = start
+        ? {'state': 'started', 'seconds': 2}
+        : {'state': 'stopping'};
+  }
 
   @override
   Stream<FeederSnapshot> watchStatus(
@@ -100,6 +116,26 @@ Future<void> _render(
 }
 
 void main() {
+  testWidgets('Empty Feeder confirms start and sends stop', (tester) async {
+    final repository = _ControlRepository();
+    await _render(tester, repository, manager);
+    final empty = find.widgetWithText(TextButton, 'Empty Feeder');
+    await tester.ensureVisible(empty);
+    await tester.tap(empty);
+    await tester.pumpAndSettle();
+    expect(repository.emptyCalls, isEmpty);
+    await tester.tap(find.text('Start Emptying'));
+    await tester.pumpAndSettle();
+    expect(repository.emptyCalls, [true]);
+    expect(find.text('2 s left'), findsOneWidget);
+    final stop = find.widgetWithText(TextButton, 'Stop Emptying');
+    await tester.ensureVisible(stop);
+    await tester.tap(stop);
+    await tester.pumpAndSettle();
+    expect(repository.emptyCalls, [true, false]);
+    expect(find.text('Stop requested.'), findsOneWidget);
+  });
+
   testWidgets('Feeder 1 can request disabling and waits for confirmation', (
     tester,
   ) async {

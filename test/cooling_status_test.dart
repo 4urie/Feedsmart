@@ -35,8 +35,14 @@ void main() {
       now: now.add(const Duration(seconds: 11)),
     );
     expect(snapshot.state, CoolingState.error);
+    expect(snapshot.waitingForReport, true);
     expect(snapshot.detail, contains('cannot be confirmed'));
     expect(snapshot.canStart, false);
+    final fault = CoolingStatus(
+      row('ERROR'),
+      now: now.add(const Duration(seconds: 11)),
+    );
+    expect(fault.waitingForReport, false);
   });
   test('expired and failed commands never pretend success', () {
     final expired = row('OFF')
@@ -142,7 +148,7 @@ void main() {
       report['reason'] = 'temperature_stale';
       expect(
         CoolingStatus(report, now: now).detail,
-        contains('less than 5 seconds old'),
+        contains('less than 25 seconds old'),
       );
     },
   );

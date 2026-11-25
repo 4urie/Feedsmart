@@ -9,6 +9,7 @@ import '../../auth/domain/user_permission.dart';
 import '../../auth/presentation/auth_providers.dart';
 import '../data/feeder_repository.dart';
 import '../domain/feeder_target.dart';
+import 'empty_feeder_control.dart';
 
 class FeederControlCard extends ConsumerStatefulWidget {
   final Cage cage;
@@ -149,6 +150,18 @@ class _FeederControlCardState extends ConsumerState<FeederControlCard> {
                 ],
               ),
               const SizedBox(height: 20),
+              if (!demo && canManage)
+                EmptyFeederControl(
+                  key: ValueKey(target.deviceId),
+                  cageId: widget.cage.id,
+                  deviceId: target.deviceId,
+                  ready:
+                      !statusError &&
+                      snapshot?.isOnline == true &&
+                      snapshot?.armed == false &&
+                      snapshot?.isBusy == false &&
+                      snapshot?.controlPending == false,
+                ),
               _FeedingProgress(
                 snapshot: _sending || (_justQueued && state.isLoading)
                     ? null

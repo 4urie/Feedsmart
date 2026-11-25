@@ -38,6 +38,17 @@ class CoolingStatus {
     return !age.isNegative && age <= const Duration(seconds: 10);
   }
 
+  bool get waitingForReport {
+    final time = reportedAt;
+    return time != null &&
+        row['boot_id'] != null &&
+        now.difference(time) > const Duration(seconds: 10) &&
+        _reportedState != CoolingState.error &&
+        !commandExpired &&
+        command?['status'] != 'expired' &&
+        command?['status'] != 'rejected';
+  }
+
   bool get pending => command?['status'] == 'pending';
   bool get commandExpired {
     final expiry = DateTime.tryParse(command?['expires_at']?.toString() ?? '');
@@ -51,6 +62,10 @@ class CoolingStatus {
         command?['status'] == 'rejected') {
       return CoolingState.error;
     }
+    return _reportedState;
+  }
+
+  CoolingState get _reportedState {
     final raw = row['state'];
     final output = row['output_on'];
     if (output is! bool || output != (raw == 'RUNNING')) {
@@ -94,6 +109,9 @@ class CoolingStatus {
   };
 
   String get detail {
+    if (waitingForReport) {
+      return 'Waiting for a fresh controller report. Pump output cannot be confirmed.';
+    }
     if (!fresh) {
       return 'Controller status is stale or unavailable. Pump output cannot be confirmed.';
     }

@@ -24,6 +24,8 @@ class _Repository extends CoolingRepository {
   Completer<int>? heldStart;
   Completer<void>? heldAutomatic;
   bool autoSupported = false, autoEnabled = false;
+  int? runtimeRemainingMs;
+  Duration reportAge = Duration.zero;
   final automaticRevisions = <int>[];
   final requests = <String>[];
   final actions = <bool>[];
@@ -32,7 +34,10 @@ class _Repository extends CoolingRepository {
   Stream<CoolingStatus> watch() => Stream.value(
     CoolingStatus({
       'boot_id': 'test',
-      'reported_at': DateTime.now().toUtc().toIso8601String(),
+      'reported_at': DateTime.now()
+          .toUtc()
+          .subtract(reportAge)
+          .toIso8601String(),
       'state': state,
       'output_on': state == 'RUNNING',
       'hardware_ready': true,
@@ -41,6 +46,7 @@ class _Repository extends CoolingRepository {
       'automatic_requested': autoEnabled,
       'automatic_enabled': autoEnabled,
       'automatic_revision': 12,
+      'runtime_remaining_ms': runtimeRemainingMs,
     }),
   );
   @override
@@ -235,16 +241,19 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Ready'), findsOneWidget);
       expect(find.text('5 seconds'), findsOneWidget);
-      expect(
-        tester
-            .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '5s'))
-            .selected,
-        isTrue,
-      );
-      expect(find.text('20s'), findsNothing);
-      await tester.tap(find.text('3s'));
+      final slider = tester.widget<Slider>(find.byType(Slider));
+      expect(slider.max, 5);
+      expect(slider.value, 5);
+      repository.runtimeRemainingMs = 0;
+      await tester.tap(find.text('Refresh cooling status'));
       await tester.pumpAndSettle();
-      expect(find.text('3 seconds'), findsOneWidget);
+      final updatedSlider = tester.widget<Slider>(find.byType(Slider));
+      expect(updatedSlider.min, 1);
+      expect(updatedSlider.max, 20);
+      expect(updatedSlider.divisions, 19);
+      updatedSlider.onChanged!(19);
+      await tester.pumpAndSettle();
+      expect(find.text('19 seconds'), findsOneWidget);
       repository.fail = true;
       await tester.ensureVisible(find.text('Start Cooling'));
       await tester.tap(find.text('Start Cooling'));
@@ -257,11 +266,17 @@ void main() {
       await tester.pumpAndSettle();
       expect(repository.requests, hasLength(2));
       expect(repository.requests[0], repository.requests[1]);
-      expect(repository.durations, [3, 3]);
+      expect(repository.durations, [19, 19]);
       repository.state = 'RUNNING';
+      repository.runtimeRemainingMs = 18500;
       await tester.tap(find.text('Refresh cooling status'));
       await tester.pumpAndSettle();
       expect(find.text('Running'), findsOneWidget);
+      expect(find.text('19 seconds left'), findsOneWidget);
+      repository.reportAge = const Duration(seconds: 2);
+      await tester.tap(find.text('Refresh cooling status'));
+      await tester.pumpAndSettle();
+      expect(find.text('17 seconds left'), findsOneWidget);
       await tester.tap(find.text('Stop Cooling'));
       await tester.pumpAndSettle();
       expect(
@@ -269,7 +284,39 @@ void main() {
         findsOneWidget,
         reason: 'sending Stop is not an OFF acknowledgement',
       );
+      repository.runtimeRemainingMs = 1000;
+      await tester.tap(find.text('Refresh cooling status'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Waiting for controller to confirm stop'),
+        findsOneWidget,
+      );
       repository.state = 'OFF';
+      await tester.tap(find.text('Refresh cooling status'));
+      await tester.pumpAndSettle();
+      expect(find.text('Ready'), findsOneWidget);
+      expect(find.text('Manual cooling countdown'), findsNothing);
+      repository.reportAge = const Duration(seconds: 11);
+      await tester.tap(find.text('Refresh cooling status'));
+      await tester.pumpAndSettle();
+      expect(find.text('Reconnecting'), findsOneWidget);
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.widgetWithText(FilledButton, 'Start Cooling'),
+            )
+            .onPressed,
+        isNull,
+      );
+      expect(
+        tester
+            .widget<OutlinedButton>(
+              find.widgetWithText(OutlinedButton, 'Stop Cooling'),
+            )
+            .onPressed,
+        isNotNull,
+      );
+      repository.reportAge = Duration.zero;
       await tester.tap(find.text('Refresh cooling status'));
       await tester.pumpAndSettle();
       expect(find.text('Ready'), findsOneWidget);

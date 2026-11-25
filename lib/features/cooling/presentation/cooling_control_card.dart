@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
 import '../../auth/domain/user_permission.dart';
 import '../../auth/presentation/auth_providers.dart';
 import '../data/cooling_repository.dart';
@@ -50,10 +53,12 @@ class _CoolingControlCardState extends ConsumerState<CoolingControlCard> {
     }
   }
 
-  Future<void> _send(bool start, {bool retry = false}) async {
+  Future<void> _send(bool start, {bool retry = false, int? duration}) async {
     final repository = ref.read(coolingRepositoryProvider);
     if (repository == null || (_sending && start) || _stopping) return;
-    final durationSeconds = retry ? _retryDurationSeconds : _durationSeconds;
+    final durationSeconds = retry
+        ? _retryDurationSeconds
+        : (duration ?? _durationSeconds);
     final operation = ++_operation;
     final id = retry ? _retryId! : CoolingRepository.requestId();
     final ack = retry
@@ -103,14 +108,22 @@ class _CoolingControlCardState extends ConsumerState<CoolingControlCard> {
     final data = ref.watch(coolingStatusProvider);
     final repository = ref.watch(coolingRepositoryProvider);
     final status = data.hasError ? null : data.valueOrNull;
+    final connectionInterrupted =
+        data.error is TimeoutException || data.error is http.ClientException;
+    final reconnecting =
+        connectionInterrupted || status?.waitingForReport == true;
     final remainingSeconds = status?.remainingSeconds;
     final supportsLongPulses = status?.supportsLongPulses == true;
+    final maxDuration = supportsLongPulses ? 20 : 5;
+    final selectedDuration = _durationSeconds.clamp(1, maxDuration);
     final allowed =
         ref.watch(currentUserProvider)?.can(UserPermission.manageCooling) ==
         true;
     final colors = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
-    final label = data.hasError
+    final label = reconnecting
+        ? 'Reconnecting'
+        : data.hasError
         ? 'Error'
         : switch (status?.state) {
             CoolingState.off =>
@@ -120,7 +133,7 @@ class _CoolingControlCardState extends ConsumerState<CoolingControlCard> {
                   ? 'Ready'
                   : 'Not ready',
             CoolingState.running =>
-              remainingSeconds == null
+              remainingSeconds == null || status?.automaticRunning == false
                   ? 'Running'
                   : 'Running ($remainingSeconds s left)',
             CoolingState.starting => 'Starting',
@@ -128,7 +141,8 @@ class _CoolingControlCardState extends ConsumerState<CoolingControlCard> {
             CoolingState.error => 'Error',
             null => 'Checking',
           };
-    final statusColor = status?.state == CoolingState.error || data.hasError
+    final statusColor =
+        !reconnecting && (status?.state == CoolingState.error || data.hasError)
         ? colors.error
         : colors.primary;
     return Card(
@@ -176,7 +190,9 @@ class _CoolingControlCardState extends ConsumerState<CoolingControlCard> {
             ),
             const SizedBox(height: 10),
             Text(
-              data.hasError
+              connectionInterrupted
+                  ? 'Retrying the status connection. Pump output cannot be confirmed.'
+                  : data.hasError
                   ? 'Controller status unavailable. Check Wi-Fi, sign-in and the cooling migration.'
                   : status?.detail ?? 'Waiting for controller acknowledgement.',
             ),
@@ -208,50 +224,42 @@ class _CoolingControlCardState extends ConsumerState<CoolingControlCard> {
               const Text(
                 'Automatic cooling requires updated controller firmware and database setup.',
               ),
-            Text('Cooling duration', style: textTheme.labelLarge),
-            const SizedBox(height: 2),
-            Text(
-              '$_durationSeconds seconds',
-              style: textTheme.headlineSmall?.copyWith(
-                color: colors.primary,
-                fontWeight: FontWeight.w700,
+            if (remainingSeconds != null &&
+                status?.automaticRunning == false) ...[
+              Text('Manual cooling countdown', style: textTheme.labelLarge),
+              Text(
+                remainingSeconds == 0
+                    ? 'Waiting for controller to confirm stop'
+                    : '$remainingSeconds ${remainingSeconds == 1 ? 'second' : 'seconds'} left',
+                style: textTheme.headlineSmall?.copyWith(color: colors.primary),
               ),
+              const SizedBox(height: 12),
+            ],
+            Text('Manual cooling duration', style: textTheme.labelLarge),
+            Text('$selectedDuration seconds', style: textTheme.titleMedium),
+            Slider(
+              value: selectedDuration.toDouble(),
+              min: 1,
+              max: maxDuration.toDouble(),
+              divisions: maxDuration - 1,
+              label: '$selectedDuration seconds',
+              semanticFormatterCallback: (value) => '${value.round()} seconds',
+              onChanged:
+                  allowed &&
+                      !_sending &&
+                      _retryId == null &&
+                      status?.state == CoolingState.off
+                  ? (value) => setState(() => _durationSeconds = value.round())
+                  : null,
             ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final seconds in [
-                  1,
-                  2,
-                  3,
-                  4,
-                  5,
-                  if (supportsLongPulses) ...[10, 15, 20],
-                ])
-                  ChoiceChip(
-                    label: Text('${seconds}s'),
-                    selected: _durationSeconds == seconds,
-                    showCheckmark: false,
-                    selectedColor: colors.primary,
-                    labelStyle: TextStyle(
-                      color: _durationSeconds == seconds
-                          ? colors.onPrimary
-                          : null,
-                      fontWeight: FontWeight.w600,
-                    ),
-                    onSelected: _sending || _retryId != null || !allowed
-                        ? null
-                        : (_) => setState(() => _durationSeconds = seconds),
-                  ),
-              ],
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [const Text('1s'), Text('${maxDuration}s')],
             ),
-            const SizedBox(height: 8),
-            Text(
-              'Maximum available duration: ${supportsLongPulses ? 20 : 5} seconds.',
-              style: textTheme.bodySmall,
-            ),
+            if (status?.fresh == true && !supportsLongPulses)
+              const Text(
+                'Update the controller firmware and database to use up to 20 seconds and see the countdown.',
+              ),
             const SizedBox(height: 4),
             Text(
               'Stop is a network command, not an emergency power cutoff.',
@@ -281,7 +289,7 @@ class _CoolingControlCardState extends ConsumerState<CoolingControlCard> {
                       !data.isLoading &&
                       !data.hasError &&
                       status?.canStart == true
-                  ? () => _send(true)
+                  ? () => _send(true, duration: selectedDuration)
                   : null,
               icon: const Icon(Icons.water_drop),
               label: const Text('Start Cooling'),

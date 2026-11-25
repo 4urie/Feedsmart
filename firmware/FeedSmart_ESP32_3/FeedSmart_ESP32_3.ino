@@ -208,7 +208,7 @@ void pollDispense() {
   }
 }
 
-void sendHeartbeat(time_t now) {
+int sendHeartbeat(time_t now) {
   JsonDocument body;
   body["device_id"] = deviceId;
   body["name"] = "FeedSmart ESP32 #3";
@@ -235,6 +235,7 @@ void sendHeartbeat(time_t now) {
   const int code = postCloud("devices?on_conflict=device_id", body,
                             "resolution=merge-duplicates,return=minimal", nullptr);
   Serial.printf("Cloud heartbeat HTTP %d\n", code);
+  return code;
 }
 
 void pollScaleRequests() {
@@ -262,23 +263,38 @@ void pollScaleRequests() {
   scaleRequestState.store(scaleQueued);
 }
 
+#include "empty_feeder.h"
+
 void cloudTask(void*) {
   WifiFallback wifi;
   wifi.begin(WIFI_SSID, WIFI_PASSWORD, HOTSPOT_SSID, HOTSPOT_PASSWORD);
   configTime(0, 0, "pool.ntp.org", "time.google.com");
   uint32_t lastAttempt = millis() - 10000UL;
+  unsigned int transportFailures = 0;
   for (;;) {
     wifi.tick();
-    if (WiFi.status() == WL_CONNECTED && millis() - lastAttempt >= 10000UL) {
+    pollEmptyFeeder();
+    if (!emptyExpires.load() && WiFi.status() == WL_CONNECTED && millis() - lastAttempt >= 10000UL) {
       lastAttempt = millis();
       const time_t now = time(nullptr);
       if (now >= 1700000000) {
-        publishTemperature();
-        sendHeartbeat(now);
-        pollDispense();
-        if (!feedingEnabled.load()) pollScaleRequests();
+        const int code = sendHeartbeat(now);
+        if (code > 0) {
+          transportFailures = 0;
+          publishTemperature();
+          pollDispense();
+          if (!feedingEnabled.load()) pollScaleRequests();
+        } else if (++transportFailures >= 2) {
+          transportFailures = 0;
+          if (wifi.tryAlternate()) {
+            Serial.println("Cloud heartbeat failed twice; trying the other WiFi profile");
+          }
+        }
       } else {
         Serial.println("Cloud heartbeat: waiting for clock sync");
+        if (wifi.clockSyncTimedOut() && wifi.tryAlternate()) {
+          Serial.println("Clock sync timed out; trying the other WiFi profile");
+        }
       }
     }
     vTaskDelay(pdMS_TO_TICKS(100));
@@ -598,6 +614,7 @@ void setup() {
 }
 
 void loop() {
+  if (applyEmptyFeeder()) return;
   applyAppFeeding();
   applyAppScaleRequest();
   handleSerial();

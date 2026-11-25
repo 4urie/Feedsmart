@@ -260,6 +260,10 @@ its weight. Each step waits for that feeder to confirm it saved the settings.
 
 ### App-controlled gram portions on Feeders 2 and 3
 
+For **Empty Feeder**, apply `feeder_empty.sql` after `managed_gram_dispense.sql`
+and upload the matching ESP32 sketch to each feeder. Disable feeding before
+requesting an emptying run. Each board limits the forward run to three seconds.
+
 Apply `managed_gram_dispense.sql` after the feeder enable, weight portion and
 managed tolerance migrations. Flash each board's matching sketch. With a
 calibrated and tared hopper, select **Enable feeding** on its cage, wait for

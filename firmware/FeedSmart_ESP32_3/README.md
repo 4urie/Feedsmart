@@ -9,8 +9,12 @@ baud. App feeding starts disabled after every restart.
 
 1. If needed, configure `secrets.h` from `secrets.example.h` with a 2.4 GHz
    network and the project's Supabase URL and anon key. An optional
-   `hotspot_secrets.h` config takes priority while connecting. The network
-   needs internet access and NTP for HTTPS certificate validation.
+   `hotspot_secrets.h` config takes priority at startup and after a disconnect.
+   The sketch tries regular Wi-Fi if the hotspot fails to connect within
+   15 seconds, the clock is still unsynced 30 seconds into the connection
+   attempt, or two consecutive Supabase heartbeats fail at the transport
+   layer. The network needs internet access and NTP for HTTPS certificate
+   validation.
 2. The database must have the heartbeat, three-feeder, feeder control, and
    feed level migrations described in the [Supabase setup guide](../../supabase/README.md).
 3. Build and upload with Arduino ESP32 core 3.x and the ArduinoJson, HX711, and Adafruit MLX90614

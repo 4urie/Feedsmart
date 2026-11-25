@@ -35,6 +35,13 @@ class WifiFallback {
     }
   }
   const char* profile() const { return usingHotspot_ ? "phone hotspot" : "regular WiFi"; }
+  bool clockSyncTimedOut() const { return millis() - started_ >= 30000UL; }
+  bool tryAlternate() {
+    if (!configured(primary_) || !configured(hotspot_)) return false;
+    connected_ = false;
+    attempt(!usingHotspot_);
+    return true;
+  }
  private:
   void attempt(bool hotspot) {
     if (!available(primary_, hotspot_)) return;
