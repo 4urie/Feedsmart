@@ -184,7 +184,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         find.text(
-          'The motor duration uses the initial rate of 100 g per 3 seconds.',
+          'The feeder stops after the requested weight leaves the hopper.',
         ),
         findsOneWidget,
       );
@@ -317,7 +317,7 @@ void main() {
       expect(find.text('Acknowledged'), findsOneWidget);
       expect(find.text('Last feeding completed'), findsNothing);
       expect(
-        find.text('Time-based dispensing is running for the planned duration.'),
+        find.text('The feeder is measuring how much feed leaves the hopper.'),
         findsOneWidget,
       );
       expect(

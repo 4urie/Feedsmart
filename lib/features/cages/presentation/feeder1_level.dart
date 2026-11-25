@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/supabase_config.dart';
 import '../../../models/feed_weight.dart';
+import '../../auth/domain/user_permission.dart';
+import '../../auth/presentation/auth_providers.dart';
+import 'load_cell_calibration_dialog.dart';
 import '../../iot/iot_providers.dart';
 import '../../feeding/domain/feeder_target.dart';
 import '../../../shared/widgets/feeder_level_visual.dart';
@@ -49,6 +53,10 @@ class FeederLevelCard extends ConsumerWidget {
     final fraction = weight == null
         ? null
         : (weight / capacity).clamp(0.0, 1.0).toDouble();
+    final canCalibrate =
+        SupabaseConfig.client != null &&
+        ref.watch(currentUserProvider)?.can(UserPermission.manageFeeding) ==
+            true;
     final theme = Theme.of(context);
     final color = fraction == null
         ? theme.colorScheme.onSurfaceVariant
@@ -117,6 +125,16 @@ class FeederLevelCard extends ConsumerWidget {
                   'Reading exceeds the ${capacity.toStringAsFixed(0)} kg capacity.',
                 ),
             ],
+            if (canCalibrate)
+              TextButton(
+                onPressed: offline
+                    ? null
+                    : () => showDialog<void>(
+                        context: context,
+                        builder: (_) => LoadCellCalibrationDialog(target: target),
+                      ),
+                child: const Text('Calibrate load cell'),
+              ),
             if (offline)
               const Text('Check the device power and Wi-Fi connection.'),
             if (!offline &&

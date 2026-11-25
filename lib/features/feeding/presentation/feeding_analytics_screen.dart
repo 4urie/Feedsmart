@@ -1114,7 +1114,7 @@ Future<void> _showScheduleEditor(
                     const SizedBox(height: 12),
                     Text(
                       cloud
-                          ? 'Runs daily at the selected UTC+8 time. Motor time is estimated at 100 g per 3 seconds; actual weight is not measured.'
+                          ? 'Runs daily at the selected UTC+8 time. The feeder measures the amount by hopper weight loss.'
                           : 'Runs daily at the selected device time while this app is open.',
                     ),
                     SwitchListTile.adaptive(

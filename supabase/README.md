@@ -243,3 +243,13 @@ Feeder 1 firmware and update the app. Feeding starts disabled after each boot;
 use **Enable feeding** in its cage before requesting feed. Requests apply only
 while idle, expire after 45 seconds, and require controller confirmation.
 The migration does not change the current device state or start a motor.
+
+
+### Feeder 1 load-cell calibration
+
+Apply `feeder_scale_calibration.sql` after `feeder_enable_control.sql` and
+flash the updated ESP32 #1 firmware. In the app, an active admin or caretaker
+can open the Feeder 1 feed-level card and select **Calibrate load cell**.
+Disable app feeding, tare the empty hopper, then place a known 100-9000 g
+weight in the hopper and submit its weight. Each step waits for the feeder
+to confirm that it saved the scale settings.

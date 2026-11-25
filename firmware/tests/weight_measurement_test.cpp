@@ -34,6 +34,16 @@ int main() {
   p.add(NAN, 1700);
   assert(!p.fresh(1700) && !p.stability.stable(1700));
 
+  Pipeline hopper;
+  for (uint32_t t = 100; t <= 900; t += 100) hopper.add(-1.0, t);
+  assert(!isfinite(hopper.hopperDisplay()));
+  hopper.add(-1.0, 1000);
+  assert(hopper.hopperDisplay() == 0.0 && hopper.raw == -1.0);
+  hopper.add(24.0, 1100);
+  assert(hopper.hopperDisplay() == 1.5);
+  hopper.add(NAN, 1200);
+  assert(!isfinite(hopper.hopperDisplay()));
+
   Stability s;
   for (unsigned i = 0; i < 100; ++i) s.add(100, 100); // Reused timestamp isn't fresh.
   assert(s.count == 1 && !s.stable(1100));

@@ -23,8 +23,6 @@ WifiFallback wifiFallback;
 #include <ArduinoJson.h>
 #include <SPI.h>
 #include <MFRC522.h>
-#include <Wire.h>
-#include <Adafruit_MLX90614.h>
 #include <HX711.h>
 #include <math.h>
 #include "portion_control.h"
@@ -87,6 +85,7 @@ const int MOTOR_LEN  = 33;
 
 // PWM speed: 0 = stopped, 255 = full speed
 const int MOTOR_SPEED = 200;
+constexpr uint32_t weightDispenseTimeoutMs = 120000;
 
 // Maximum permitted run time (seconds)
 const float MAX_FEED_SECONDS = 30.0;
@@ -96,9 +95,9 @@ const float MAX_FEED_SECONDS = 30.0;
 const int RFID_SDA = 5;
 const int RFID_RST = 22;
 
-// MLX90614
-const int MLX_SDA = 21;
-const int MLX_SCL = 26;
+// One-way UART from ESP32 #3.
+constexpr int TEMPERATURE_RX_PIN = 26;
+constexpr unsigned long TEMPERATURE_BAUD = 9600;
 
 // JSN-SR04T: measure from the probe to the water surface in cm.
 // Set both values for the installed 60 L container before using water readings.
@@ -115,17 +114,16 @@ const float loadCellCalFactor = 431.0f * 1.32f / 2.70f;
 const float feedCapacityKg = 9.0; // Feeder 1 full food level in the app.
 
 MFRC522 mfrc522(RFID_SDA, RFID_RST);
-Adafruit_MLX90614 mlx = Adafruit_MLX90614();
 HX711 scale;
 
 portMUX_TYPE sensorSnapshotMux = portMUX_INITIALIZER_UNLOCKED;
 double latestAmbientC = NAN;
 double latestObjectC = NAN;
-// Raw scale weight supports telemetry; time-based motor windows ignore it.
+uint32_t latestTemperatureAt = 0;
+// Raw scale weight is used for the dispensing cutoff.
 double latestFeedKg = NAN;
-double latestFilteredKg = NAN, latestDisplayKg = NAN, latestStableMeanG = NAN;
-bool latestWeightStable = false;
-uint32_t latestWeightGeneration = 0, latestWeightAt = 0;
+double latestDisplayKg = NAN;
+uint32_t latestWeightAt = 0;
 std::atomic<uint32_t> weightResetGeneration{0};
 double diagnosticTargetG = NAN, diagnosticFinalG = NAN;
 unsigned long latestSensorAt = 0;
@@ -252,7 +250,7 @@ bool startMotorWindow(uint8_t pwm, uint32_t duration, bool jog) {
   portENTER_CRITICAL(&motorMux);
   const uint32_t now = millis();
   const bool allowed = motorDeadlineHandle && duration &&
-    duration <= (jog ? portion::maxLocalJogMs : portion::maxTimedDispenseMs) &&
+    duration <= (jog ? portion::maxLocalJogMs : weightDispenseTimeoutMs) &&
     !motorStopRequested.load() &&
     (jog ? portion::localJogAllowed(motorStopRequested.load(), portionPending.load(), portionStorageReady.load(), motorDeadlineHandle != nullptr)
          : feedingEnabled.load()) &&
@@ -513,38 +511,16 @@ void waterSensorTask(void*) {
   }
 }
 
-bool readSetupScaleRaw(double& average, double& spread) {
-  const uint32_t started = millis();
-  uint32_t first = 0, last = 0;
-  unsigned count = 0;
-  double mean = 0, low = INFINITY, high = -INFINITY;
-  while (uint32_t(millis() - started) < weight_measurement::collectionTimeoutMs) {
-    if (!scale.is_ready()) { delay(1); continue; }
+bool readSetupScaleRaw(double& average) {
+  int64_t total = 0;
+  for (int i = 0; i < 20; ++i) {
+    if (!scale.wait_ready_timeout(1500)) return false;
     const long raw = scale.read();
-    if (raw <= -8388608L || raw >= 8388607L) {
-      Serial.println("Scale setup failed: saturated sensor. Settings unchanged.");
-      return false;
-    }
-    const uint32_t now = millis();
-    if (count && uint32_t(now - last) >= weight_measurement::staleMs) {
-      Serial.println("Scale setup failed: stale conversions. Settings unchanged.");
-      return false;
-    }
-    if (!count) first = now;
-    last = now;
-    low = fmin(low, raw); high = fmax(high, raw);
-    mean += (raw - mean) / ++count;
-    if (count >= weight_measurement::minimumSamples &&
-        uint32_t(now - first) >= weight_measurement::stabilityDurationMs) {
-      average = mean;
-      spread = high - low;
-      Serial.printf("Scale setup raw: mean=%.1f, spread=%.1f counts; saved factor=%.6f.\n",
-                    average, spread, scale.get_scale());
-      return true;
-    }
+    if (raw <= -8388600L || raw >= 8388600L) return false;
+    total += raw;
   }
-  Serial.println("Scale setup failed: conversion timeout. Settings unchanged.");
-  return false;
+  average = double(total) / 20;
+  return true;
 }
 
 bool saveScaleSettings(int32_t offset, float factor) {
@@ -566,8 +542,7 @@ bool saveScaleSettings(int32_t offset, float factor) {
   scale.set_scale(factor);
   weightResetGeneration.fetch_add(1);
   portENTER_CRITICAL(&sensorSnapshotMux);
-  latestFeedKg = latestFilteredKg = latestDisplayKg = NAN;
-  latestWeightStable = false;
+  latestFeedKg = latestDisplayKg = NAN;
   sensorSnapshotReady = false;
   portEXIT_CRITICAL(&sensorSnapshotMux);
   scaleTared.store(true);
@@ -576,9 +551,45 @@ bool saveScaleSettings(int32_t offset, float factor) {
   return true;
 }
 
+// Called by the HX711 task while holding the scale operation lock.
+bool applyScaleSetup(bool tare, double knownGrams) {
+  stopMotor();
+  double raw = 0;
+  if (!readSetupScaleRaw(raw)) {
+    Serial.println("Scale setup failed: timeout or saturated reading.");
+    return false;
+  }
+  if (tare) return saveScaleSettings(int32_t(raw), scale.get_scale());
+  const double netCounts = raw - scale.get_offset();
+  if (fabs(netCounts / scale.get_scale()) < 1.5) {
+    Serial.println("Reference too small. Tare empty and add the known weight.");
+    return false;
+  }
+  return saveScaleSettings(scale.get_offset(), float(netCounts / knownGrams));
+}
+
+enum ScaleRequestState { scaleIdle, scaleQueued, scaleSucceeded, scaleFailed };
+std::atomic<ScaleRequestState> scaleRequestState{scaleIdle};
+int64_t scaleRequestId = 0;
+int scaleRequestGrams = 0;
+
+void applyAppScaleRequest() {
+  if (scaleRequestState.load() != scaleQueued) return;
+  bool success = false;
+  if (xSemaphoreTake(scaleOperationMutex, 0) == pdTRUE) {
+    if (!feedingEnabled.load() && !localJogScheduled.load() && !motorIsActive() &&
+        (scaleRequestGrams == 0 ||
+         (scaleTared.load() && scaleRequestGrams >= 100 && scaleRequestGrams <= 9000))) {
+      success = applyScaleSetup(scaleRequestGrams == 0, scaleRequestGrams);
+    }
+    xSemaphoreGive(scaleOperationMutex);
+  }
+  scaleRequestState.store(success ? scaleSucceeded : scaleFailed);
+}
+
 // Executed by the sole HX711-owning task, including while the main loop feeds.
-void handleScaleCommand(const String& command) {
-  if (command == "stop") {
+void handleScaleCommand(String command) {
+  if (command == "stop" || command == "s") {
     motorStopRequested.store(true);
     Serial.println("Stop requested and latched. Send resume only when safe to accept NEW portions.");
     return;
@@ -602,7 +613,7 @@ void handleScaleCommand(const String& command) {
     return;
   }
   if (command == "status") {
-    Serial.printf("Feeder 1: app feeding=%s, stop latch=%s, motor=%s, jog=%s, pending result=%s, command storage=%s, cutoff=%s. Scale is telemetry only.\n",
+    Serial.printf("Feeder 1: app feeding=%s, stop latch=%s, motor=%s, jog=%s, pending result=%s, command storage=%s, cutoff=%s. Scale controls gram-based dispensing.\n",
       feedingEnabled.load() ? "enabled" : "disabled", motorStopRequested.load() ? "SET" : "clear",
       motorIsActive() ? "running" : "idle", localJogScheduled.load() ? "scheduled/running" : "idle",
       portionPending.load() ? "YES" : "no", portionStorageReady.load() ? "ready" : "unavailable",
@@ -615,7 +626,8 @@ void handleScaleCommand(const String& command) {
                   scale.get_offset(), scale.get_scale(), scaleStorageReady ? "ready" : "failed");
     return;
   }
-  const bool tare = command == "scale tare-empty";
+  if (command.startsWith("c ")) command = "scale calibrate " + command.substring(2);
+  const bool tare = command == "scale tare-empty" || command == "t";
   const bool calibrate = command.startsWith("scale calibrate ");
   if (!tare && !calibrate) {
     Serial.println("Commands: status | scale status | scale tare-empty | scale calibrate <known grams> | jog 1 | stop | resume");
@@ -633,26 +645,7 @@ void handleScaleCommand(const String& command) {
     Serial.println("Scale setup rejected: feeding is running. Retry when idle.");
     return;
   }
-  stopMotor();
-  Serial.println(tare ? "Taring EMPTY hopper; keep it still." : "Measuring known reference; keep it still.");
-  double raw = 0, spread = 0;
-  if (readSetupScaleRaw(raw, spread)) {
-    if (tare) {
-      if (scaleSetup::stableTareForMeasurement(spread, weight_measurement::stabilityRangeG))
-        saveScaleSettings(int32_t(lround(raw)), scale.get_scale());
-      else Serial.println("Scale tare failed: raw readings unstable (nominal 0.5 g limit). Check mounting, wiring and vibration. Settings unchanged.");
-    } else {
-      const double delta = raw - scale.get_offset();
-      const double candidate = delta / knownGrams;
-      Serial.printf("Scale reference: change=%.1f counts, candidate factor=%.6f counts/g.\n", delta, candidate);
-      if (!scaleSetup::responsive(delta, spread))
-        Serial.println("Scale calibration failed: reference change too small relative to noise. Tare EMPTY, then ADD the reference; check load-cell wiring and mounting. Settings unchanged.");
-      else if (!scaleSetup::stableReferenceForMeasurement(
-                   spread, candidate, weight_measurement::stabilityRangeG))
-        Serial.println("Scale calibration failed: reference unstable or gain invalid. Keep the reference still; check wiring. Settings unchanged.");
-      else saveScaleSettings(scale.get_offset(), float(candidate));
-    }
-  }
+  applyScaleSetup(tare, knownGrams);
   xSemaphoreGive(scaleOperationMutex);
 }
 
@@ -680,85 +673,104 @@ void serviceScaleSerial() {
 // Sole HX711 owner. Poll readiness without blocking Serial stop handling.
 void weightTask(void*) {
   unsigned long lastConversion = millis();
-  weight_measurement::Pipeline measurement;
+  double totalG = 0;
+  unsigned count = 0;
   uint32_t generation = weightResetGeneration.load();
   for (;;) {
+    applyAppScaleRequest();
     serviceScaleSerial();
-    const uint32_t requestedGeneration = weightResetGeneration.load();
-    if (generation != requestedGeneration) {
-      measurement.reset();
-      generation = requestedGeneration;
+    const uint32_t currentGeneration = weightResetGeneration.load();
+    if (generation != currentGeneration || millis() - lastConversion >= 1500) {
+      totalG = 0;
+      count = 0;
+      generation = currentGeneration;
     }
     if (scale.is_ready()) {
-      const uint32_t readAt = millis();
       const long raw = scale.read();
-      const uint32_t readMs = millis() - readAt;
-      if (readMs > maxHxReadMs.load()) maxHxReadMs.store(readMs);
       const double factor = scale.get_scale();
-      const bool valid = raw > -8388608L && raw < 8388607L &&
-                         scaleTared.load() && isfinite(factor) && fabs(factor) > 0.001;
-      const double kg = valid ? (double(raw) - scale.get_offset()) / factor / 1000.0 : NAN;
+      const bool valid = raw > -8388600L && raw < 8388600L && scaleTared.load() &&
+                         isfinite(factor) && fabs(factor) > 0.001;
+      const double grams = valid ? (double(raw) - scale.get_offset()) / factor : NAN;
+      const bool idle = !motorIsActive();
       lastConversion = millis();
-      // Publish raw weight before display filtering so telemetry stays current.
+      if (valid && idle) {
+        totalG += grams;
+        ++count;
+      } else {
+        totalG = 0;
+        count = 0;
+      }
       portENTER_CRITICAL(&sensorSnapshotMux);
-      latestFeedKg = kg;
+      latestFeedKg = grams / 1000.0;
       latestSensorAt = lastConversion;
       sensorSnapshotReady = true;
+      if (count == 10) {
+        latestDisplayKg = totalG / 10000.0;
+        latestWeightAt = lastConversion;
+        totalG = 0;
+        count = 0;
+      } else if (!idle || !valid) {
+        latestDisplayKg = NAN;
+      }
       portEXIT_CRITICAL(&sensorSnapshotMux);
-      measurement.add(kg * 1000.0, lastConversion);
+    } else if (millis() - lastConversion >= 1500) {
       portENTER_CRITICAL(&sensorSnapshotMux);
-      latestFilteredKg = measurement.filtered / 1000.0;
-      latestDisplayKg = measurement.display / 1000.0;
-      latestWeightStable = measurement.stability.stable(lastConversion);
-      latestStableMeanG = measurement.stability.mean;
-      latestWeightGeneration = generation;
-      latestWeightAt = lastConversion;
+      latestFeedKg = latestDisplayKg = NAN;
       portEXIT_CRITICAL(&sensorSnapshotMux);
-    } else if (millis() - lastConversion >= 500) {
-      portENTER_CRITICAL(&sensorSnapshotMux);
-      latestFeedKg = latestFilteredKg = latestDisplayKg = NAN;
-      latestWeightStable = false;
-      portEXIT_CRITICAL(&sensorSnapshotMux);
-      measurement.reset();
     }
     vTaskDelay(pdMS_TO_TICKS(10));
   }
 }
 
-// Temperature I2C and serial output cannot hold up the HX711 task.
-void temperatureTask(void*) {
+// Keep serial diagnostics and temperature reception off the HX711 task.
+void temperatureLinkTask(void*) {
+  char frame[48];
+  size_t length = 0;
+  bool overflow = false;
+  uint32_t lastPrintAt = millis();
   for (;;) {
-    const double ambient = mlx.readAmbientTempC();
-    coolingObserveTemperature(ambient);
-    const double object = mlx.readObjectTempC();
-    portENTER_CRITICAL(&sensorSnapshotMux);
-    latestAmbientC = ambient;
-    latestObjectC = object;
-    const double kg = latestDisplayKg;
-    const double rawG = latestFeedKg * 1000.0;
-    const double filteredG = latestFilteredKg * 1000.0;
-    const bool stable = latestWeightStable && latestWeightAt == latestSensorAt &&
-      uint32_t(millis() - latestSensorAt) < weight_measurement::staleMs;
-    const double targetG = diagnosticTargetG, finalG = diagnosticFinalG;
-    portEXIT_CRITICAL(&sensorSnapshotMux);
-    if (weight_measurement::serialDebug) {
-      char line[128];
-      const int size = snprintf(line, sizeof(line),
-        "W raw=%.2f filt=%.2f disp=%.2f stable=%d motor=%d target=%.1f final=%.2f g\n",
-        rawG, filteredG, kg * 1000.0, stable, motorIsActive(), targetG, finalG);
-      if (size > 0 && size < int(sizeof(line)) && Serial.availableForWrite() >= size)
-        Serial.write(reinterpret_cast<const uint8_t*>(line), size);
+    while (Serial1.available()) {
+      const char byte = Serial1.read();
+      if (byte != '\n') {
+        if (length < sizeof(frame)) frame[length++] = byte;
+        else overflow = true;
+        continue;
+      }
+      JsonDocument sample;
+      if (!overflow && !deserializeJson(sample, frame, length) &&
+          sample.is<JsonArray>() && sample.size() == 2 &&
+          sample[0].is<double>() && sample[1].is<double>()) {
+        const double ambient = sample[0].as<double>();
+        const double object = sample[1].as<double>();
+        if (ambient >= -40 && ambient <= 125 && object >= -70 && object <= 380) {
+          coolingObserveTemperature(ambient);
+          portENTER_CRITICAL(&sensorSnapshotMux);
+          latestAmbientC = ambient;
+          latestObjectC = object;
+          latestTemperatureAt = millis();
+          portEXIT_CRITICAL(&sensorSnapshotMux);
+        }
+      }
+      length = 0;
+      overflow = false;
     }
-    Serial.printf("MLX Ambient: %.2f C | Object: %.2f C | Feed: %.2f kg\n", ambient, object, kg);
+    vTaskDelay(pdMS_TO_TICKS(20));
+    if (uint32_t(millis() - lastPrintAt) < 1000) continue;
+    lastPrintAt = millis();
+    portENTER_CRITICAL(&sensorSnapshotMux);
+    const double kg = latestDisplayKg;
+    portEXIT_CRITICAL(&sensorSnapshotMux);
+    Serial.printf("Feed: %.2f kg\n", kg);
     if (!isfinite(kg)) Serial.println("HX711 weight unavailable: missing conversion, saturation, or scale setup required.");
-    vTaskDelay(pdMS_TO_TICKS(1000));
   }
 }
 
+// The command service holds scaleOperationMutex throughout this operation.
 String dispensePortion(double targetG) {
   stopMotor();
   motorCutoffFault.store(0);
-  const uint32_t duration = portion::dispenseDurationMs(targetG);
+  constexpr uint32_t duration = weightDispenseTimeoutMs;
+  double startG = NAN, actualG = NAN;
   bool success = false;
   const char* reason = nullptr;
   uint32_t actualMotorMs = 0;
@@ -767,13 +779,24 @@ String dispensePortion(double targetG) {
   diagnosticFinalG = NAN;
   portEXIT_CRITICAL(&sensorSnapshotMux);
 
-  if (!duration) reason = "invalid amount";
+  if (!isfinite(targetG) || targetG < 20 || targetG > 2000) reason = "invalid amount";
   else if (motorStopRequested.load()) reason = "emergency stop";
   else if (!feedingEnabled.load()) reason = "feeding disabled";
+
   if (!reason) {
-    Serial.printf("Feeder 1 timed dispense: %.0f g => %lu ms at %.3f g/s; actual grams are unmeasured.\n",
-      targetG, (unsigned long)duration, portion::dispenseGramsPerSecond);
-    if (!startMotorWindow(MOTOR_SPEED, duration, false)) {
+    portENTER_CRITICAL(&sensorSnapshotMux);
+    if (uint32_t(millis() - latestSensorAt) < 1500)
+      startG = latestFeedKg * 1000.0;
+    portEXIT_CRITICAL(&sensorSnapshotMux);
+    if (!isfinite(startG)) reason = "scale unavailable";
+    else if (startG < targetG) reason = "insufficient hopper feed";
+  }
+
+  if (!reason) {
+    Serial.printf("Feeder 1: dispensing %.1f g from %.1f g; stop at %.1f g.\n",
+      targetG, startG, startG - targetG);
+    bool slow = targetG <= 10.0;
+    if (!startMotorWindow(slow ? 200 : 255, duration, false)) {
       reason = motorFaultReason();
       if (!reason) reason = "motor start rejected";
     } else {
@@ -784,7 +807,19 @@ String dispensePortion(double targetG) {
         recordCloudMaximum(maxOwnerGapMs, uint32_t(now - ownerPreviousAt));
         ownerPreviousAt = now;
         if (motorStopRequested.load()) { reason = "emergency stop"; break; }
-        if (portion::deadlineReached(millis(), motorOnAt, duration)) break;
+        double currentG = NAN;
+        portENTER_CRITICAL(&sensorSnapshotMux);
+        if (uint32_t(millis() - latestSensorAt) < 1500)
+          currentG = latestFeedKg * 1000.0;
+        portEXIT_CRITICAL(&sensorSnapshotMux);
+        if (!isfinite(currentG)) { reason = "scale unavailable"; break; }
+        actualG = fmax(0.0, startG - currentG);
+        if (currentG <= startG - targetG) { success = true; break; }
+        if (!slow && startG - currentG >= targetG - 10.0) {
+          analogWrite(MOTOR_LPWM, 200);
+          slow = true;
+        }
+        if (portion::deadlineReached(now, motorOnAt, duration)) break;
         delay(1);
       }
       const uint32_t stopRequestedAt = millis();
@@ -797,18 +832,15 @@ String dispensePortion(double targetG) {
       }
       if (!reason) reason = motorFaultReason();
       if (motorStopRequested.load()) reason = "emergency stop";
-      if (!reason) {
-        success = true;
-        reason = "time-based dispense complete";
-      }
+      if (!reason) reason = success ? "target reached" : "time limit reached";
+      else success = false;
     }
   }
 
   stopMotor();
   if (motorStopRequested.load()) { success = false; reason = "emergency stop"; }
-  Serial.printf("Portion result: %s; requested %.0f g, planned %lu ms, motor ON %lu ms; actual weight unknown.\n",
-    reason ? reason : "unknown", targetG, (unsigned long)duration,
-    (unsigned long)actualMotorMs);
+  Serial.printf("Portion result: %s; requested %.1f g, measured %.1f g, motor ON %lu ms.\n",
+    reason, targetG, actualG, (unsigned long)actualMotorMs);
   Serial.printf("Timing operations: max HX711 read=%lu ms, TLS mutex wait=%lu ms, network lock held=%lu ms. Driver OFF.\n",
     (unsigned long)maxHxReadMs.load(), (unsigned long)maxCloudWaitMs.load(),
     (unsigned long)maxCloudHeldMs.load());
@@ -818,7 +850,8 @@ String dispensePortion(double targetG) {
   JsonDocument result;
   result["status"] = success ? "done" : "failed";
   result["result_reason"] = reason;
-  result["dispensed_grams"] = nullptr;
+  if (isfinite(actualG)) result["dispensed_grams"] = actualG;
+  else result["dispensed_grams"] = nullptr;
   result["actual_duration_seconds"] = actualMotorMs / 1000.0;
   result["handled_at"] = isoNow();
   String payload;
@@ -865,7 +898,7 @@ void setup() {
   digitalWrite(COOLING_PUMP_PIN, LOW);
   pinMode(COOLING_PUMP_PIN, OUTPUT);
   Serial.begin(115200);
-  Serial.println("Feeder 1 timed-only control: scale is telemetry only; jog works with app feeding enabled or disabled.");
+  Serial.println("Feeder 1 uses hopper weight loss for dispensing; jog works with app feeding enabled or disabled.");
   Serial.printf("Firmware: %s\n", firmwareVersion);
   cloudRequestMutex = xSemaphoreCreateMutex();
   if (!cloudRequestMutex) {
@@ -918,12 +951,7 @@ analogWriteResolution(MOTOR_LPWM, 8);
   mfrc522.PCD_Init();
   Serial.println("RFID ready");
 
-  Wire.begin(MLX_SDA, MLX_SCL);
-  if (!mlx.begin()) {
-    Serial.println("MLX90614 not found.");
-  } else {
-    Serial.println("MLX90614 ready");
-  }
+  Serial1.begin(TEMPERATURE_BAUD, SERIAL_8N1, TEMPERATURE_RX_PIN, -1);
 
   scale.begin(HX711_DOUT, HX711_SCK);
   pinMode(HX711_DOUT, INPUT_PULLUP);
@@ -956,10 +984,10 @@ analogWriteResolution(MOTOR_LPWM, 8);
     return;
   }
 
-  if (xTaskCreatePinnedToCore(temperatureTask, "temperature", 4096, nullptr,
+  if (xTaskCreatePinnedToCore(temperatureLinkTask, "temperature-link", 4096, nullptr,
                               1, nullptr, 0) != pdPASS) {
     stopMotor();
-    Serial.println("Temperature task failed; restarting.");
+    Serial.println("Temperature link task failed; restarting.");
     ESP.restart();
     return;
   }
@@ -1073,9 +1101,41 @@ void serviceRfid() {
   }
 }
 
+void serviceAppScaleRequests() {
+  static uint32_t lastPollAt = 0;
+  if (WiFi.status() != WL_CONNECTED || millis() - lastPollAt < 5000) return;
+  lastPollAt = millis();
+  const auto state = scaleRequestState.load();
+  if (state == scaleQueued || (state == scaleIdle && feedingEnabled.load())) return;
+
+  JsonDocument body;
+  body["p_boot_id"] = controlBootId;
+  const char* path = "rpc/claim_feeder1_scale";
+  if (state != scaleIdle) {
+    path = "rpc/finish_feeder1_scale";
+    body["p_id"] = scaleRequestId;
+    body["p_success"] = state == scaleSucceeded;
+  }
+  String payload, response;
+  serializeJson(body, payload);
+  const int code = feederControlRequest("POST", path, payload, response);
+  if (code < 200 || code >= 300) return;
+  if (state != scaleIdle) {
+    scaleRequestState.store(scaleIdle);
+    return;
+  }
+  JsonDocument request;
+  if (!deserializeJson(request, response) && request["id"].is<int64_t>()) {
+    scaleRequestId = request["id"].as<int64_t>();
+    scaleRequestGrams = request["grams"] | 0;
+    scaleRequestState.store(scaleQueued);
+  }
+}
+
 void loop() {
   wifiFallback.tick();
-  serviceFeederCommands();
+  if (scaleRequestState.load() != scaleQueued) serviceFeederCommands();
+  serviceAppScaleRequests();
   serviceRfid();
   delay(10);
 }

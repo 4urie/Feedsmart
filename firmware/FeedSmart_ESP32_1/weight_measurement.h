@@ -59,6 +59,11 @@ class Pipeline {
  public:
   double raw = NAN, filtered = NAN, display = NAN;
   Stability stability;
+  double hopperDisplay() const {
+    if (displayCount < 10) return NAN;
+    const double grams = displaySum / displayCount;
+    return fabs(grams) < 1.5 ? 0.0 : grams;
+  }
   void reset() { *this = Pipeline(); }
   bool fresh(uint32_t now) const { return count && uint32_t(now - at) < staleMs; }
   void add(double grams, uint32_t now) {
@@ -67,6 +72,10 @@ class Pipeline {
     if (count && !fresh(now)) reset();
     const uint32_t elapsed = count ? uint32_t(now - at) : 0;
     raw = grams;
+    displaySum += grams - displaySamples[displayNext];
+    displaySamples[displayNext] = grams;
+    displayNext = (displayNext + 1) % 10;
+    if (displayCount < 10) ++displayCount;
     stability.add(raw, now); // Raw range prevents EMA from hiding motion/drift.
     samples[next] = grams; next = (next + 1) % 3;
     if (count < 3) ++count;
@@ -82,6 +91,8 @@ class Pipeline {
     at = now;
   }
  private:
+  double displaySamples[10] = {}, displaySum = 0;
+  unsigned displayNext = 0, displayCount = 0;
   double samples[3] = {};
   unsigned next = 0, count = 0;
   uint32_t at = 0;

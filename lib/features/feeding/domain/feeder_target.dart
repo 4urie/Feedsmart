@@ -73,14 +73,6 @@ class FeederSnapshot {
 
   bool get isOnline => isOnlineAt(evaluatedAt ?? DateTime.now());
 
-  double? get estimatedMotorRunSeconds {
-    final grams = requestedGrams;
-    if (grams == null || !grams.isFinite || grams < 20 || grams > 2000) {
-      return null;
-    }
-    return grams * 0.03; // Initial calibration: 100 g per 3 seconds.
-  }
-
   FeederSnapshot atTime(DateTime now) => FeederSnapshot(
     evaluatedAt: now,
     firmwareVersion: firmwareVersion,

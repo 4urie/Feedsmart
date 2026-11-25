@@ -94,13 +94,12 @@ configured separately in the ignored `wifi_setup_secrets.h`; follow the
 ## Build and wiring
 
 Select your ESP32 board in Arduino IDE and install its ESP32 board package.
-Required libraries: ArduinoJson, MFRC522, Adafruit MLX90614 (and dependencies),
-and HX711. Serial baud rate: 115200.
+Required libraries: ArduinoJson, MFRC522, and HX711. Serial baud rate: 115200.
 
 - Motor: RPWM 27, LPWM 14, R_EN 25, L_EN 33.
 - HX711: DOUT 4, SCK 15.
 - RFID: SDA/SS 5, RST 22; uses the default SPI bus.
-- MLX90614: SDA 21, SCL 26.
+- Temperature UART: RX GPIO 26 from ESP32 #3 TX GPIO 26 with a shared ground. See the [ESP32 #3 wiring](../FeedSmart_ESP32_3/README.md#temperature-sensor).
 - JSN-SR04T: TRIG 32, ECHO 34 through a 5 V-to-3.3 V divider; common ground.
 
 For water level, set `WATER_EMPTY_CM` and `WATER_FULL_CM` in the sketch to the measured probe-to-surface distances in cm. Empty must be farther than full. The percentage assumes a constant tank cross-section; the app estimates volume using 60 L capacity. Apply `supabase/add_current_water_level.sql` first. Uncalibrated or missing echoes show as unavailable.
@@ -112,10 +111,12 @@ retry. Cooling errors distinguish low water (10% or less), invalid sensor
 readings, and readings older than 15 seconds. Serial Monitor records the water
 level and age at the fault. The dashboard may show an earlier uploaded reading.
 
-Temperature and weight sample independently about ten times per second and
-print to Serial Monitor once per second. Cloud uploads use a shared snapshot every five seconds
-when the main loop is available; network requests and feeding can delay uploads.
-Snapshots older than one second are skipped.
+ESP32 #3 sends ambient and object temperature about once per second. ESP32 #1
+reads weight independently and uploads both readings in its shared snapshot every
+five seconds when the main loop is available. Network requests and feeding can
+delay uploads. The snapshot requires a scale reading no more than one second old
+and a temperature reading less than five seconds old. Automatic cooling stops
+when the temperature link goes stale.
 
 Feeder 1's load-cell factor is approximately 210.71, corrected from 431 using
 the reported 1.32 kg reading for a 2.70 kg reference. The scale restores saved settings on startup without taring. After explicitly
@@ -249,7 +250,7 @@ applies. Do not use the boost as evidence that an auger blockage is clear.
 The eight-second no-progress deadline can be reached before both boost levels
 are tried when measurements are slow; it is not extended for boosting.
 
-The HX711 now has its own task, separate from MLX I2C reads and periodic output.
+The HX711 now has its own task, separate from temperature reception and periodic output.
 Missing conversions, saturated readings and stale samples remain faults;
 unstable batches are rejected, not filtered away. Calibration and the existing
 local stability setting are unchanged. Each cycle logs stage, PWM, requested
@@ -427,7 +428,7 @@ completion. Missing or unstable scale data affects level telemetry only.
 
 Set `weight_measurement::serialDebug` to true to emit optional rate-limited
 `raw`, `filt`, `disp`, `stable`, `motor`, `target` and `final` fields (grams).
-Feeder 1 prints from its temperature task about once per second, skipping the
+Feeder 1 prints from its temperature link task about once per second, skipping the
 extra line if the serial buffer cannot accept it. `nan` means unavailable or
 unconfirmed. Motor state is the software driver-enable state, not measured motion.
 

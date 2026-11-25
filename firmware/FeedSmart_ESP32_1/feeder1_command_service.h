@@ -21,9 +21,10 @@ void serviceFeederCommands() {
     const uint32_t now = millis();
     ambient = latestAmbientC;
     object = latestObjectC;
-    feed = isfinite(latestFeedKg) && latestWeightAt == latestSensorAt && isfinite(latestDisplayKg)
+    feed = isfinite(latestFeedKg) && uint32_t(now - latestWeightAt) <= 5000 && isfinite(latestDisplayKg)
       ? fmax(0.0, latestDisplayKg) : NAN;
-    const bool fresh = sensorSnapshotReady && uint32_t(now - latestSensorAt) <= 1000;
+    const bool fresh = sensorSnapshotReady && uint32_t(now - latestSensorAt) <= 1000 &&
+      uint32_t(now - latestTemperatureAt) < cooling::temperatureTimeoutMs;
     portEXIT_CRITICAL(&sensorSnapshotMux);
     if (fresh && isfinite(ambient) && isfinite(object)) {
       snapshot["ambient_c"] = ambient;

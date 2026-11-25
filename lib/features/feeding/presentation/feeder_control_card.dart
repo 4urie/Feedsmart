@@ -261,7 +261,7 @@ class _FeederControlCardState extends ConsumerState<FeederControlCard> {
                   inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                   decoration: const InputDecoration(
                     labelText: 'Feed amount (g)',
-                    helperText: '20–2000 g; estimated at 100 g per 3 seconds',
+                    helperText: '20–2000 g; measured by the feeder scale',
                     suffixText: 'g',
                     filled: true,
                     fillColor: Color(0xFFF9FCF9),
@@ -467,7 +467,6 @@ class _FeedingProgress extends StatelessWidget {
     final requested = snapshot?.requestedGrams;
     final measured = snapshot?.dispensedGrams;
     final lastSettled = snapshot?.lastSettledGrams;
-    final plannedRunSeconds = snapshot?.estimatedMotorRunSeconds;
     final hasTarget = requested != null && requested.isFinite && requested > 0;
     final hasMeasured = measured != null && measured.isFinite && measured >= 0;
     final hasLastSettled =
@@ -562,7 +561,6 @@ class _FeedingProgress extends StatelessWidget {
           if (hasTarget)
             Text(
               'Requested: ${requested.toStringAsFixed(0)} g | '
-              'Planned motor run: ${plannedRunSeconds?.toStringAsFixed(1) ?? '—'} s | '
               'Actual weight: ${hasMeasured ? '${measured.toStringAsFixed(0)} g' : 'not measured'}',
               style: const TextStyle(fontSize: 12),
             ),
@@ -583,7 +581,7 @@ class _FeedingProgress extends StatelessWidget {
               semanticsLabel: hasLastSettled
                   ? 'Last settled feeding progress'
                   : progress == null
-                  ? 'Timed dispensing progress is not measured'
+                  ? 'Waiting for measured dispense progress'
                   : 'Measured feeding progress',
             ),
           ),
@@ -594,12 +592,12 @@ class _FeedingProgress extends StatelessWidget {
                 : hasTarget && hasMeasured
                 ? 'Remaining: ${(requested - measured).clamp(0.0, double.infinity).toStringAsFixed(0)} g'
                 : status == 'processing'
-                ? 'Time-based dispensing is running for the planned duration.'
+                ? 'The feeder is measuring how much feed leaves the hopper.'
                 : status == 'pending'
                 ? 'Waiting for the feeder to acknowledge.'
                 : status == 'done'
-                ? 'Timed dispense completed. Actual dispensed weight is not measured.'
-                : 'The motor duration uses the initial rate of 100 g per 3 seconds.',
+                ? 'Dispense completed. The feeder has no final weight reading.'
+                : 'The feeder stops after the requested weight leaves the hopper.',
             style: const TextStyle(color: Color(0xFF6D8072), fontSize: 12),
           ),
         ],

@@ -53,14 +53,14 @@ class FeedSensorScreen extends ConsumerWidget {
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              // ── Big gauge ────────────────────────────────────────
+              // ── Feed level ────────────────────────────────────────
               Card(
                 color: feedColor.withValues(alpha: 0.08),
                 child: Padding(
                   padding: const EdgeInsets.all(20),
                   child: Column(
                     children: [
-                      FeederLevelVisual(fraction: feedPct / 100, width: 320),
+                      FeederLevelVisual(fraction: feedPct / 100),
                       const SizedBox(height: 8),
                       Text(
                         '${feedPct.toStringAsFixed(1)}%',

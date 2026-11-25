@@ -74,7 +74,7 @@ int main() {
     Simulation sim(300, direction);
     sim.run();
     assert(sim.controller.success && sim.controller.measuredValid);
-    assert(sim.controller.actual >= 280 && sim.controller.actual <= 320);
+    assert(sim.controller.actual >= 300 && sim.controller.actual <= 320);
     assert(sim.sawBulk);
     assert(sim.starts == sim.stops);
   }
@@ -92,18 +92,18 @@ int main() {
   Simulation live;
   while (!live.running) live.step();
   live.rate = 0;
-  live.weight = 720;
+  live.weight = 700;
   live.step();
   assert(!live.running && live.controller.phase == Controller::Phase::settling);
   assert(live.controller.measurement.filtered > 990);
   assert(!live.controller.measuredValid);
-  live.weight = 710; // Food still falls after driver shutdown.
+  live.weight = 690; // Food still falls after driver shutdown.
   while (live.controller.phase == Controller::Phase::settling) live.step();
   assert(!live.controller.measurement.fresh(live.now));
   for (int i = 0; i < 10; ++i) live.step();
   assert(!live.running && !live.controller.measuredValid);
   live.step();
-  assert(live.controller.success && live.controller.actual == 290);
+  assert(live.controller.success && live.controller.actual == 310);
   assert(live.starts == 1);
 
   // Motion during final measurement cannot become a successful result.
@@ -251,6 +251,8 @@ int main() {
   assert(cutoff(guard.sampleAt, stalled.motorAt, stalled.duration, guard).fault == 6);
   guard = stalled.controller.guard;
   guard.weight = guard.baseline - guard.target + 20;
+  assert(!cutoff(stalled.now, stalled.motorAt, stalled.duration, guard).stop);
+  guard.weight = guard.baseline - guard.target;
   assert(cutoff(stalled.now, stalled.motorAt, stalled.duration, guard).stop);
 
   // Timed diagnostics use only their motor window, not a fabricated weight.

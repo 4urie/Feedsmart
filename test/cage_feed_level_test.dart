@@ -67,7 +67,7 @@ void main() {
         find.text('Check the device power and Wi-Fi connection.'),
         findsOneWidget,
       );
-      expect(find.byIcon(Icons.sensors_off), findsOneWidget);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
       expect(
         tester
             .widget<FeederLevelVisual>(find.byType(FeederLevelVisual))
