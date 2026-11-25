@@ -17,7 +17,6 @@ class WifiFallback {
     hotspot_ = hotspot; hotspotPassword_ = hotspotPassword;
     WiFi.mode(WIFI_STA);
     WiFi.setAutoReconnect(false);
-    WiFi.setSleep(false); // Keep latency predictable for command/status exchanges.
     active_ = true;
     attempt(true);
   }
@@ -36,6 +35,12 @@ class WifiFallback {
     }
   }
   const char* profile() const { return usingHotspot_ ? "phone hotspot" : "regular WiFi"; }
+  bool tryAlternate() {
+    if (!configured(primary_) || !configured(hotspot_)) return false;
+    connected_ = false;
+    attempt(!usingHotspot_);
+    return true;
+  }
  private:
   void attempt(bool hotspot) {
     if (!available(primary_, hotspot_)) return;
