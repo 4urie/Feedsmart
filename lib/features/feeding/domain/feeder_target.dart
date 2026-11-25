@@ -137,8 +137,7 @@ class FeederSnapshot {
     final expectedFirmware = target.number == 1
         ? 'feedsmart-time-1.0'
         : 'single-feeder-cloud-1.4';
-    final managedGrams =
-        target.number != 1 && firmwareVersion == 'managed-grams-1.0';
+    final managedGrams = firmwareVersion == 'managed-grams-1.0';
     if (!managedGrams && firmwareVersion != expectedFirmware) {
       return 'Update ${target.label} firmware before feeding.';
     }

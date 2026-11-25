@@ -9,7 +9,7 @@
 #include <Preferences.h>
 #include <ArduinoJson.h>
 #include <HTTPClient.h>
-#include <ESP_SSLClient.h>
+#include <WiFiClientSecure.h>
 #include <freertos/queue.h>
 #include <math.h>
 #include <stdlib.h>
@@ -98,35 +98,16 @@ String utcTimestamp(time_t instant) {
   return String(formatted);
 }
 
-// HTTPClient in ESP32 core 3 requires a NetworkClient interface.
-class SoftwareTlsClient : public NetworkClient {
- public:
-  ESP_SSLClient tls;
-  int connect(const char* host, uint16_t port) override { return tls.connect(host, port); }
-  int connect(const char* host, uint16_t port, int32_t timeout) override {
-    return tls.connect(host, port, timeout);
-  }
-  size_t write(uint8_t value) override { return tls.write(value); }
-  size_t write(const uint8_t* data, size_t size) override { return tls.write(data, size); }
-  int available() override { return tls.available(); }
-  int read() override { return tls.read(); }
-  int read(uint8_t* data, size_t size) override { return tls.read(data, size); }
-  int peek() override { return tls.peek(); }
-  void flush() override { tls.flush(); }
-  void stop() override { tls.stop(); }
-  uint8_t connected() override { return tls.connected(); }
-};
+#include "network_guard.h"
+constexpr int COOLING_PUMP_PIN = 13;
+#include "cooling_controller.h"
 
 int postCloud(const char* path, const JsonDocument& body, const char* prefer, String* response) {
-  WiFiClient transport;
-  SoftwareTlsClient client;
-  client.tls.setClient(&transport);
-  client.tls.setCACert(SUPABASE_ROOT_CA);
-  client.tls.setX509Time(static_cast<uint32_t>(time(nullptr)));
-  client.tls.setSSLVersion(BR_TLS12, BR_TLS12);
-  client.tls.setBufferSizes(16384, 4096);
-  client.tls.setTimeout(8);
-  useRealRandomGenerator(true);
+  CloudRequestGuard guard;
+  if (!guard) return -1;
+  WiFiClientSecure client;
+  client.setCACert(SUPABASE_ROOT_CA);
+  client.setHandshakeTimeout(5);
   HTTPClient http;
   http.setConnectTimeout(5000);
   http.setTimeout(5000);
@@ -142,7 +123,7 @@ int postCloud(const char* path, const JsonDocument& body, const char* prefer, St
   serializeJson(body, payload);
   const int code = http.POST(payload);
   if (code < 0) {
-    Serial.printf("Cloud request %s: %s (%d) using software TLS\n", path,
+    Serial.printf("Cloud request %s: %s (%d)\n", path,
                   HTTPClient::errorToString(code).c_str(), code);
   }
   if (response && code >= 200 && code < 300) *response = http.getString();
@@ -209,6 +190,9 @@ void pollDispense() {
 
 int sendHeartbeat(time_t now) {
   JsonDocument body;
+  const double water = coolingLatestWaterLevel();
+  if (isfinite(water)) body["water_level"] = water;
+  else body["water_level"] = nullptr;
   body["device_id"] = deviceId;
   body["name"] = "FeedSmart ESP32 #1";
   body["last_seen_at"] = utcTimestamp(now);
@@ -262,8 +246,23 @@ void pollScaleRequests() {
   scaleRequestState.store(scaleQueued);
 }
 
+enum CloudStage : uint32_t { cloudStartup, wifiConnecting, waitingForTime, heartbeatUpload, pollingCommands, cloudIdle };
+RTC_DATA_ATTR uint32_t lastCloudStage = cloudStartup;
+
+const char* resetCause(esp_reset_reason_t reason) {
+  switch (reason) {
+    case ESP_RST_POWERON: return "power on";
+    case ESP_RST_BROWNOUT: return "brownout";
+    case ESP_RST_PANIC: return "panic";
+    case ESP_RST_INT_WDT: case ESP_RST_TASK_WDT: case ESP_RST_WDT: return "watchdog";
+    case ESP_RST_SW: return "software restart";
+    default: return "other";
+  }
+}
+
 void cloudTask(void*) {
   WifiFallback wifi;
+  lastCloudStage = wifiConnecting;
   wifi.begin(WIFI_SSID, WIFI_PASSWORD, HOTSPOT_SSID, HOTSPOT_PASSWORD);
   configTime(0, 0, "pool.ntp.org", "time.google.com");
   uint32_t lastAttempt = millis() - 10000UL;
@@ -274,11 +273,15 @@ void cloudTask(void*) {
       lastAttempt = millis();
       const time_t now = time(nullptr);
       if (now >= 1700000000) {
+        lastCloudStage = heartbeatUpload;
         const int code = sendHeartbeat(now);
+        lastCloudStage = cloudIdle;
         if (code > 0) {
           transportFailures = 0;
+          lastCloudStage = pollingCommands;
           pollDispense();
           if (!feedingEnabled.load()) pollScaleRequests();
+          lastCloudStage = cloudIdle;
         } else if (++transportFailures >= 2) {
           transportFailures = 0;
           if (wifi.tryAlternate()) {
@@ -286,6 +289,7 @@ void cloudTask(void*) {
           }
         }
       } else {
+        lastCloudStage = waitingForTime;
         Serial.println("Cloud heartbeat: waiting for clock sync");
       }
     }
@@ -559,6 +563,11 @@ void waterCoolingTask(void*) {
     const bool valid = echo && cm >= WATER_MIN_CM && cm <= WATER_EMPTY_CM + 5;
     const float percent = valid ? constrain(100.0f * (WATER_EMPTY_CM - cm) /
                           (WATER_EMPTY_CM - WATER_FULL_CM), 0.0f, 100.0f) : NAN;
+    coolingObserveWater(percent);
+    if (strlen(COOLING_DEVICE_TOKEN) >= 64) {
+      vTaskDelay(pdMS_TO_TICKS(100));
+      continue;
+    }
     const int request = coolingRequest.exchange(0);
     if (request == -1 || !valid || percent <= 10 ||
         (running && millis() - started >= 5000)) running = false;
@@ -592,6 +601,11 @@ void setup() {
            static_cast<unsigned long>(esp_random()), static_cast<unsigned long>(esp_random()));
   Serial.begin(115200);
   Serial.setTimeout(50);
+  const esp_reset_reason_t cause = esp_reset_reason();
+  const char* stages[] = {"startup", "Wi-Fi connection", "clock sync", "heartbeat HTTPS", "command polling", "idle"};
+  Serial.printf("Feeder 1 boot: %s (%d), previous cloud stage: %s\n",
+                resetCause(cause), int(cause), lastCloudStage <= cloudIdle ? stages[lastCloudStage] : "unknown");
+  lastCloudStage = cloudStartup;
 
   preferences.begin("loadcell", false);
   if (preferences.isKey("factor")) {
@@ -634,6 +648,8 @@ void setup() {
     Serial.println("HX711 not ready; check wiring. Motor remains disabled.");
   }
   help();
+  cloudRequestMutex = xSemaphoreCreateMutex();
+  if (strlen(COOLING_DEVICE_TOKEN) >= 64) beginCooling();
   startCloud();
   if (xTaskCreatePinnedToCore(waterCoolingTask, "water-cooling", 3072, nullptr, 2, nullptr, 1) != pdPASS)
     Serial.println("Water/cooling task failed; pump remains OFF");

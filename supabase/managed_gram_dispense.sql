@@ -15,6 +15,22 @@ begin
   return new;
 end;
 $$;
+create or replace function public.guard_feeder1_portion()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if new.device_id <> 'esp32_1' then return new; end if;
+  if new.grams not between 20 and 2000 then
+    raise exception 'Feeder 1 requires 20-2000 grams per portion';
+  end if;
+  if not exists (select 1 from public.devices where device_id = 'esp32_1'
+      and firmware_version in ('feedsmart-time-1.0','managed-grams-1.0')
+      and last_seen_at > now() - interval '30 seconds') then
+    raise exception 'Update Feeder 1 firmware and wait for its heartbeat';
+  end if;
+  new.duration_seconds := 30;
+  return new;
+end;
+$$;
 alter table public.feed_commands add column if not exists dispense_boot_id text;
 create or replace function public.bind_dispense_boot() returns trigger
 language plpgsql security definer set search_path = '' as $$
@@ -24,7 +40,7 @@ begin
 end $$;
 drop trigger if exists feeder_bind_dispense_boot on public.feed_commands;
 create trigger feeder_bind_dispense_boot before insert on public.feed_commands
-for each row when (new.device_id in ('esp32_2','esp32_3')) execute function public.bind_dispense_boot();
+for each row when (new.device_id in ('esp32_1','esp32_2','esp32_3')) execute function public.bind_dispense_boot();
 
 create or replace function public.request_feeder_control(
   p_cage_id text, p_device_id text, p_enabled boolean
@@ -52,7 +68,7 @@ begin
      or device.last_seen_at > now() + interval '5 minutes' then
     raise exception 'Feeder is offline or needs updated firmware';
   end if;
-  if (p_enabled or p_device_id = 'esp32_1') and exists (select 1 from public.feed_commands where device_id = p_device_id
+  if (p_enabled or device.firmware_version is distinct from 'managed-grams-1.0') and exists (select 1 from public.feed_commands where device_id = p_device_id
              and status in ('pending', 'processing')) then
     raise exception 'Wait for the feeding command to finish before changing feeder state';
   end if;
@@ -70,16 +86,16 @@ create or replace function public.managed_dispense_work(p_device_id text, p_boot
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare c public.feeder_control_requests%rowtype; f public.feed_commands%rowtype; enabled boolean;
 begin
-  if p_device_id not in ('esp32_2','esp32_3') then return null; end if;
+  if p_device_id not in ('esp32_1','esp32_2','esp32_3') then return null; end if;
   perform pg_advisory_xact_lock(hashtextextended(p_device_id,0));
-  select armed into enabled from public.devices where device_id=p_device_id and control_boot_id=p_boot_id;
+  select armed into enabled from public.devices where device_id=p_device_id and control_boot_id=p_boot_id and firmware_version='managed-grams-1.0';
   if not found then return null; end if;
   select * into c from public.feeder_control_requests where device_id=p_device_id and boot_id=p_boot_id
     and status='pending' and expires_at>now() order by id limit 1 for update;
   if found then
     if c.enabled and (not p_idle or exists(select 1 from public.feed_commands
       where device_id=p_device_id and status in ('pending','processing'))) then return null; end if;
-    if not exists(select 1 from public.cages where id=c.cage_id and feeder_id=replace(p_device_id,'esp32','feeder')) then
+    if not exists(select 1 from public.cages where id=c.cage_id and (feeder_id=replace(p_device_id,'esp32','feeder') or (p_device_id='esp32_1' and feeder_id='feeder1'))) then
       update public.feeder_control_requests set status='failed',handled_at=now() where id=c.id;
       return null;
     end if;
@@ -101,7 +117,7 @@ create or replace function public.finish_managed_dispense(p_device_id text,p_boo
 returns void language sql security definer set search_path = '' as $$
   update public.feed_commands set status=case when p_success then 'done' else 'failed' end,
     dispensed_grams=p_grams,result_reason=p_reason,handled_at=now()
-    where device_id=p_device_id and p_device_id in ('esp32_2','esp32_3') and dispense_boot_id=p_boot_id and id=p_id and status='processing'
+    where device_id=p_device_id and p_device_id in ('esp32_1','esp32_2','esp32_3') and dispense_boot_id=p_boot_id and id=p_id and status='processing'
 $$;
 revoke all on function public.managed_dispense_work(text,text,boolean), public.finish_managed_dispense(text,text,bigint,boolean,numeric,text) from public,anon,authenticated;
 grant execute on function public.managed_dispense_work(text,text,boolean), public.finish_managed_dispense(text,text,bigint,boolean,numeric,text) to anon;

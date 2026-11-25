@@ -103,15 +103,25 @@ final _liveWaterLevelProvider = StreamProvider.autoDispose<double?>((
     final client = SupabaseConfig.client;
     if (client == null) return null;
     try {
-      final rows = await client
-          .from('sensor_current')
-          .select('water_level, updated_at')
+      final device = await client
+          .from('devices')
+          .select()
           .eq('device_id', 'esp32_1')
-          .limit(1)
+          .maybeSingle()
           .timeout(const Duration(seconds: 5));
-      if (rows.isEmpty) return null;
-      final row = rows.first;
-      final timestamp = DateTime.tryParse(row['updated_at']?.toString() ?? '');
+      final managed = device?['firmware_version'] == 'managed-grams-1.0';
+      final row = managed
+          ? device
+          : await client
+                .from('sensor_current')
+                .select('water_level, updated_at')
+                .eq('device_id', 'esp32_1')
+                .maybeSingle()
+                .timeout(const Duration(seconds: 5));
+      if (row == null) return null;
+      final timestamp = DateTime.tryParse(
+        row[managed ? 'last_seen_at' : 'updated_at']?.toString() ?? '',
+      );
       final rawLevel = row['water_level'];
       final level = rawLevel is num
           ? rawLevel.toDouble()
@@ -136,6 +146,11 @@ final _liveWaterLevelProvider = StreamProvider.autoDispose<double?>((
 });
 
 final sharedWaterLevelProvider = Provider<AsyncValue<double?>>((ref) {
+  if (ref.watch(sharedWaterDemoModeProvider)) {
+    return ref
+        .watch(sensorReadingProvider)
+        .whenData((reading) => reading.waterLevel.toDouble());
+  }
   return ref.watch(_liveWaterLevelProvider);
 });
 
@@ -276,7 +291,7 @@ final farmTemperatureProvider = StreamProvider.autoDispose<FarmTemperature?>((
 /// Capacity for the esp32_1 load-cell displays only.
 const feeder1FeedCapacityKg = 9.0;
 
-/// Latest Feeder 1 feed weight from Supabase sensor_current.
+/// Latest Feeder 1 feed weight from its heartbeat or legacy sensor row.
 final feedCurrentProvider = StreamProvider.autoDispose<FeedWeight?>((
   ref,
 ) async* {
@@ -285,6 +300,15 @@ final feedCurrentProvider = StreamProvider.autoDispose<FeedWeight?>((
     if (client == null) return null;
 
     try {
+      final device = await client
+          .from('devices')
+          .select()
+          .eq('device_id', 'esp32_1')
+          .maybeSingle()
+          .timeout(const Duration(seconds: 5));
+      if (device?['firmware_version'] == 'managed-grams-1.0') {
+        return managedFeederWeightFromRow(device);
+      }
       final List<dynamic> rows = await client
           .from('sensor_current')
           .select('feed_weight_kg, updated_at')

@@ -1,3 +1,5 @@
+> Current managed Feeder 1 firmware uses GPIO35 for the water echo. Its optional interlock feedback input is GPIO39. Manual cooling pulses are limited to five seconds. The older commissioning notes below describe the previous controller. Have the installation and independent shutoff verified before enabling remote cooling.
+
 # ESP32 #1 water-cooling integration
 
 GPIO13 supports manual **Start Cooling (1-20 seconds)** and **Stop Cooling**, plus

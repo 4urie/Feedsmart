@@ -241,23 +241,10 @@ void main() {
             .selected,
         isTrue,
       );
-      for (final label in ['30s', '60s']) {
-        expect(
-          tester
-              .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, label))
-              .onSelected,
-          isNull,
-        );
-      }
-      await tester.tap(find.text('20s'));
+      expect(find.text('20s'), findsNothing);
+      await tester.tap(find.text('3s'));
       await tester.pumpAndSettle();
-      expect(find.text('20 seconds'), findsOneWidget);
-      expect(
-        tester
-            .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '20s'))
-            .selected,
-        isTrue,
-      );
+      expect(find.text('3 seconds'), findsOneWidget);
       repository.fail = true;
       await tester.ensureVisible(find.text('Start Cooling'));
       await tester.tap(find.text('Start Cooling'));
@@ -270,7 +257,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(repository.requests, hasLength(2));
       expect(repository.requests[0], repository.requests[1]);
-      expect(repository.durations, [20, 20]);
+      expect(repository.durations, [3, 3]);
       repository.state = 'RUNNING';
       await tester.tap(find.text('Refresh cooling status'));
       await tester.pumpAndSettle();

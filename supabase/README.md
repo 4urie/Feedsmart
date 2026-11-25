@@ -265,3 +265,12 @@ calibrated and tared hopper, select **Enable feeding** on its cage, wait for
 confirmation, then submit a 20-2000 g portion. The board measures hopper
 weight loss and reports the result. Disable requests take effect when received
 by the board. Its local timeout and Serial stop also work during a portion.
+
+### Managed Feeder 1 water and cooling
+
+Apply `feeder1_water_level.sql` before updating the firmware. The app reads
+the shared tank level from Feeder 1 heartbeats. Invalid and stale levels show
+as unavailable. Remote manual cooling uses the existing `cooling_control.sql`
+exchange and a private `cooling_config.h` with the installation's device
+token and trusted CA. The managed firmware accepts pulses of up to five
+seconds and does not advertise automatic temperature control.

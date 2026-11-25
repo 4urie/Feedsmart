@@ -217,7 +217,7 @@ class _CoolingControlCardState extends ConsumerState<CoolingControlCard> {
               spacing: 8,
               runSpacing: 8,
               children: [
-                for (final seconds in [5, 10, 15, 20, 30, 60])
+                for (final seconds in [1, 2, 3, 4, 5])
                   ChoiceChip(
                     label: Text('${seconds}s'),
                     selected: _durationSeconds == seconds,
@@ -229,8 +229,7 @@ class _CoolingControlCardState extends ConsumerState<CoolingControlCard> {
                           : null,
                       fontWeight: FontWeight.w600,
                     ),
-                    onSelected:
-                        seconds > 20 || _sending || _retryId != null || !allowed
+                    onSelected: _sending || _retryId != null || !allowed
                         ? null
                         : (_) => setState(() => _durationSeconds = seconds),
                   ),
@@ -238,7 +237,7 @@ class _CoolingControlCardState extends ConsumerState<CoolingControlCard> {
             ),
             const SizedBox(height: 8),
             Text(
-              'Maximum available duration: 20 seconds.',
+              'Maximum available duration: 5 seconds.',
               style: textTheme.bodySmall,
             ),
             const SizedBox(height: 4),

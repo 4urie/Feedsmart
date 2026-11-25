@@ -1,5 +1,6 @@
 import 'cage_archive_dialog.dart';
 import 'feeder1_level.dart';
+import '../../sensors/presentation/shared_water_card.dart';
 import '../../auth/presentation/auth_providers.dart';
 import '../../auth/domain/user_permission.dart';
 import 'package:feedsmart/shared/widgets/farm_art.dart';
@@ -155,6 +156,8 @@ class _CageDetailView extends ConsumerWidget {
             FeederLevelCard(target: target),
             const SizedBox(height: 14),
           ],
+          const SharedWaterCard(),
+          const SizedBox(height: 14),
           SectionHeader(title: 'Cage Feed Today'),
           _ConsumptionCard(
             icon: Icons.grass,
