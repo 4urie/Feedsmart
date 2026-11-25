@@ -69,7 +69,7 @@ bool dispensing = false;
 float dispenseStartWeight = 0;
 float previousWeightG = 0, olderWeightG = 0;
 float dispenseStopWeight = 0;
-float slowdownWindowG = 10.0f;
+float slowdownWindowG = 0;
 unsigned long dispenseStarted = 0;
 unsigned long lastSample = 0;
 constexpr unsigned long DISPENSE_TIMEOUT_MS = 120000;
@@ -420,9 +420,8 @@ const char* startGramDispense(float grams, bool appRequest) {
   dispenseStopWeight = dispenseStartWeight - grams;
   if (!isfinite(dispenseStopWeight) || dispenseStopWeight >= dispenseStartWeight) return "Invalid scale reading";
   if (appRequest && dispenseStartWeight < grams) return "Insufficient feed";
-  // Give larger portions more time at low speed before the target.
-  slowdownWindowG = grams >= 500.0f ? 100.0f : 10.0f;
-  motorRun(grams <= slowdownWindowG ? DISPENSE_SLOW_PWM : DISPENSE_PWM);
+  slowdownWindowG = grams * 0.20f;
+  motorRun(DISPENSE_PWM);
   previousWeightG = olderWeightG = dispenseStartWeight;
   dispensing = true;
   dispenseStarted = lastSample = millis();
@@ -635,7 +634,7 @@ void loop() {
                       dispenseStartWeight - remaining, remaining);
       } else {
         // Reduce flow near the target to limit overshoot.
-        motorPwm = remaining - dispenseStopWeight <= slowdownWindowG ? DISPENSE_SLOW_PWM : DISPENSE_PWM;
+        if (remaining - dispenseStopWeight <= slowdownWindowG) motorPwm = DISPENSE_SLOW_PWM;
         ledcWrite(MOTOR_RPWM_PIN, motorPwm);
       }
       if (millis() - lastReading >= 500) {

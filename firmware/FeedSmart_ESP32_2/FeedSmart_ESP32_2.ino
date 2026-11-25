@@ -9,7 +9,7 @@
 #include <Preferences.h>
 #include <ArduinoJson.h>
 #include <HTTPClient.h>
-#include <WiFiClientSecure.h>
+#include <ESP_SSLClient.h>
 #include <freertos/queue.h>
 #include <math.h>
 #include <stdlib.h>
@@ -62,6 +62,7 @@ bool dispensing = false;
 float dispenseStartWeight = 0;
 float previousWeightG = 0, olderWeightG = 0;
 float dispenseStopWeight = 0;
+float slowdownWindowG = 0;
 unsigned long dispenseStarted = 0;
 unsigned long lastSample = 0;
 constexpr unsigned long DISPENSE_TIMEOUT_MS = 120000;
@@ -97,14 +98,40 @@ String utcTimestamp(time_t instant) {
   return String(formatted);
 }
 
+// HTTPClient in ESP32 core 3 requires a NetworkClient interface.
+class SoftwareTlsClient : public NetworkClient {
+ public:
+  ESP_SSLClient tls;
+  int connect(const char* host, uint16_t port) override { return tls.connect(host, port); }
+  int connect(const char* host, uint16_t port, int32_t timeout) override {
+    return tls.connect(host, port, timeout);
+  }
+  size_t write(uint8_t value) override { return tls.write(value); }
+  size_t write(const uint8_t* data, size_t size) override { return tls.write(data, size); }
+  int available() override { return tls.available(); }
+  int read() override { return tls.read(); }
+  int read(uint8_t* data, size_t size) override { return tls.read(data, size); }
+  int peek() override { return tls.peek(); }
+  void flush() override { tls.flush(); }
+  void stop() override { tls.stop(); }
+  uint8_t connected() override { return tls.connected(); }
+};
+
 int postCloud(const char* path, const JsonDocument& body, const char* prefer, String* response) {
-  WiFiClientSecure client;
-  client.setCACert(SUPABASE_ROOT_CA);
-  client.setHandshakeTimeout(8);
+  WiFiClient transport;
+  SoftwareTlsClient client;
+  client.tls.setClient(&transport);
+  client.tls.setCACert(SUPABASE_ROOT_CA);
+  client.tls.setX509Time(static_cast<uint32_t>(time(nullptr)));
+  client.tls.setSSLVersion(BR_TLS12, BR_TLS12);
+  client.tls.setBufferSizes(16384, 4096);
+  client.tls.setTimeout(8);
+  useRealRandomGenerator(true);
   HTTPClient http;
   http.setConnectTimeout(5000);
   http.setTimeout(5000);
   if (!http.begin(client, String(SUPABASE_URL) + "/rest/v1/" + path)) {
+    Serial.printf("Cloud request could not initialize: %s\n", path);
     return -1;
   }
   http.addHeader("apikey", SUPABASE_ANON_KEY);
@@ -114,6 +141,10 @@ int postCloud(const char* path, const JsonDocument& body, const char* prefer, St
   String payload;
   serializeJson(body, payload);
   const int code = http.POST(payload);
+  if (code < 0) {
+    Serial.printf("Cloud request %s: %s (%d) using software TLS\n", path,
+                  HTTPClient::errorToString(code).c_str(), code);
+  }
   if (response && code >= 200 && code < 300) *response = http.getString();
   http.end();
   return code;
@@ -176,7 +207,7 @@ void pollDispense() {
   }
 }
 
-void sendHeartbeat(time_t now) {
+int sendHeartbeat(time_t now) {
   JsonDocument body;
   body["device_id"] = deviceId;
   body["name"] = "FeedSmart ESP32 #2";
@@ -203,6 +234,7 @@ void sendHeartbeat(time_t now) {
   const int code = postCloud("devices?on_conflict=device_id", body,
                             "resolution=merge-duplicates,return=minimal", nullptr);
   Serial.printf("Cloud heartbeat HTTP %d\n", code);
+  return code;
 }
 
 void pollScaleRequests() {
@@ -235,15 +267,24 @@ void cloudTask(void*) {
   wifi.begin(WIFI_SSID, WIFI_PASSWORD, HOTSPOT_SSID, HOTSPOT_PASSWORD);
   configTime(0, 0, "pool.ntp.org", "time.google.com");
   uint32_t lastAttempt = millis() - 10000UL;
+  unsigned int transportFailures = 0;
   for (;;) {
     wifi.tick();
     if (WiFi.status() == WL_CONNECTED && millis() - lastAttempt >= 10000UL) {
       lastAttempt = millis();
       const time_t now = time(nullptr);
       if (now >= 1700000000) {
-        sendHeartbeat(now);
-        pollDispense();
-        if (!feedingEnabled.load()) pollScaleRequests();
+        const int code = sendHeartbeat(now);
+        if (code > 0) {
+          transportFailures = 0;
+          pollDispense();
+          if (!feedingEnabled.load()) pollScaleRequests();
+        } else if (++transportFailures >= 2) {
+          transportFailures = 0;
+          if (wifi.tryAlternate()) {
+            Serial.println("Cloud heartbeat failed twice; trying the other WiFi profile");
+          }
+        }
       } else {
         Serial.println("Cloud heartbeat: waiting for clock sync");
       }
@@ -387,7 +428,8 @@ const char* startGramDispense(float grams, bool appRequest) {
   dispenseStopWeight = dispenseStartWeight - grams;
   if (!isfinite(dispenseStopWeight) || dispenseStopWeight >= dispenseStartWeight) return "Invalid scale reading";
   if (appRequest && dispenseStartWeight < grams) return "Insufficient feed";
-  motorRun(grams <= 10 ? DISPENSE_SLOW_PWM : DISPENSE_PWM);
+  slowdownWindowG = grams * 0.20f;
+  motorRun(DISPENSE_PWM);
   previousWeightG = olderWeightG = dispenseStartWeight;
   dispensing = true;
   dispenseStarted = lastSample = millis();
@@ -565,7 +607,7 @@ void loop() {
                       dispenseStartWeight - remaining, remaining);
       } else {
         // Reduce flow near the target to limit overshoot.
-        motorPwm = remaining - dispenseStopWeight <= 10.0f ? DISPENSE_SLOW_PWM : DISPENSE_PWM;
+        if (remaining - dispenseStopWeight <= slowdownWindowG) motorPwm = DISPENSE_SLOW_PWM;
         ledcWrite(MOTOR_RPWM_PIN, motorPwm);
       }
       if (millis() - lastReading >= 500) {

@@ -484,7 +484,7 @@ class _FeedingProgress extends StatelessWidget {
         ? lastSettled
         : null;
     final estimatedGrams = status == 'done' && hasMeasured && measured > 0
-        ? measured + 5
+        ? measured + (hasTarget && requested <= 400 ? 50 : 30)
         : null;
     final partial = snapshot?.isPartial == true;
     final label = checking
@@ -566,8 +566,12 @@ class _FeedingProgress extends StatelessWidget {
               ),
             ],
           ),
-          if (estimatedGrams != null)
-            const Text('Estimated total'),
+          if (estimatedGrams != null) const Text('Estimated total'),
+          if (estimatedGrams != null && hasTarget && estimatedGrams > requested)
+            Text(
+              'Estimated excess: ${(estimatedGrams - requested).toStringAsFixed(0)} g',
+              style: const TextStyle(fontSize: 12),
+            ),
           if (hasTarget)
             Text(
               'Requested: ${requested.toStringAsFixed(0)} g | '

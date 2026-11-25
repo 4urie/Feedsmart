@@ -465,14 +465,32 @@ void main() {
         expect(find.text('Last feeding completed'), findsNothing);
         expect(repository.sent, hasLength(1));
         repository.status = 'done';
-        repository.requestedGrams = 500;
-        repository.dispensedGrams = 500;
+        repository.requestedGrams = feederId == 'feeder1' ? 500 : 400;
+        repository.dispensedGrams = repository.requestedGrams;
         await tester.ensureVisible(find.text('Refresh status'));
         await tester.tap(find.text('Refresh status'));
         await tester.pumpAndSettle();
         expect(find.text('Last feeding completed'), findsOneWidget);
-        expect(find.text('505'), findsOneWidget);
-        expect(find.textContaining('Actual weight: 500 g'), findsOneWidget);
+        expect(
+          find.text(feederId == 'feeder1' ? '530' : '450'),
+          findsOneWidget,
+        );
+        expect(
+          find.text(
+            feederId == 'feeder1'
+                ? 'Estimated excess: 30 g'
+                : 'Estimated excess: 50 g',
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining(
+            feederId == 'feeder1'
+                ? 'Actual weight: 500 g'
+                : 'Actual weight: 400 g',
+          ),
+          findsOneWidget,
+        );
         repository.failStatus = true;
         await tester.ensureVisible(find.text('Refresh status'));
         await tester.tap(find.text('Refresh status'));

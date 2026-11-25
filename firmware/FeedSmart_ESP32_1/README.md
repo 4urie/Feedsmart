@@ -32,8 +32,8 @@ before claiming a feed. A reported 6507 ms claim-lock wait was additional to
 those requests. Queue lookup, heartbeat, current readings and optional history
 now share one HTTPS request. A found feed is claimed on the same connection
 without releasing the mutex to other requests. Polling pauses one second after
-completion, rather than immediately repeating a slow request. RFID runs after
-the command check. Background heartbeat remains available during dispensing,
+completion, rather than immediately repeating a slow request.
+Background heartbeat remains available during dispensing,
 while successful batched heartbeats suppress redundant standalone uploads.
 
 The RPC respects existing device RLS and boot binding. It does not claim or
@@ -94,11 +94,15 @@ configured separately in the ignored `wifi_setup_secrets.h`; follow the
 ## Build and wiring
 
 Select your ESP32 board in Arduino IDE and install its ESP32 board package.
-Required libraries: ArduinoJson, MFRC522, and HX711. Serial baud rate: 115200.
+Required libraries: ArduinoJson and HX711. Serial baud rate: 115200.
 
-- Motor: RPWM 27, LPWM 14, R_EN 25, L_EN 33.
+- BTS7960: connect both R_EN and L_EN to GPIO25, RPWM to GPIO27,
+  LPWM to GPIO14, and signal GND to ESP32 GND.
 - HX711: DOUT 4, SCK 15.
-- RFID: SDA/SS 5, RST 22; uses the default SPI bus.
+- Cooling pump driver: GPIO13 to trigger and common signal ground. GPIO35
+  accepts isolated 3.3 V interlock feedback with an external pull-down in
+  interlocked mode. Leave GPIO35 disconnected in MOSFET-only mode. See the
+  [cooling wiring guide](../../docs/hardware/cooling-pump-integration.md).
 - Temperature UART: RX GPIO 26 from ESP32 #3 TX GPIO 26 with a shared ground. See the [ESP32 #3 wiring](../FeedSmart_ESP32_3/README.md#temperature-sensor).
 - JSN-SR04T: TRIG 32, ECHO 34 through a 5 V-to-3.3 V divider; common ground.
 

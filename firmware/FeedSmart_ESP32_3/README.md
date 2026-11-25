@@ -22,8 +22,9 @@ baud. App feeding starts disabled after every restart.
    tared and calibrated. During motor runs or if the measurement goes stale,
    the next heartbeat clears the hopper reading.
 
-The sketch uses RPWM GPIO 14, LPWM GPIO 27, and enable GPIO 25. The HX711
-uses DOUT GPIO 34 and SCK GPIO 32.
+Connect both BTS7960 enable inputs (R_EN and L_EN) to ESP32 #3 GPIO 25.
+Connect RPWM to GPIO 14, LPWM to GPIO 27, and the driver's signal GND to
+ESP32 GND. The HX711 uses DOUT GPIO 34 and SCK GPIO 32.
 
 ## Temperature sensor
 

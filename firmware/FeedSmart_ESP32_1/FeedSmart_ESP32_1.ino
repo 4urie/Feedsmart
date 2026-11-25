@@ -21,8 +21,6 @@ WifiFallback wifiFallback;
 #include <freertos/task.h>
 #include <HTTPClient.h>
 #include <ArduinoJson.h>
-#include <SPI.h>
-#include <MFRC522.h>
 #include <HX711.h>
 #include <math.h>
 #include "portion_control.h"
@@ -80,8 +78,7 @@ const int COOLING_PUMP_PIN = 13;
 // ===== DC Motor Driver =====
 const int MOTOR_RPWM = 27;
 const int MOTOR_LPWM = 14;
-const int MOTOR_REN  = 25;
-const int MOTOR_LEN  = 33;
+const int MOTOR_ENABLE_PIN = 25;
 
 // PWM speed: 0 = stopped, 255 = full speed
 const int MOTOR_SPEED = 200;
@@ -90,10 +87,6 @@ constexpr uint32_t weightDispenseTimeoutMs = 120000;
 // Maximum permitted run time (seconds)
 const float MAX_FEED_SECONDS = 30.0;
 
-
-// RFID
-const int RFID_SDA = 5;
-const int RFID_RST = 22;
 
 // One-way UART from ESP32 #3.
 constexpr int TEMPERATURE_RX_PIN = 26;
@@ -113,7 +106,6 @@ const int HX711_SCK  = 15;
 const float loadCellCalFactor = 431.0f * 1.32f / 2.70f;
 const float feedCapacityKg = 9.0; // Feeder 1 full food level in the app.
 
-MFRC522 mfrc522(RFID_SDA, RFID_RST);
 HX711 scale;
 
 portMUX_TYPE sensorSnapshotMux = portMUX_INITIALIZER_UNLOCKED;
@@ -143,11 +135,6 @@ std::atomic<bool> portionPending{false}, portionStorageReady{false}, localJogSch
 unsigned long lastPoll = 0;
 const unsigned long pollInterval = 1000; // Pause after each completed command lookup.
 std::atomic<uint32_t> lastHeartbeatSentAt{0};
-
-// RFID debounce
-String lastUid = "";
-unsigned long lastUidAt = 0;
-const unsigned long uidCooldownMs = 2000;
 
 // MLX history rules
 double lastAmbient = NAN;
@@ -187,8 +174,7 @@ TaskHandle_t motorDeadlineHandle = nullptr;
 
 void stopMotor() {
   portENTER_CRITICAL(&motorMux);
-  digitalWrite(MOTOR_REN, LOW);
-  digitalWrite(MOTOR_LEN, LOW);
+  digitalWrite(MOTOR_ENABLE_PIN, LOW);
   if (motorActive) motorStoppedAt = millis();
   motorActive = false;
   portEXIT_CRITICAL(&motorMux);
@@ -226,8 +212,7 @@ void motorDeadlineTask(void*) {
         now, motorStartedAt, motorPlannedMs, motorStopRequested.load());
       int fault = decision.fault;
       if (decision.stop) {
-        digitalWrite(MOTOR_REN, LOW);
-        digitalWrite(MOTOR_LEN, LOW);
+        digitalWrite(MOTOR_ENABLE_PIN, LOW);
         motorStoppedAt = millis();
         motorActive = false;
         if (portion::motorTimingFault(motorPlannedMs,
@@ -240,11 +225,11 @@ void motorDeadlineTask(void*) {
   }
 }
 
-bool startMotorWindow(uint8_t pwm, uint32_t duration, bool jog) {
+bool startMotorWindow(uint8_t pwm, uint32_t duration, bool jog, bool reverse = false) {
   stopMotor();
   const uint32_t configAt = millis();
-  analogWrite(MOTOR_RPWM, 0);
-  analogWrite(MOTOR_LPWM, pwm);
+  analogWrite(reverse ? MOTOR_LPWM : MOTOR_RPWM, 0);
+  analogWrite(reverse ? MOTOR_RPWM : MOTOR_LPWM, pwm);
   const uint32_t configMs = millis() - configAt;
   if (configMs > 20) Serial.printf("Timing: PWM setup (driver OFF) %lu ms\n", (unsigned long)configMs);
   portENTER_CRITICAL(&motorMux);
@@ -261,8 +246,7 @@ bool startMotorWindow(uint8_t pwm, uint32_t duration, bool jog) {
     motorPlannedMs = duration;
     motorJog = jog;
     motorActive = true;
-    digitalWrite(MOTOR_REN, HIGH);
-    digitalWrite(MOTOR_LEN, HIGH);
+    digitalWrite(MOTOR_ENABLE_PIN, HIGH);
   }
   portEXIT_CRITICAL(&motorMux);
   return allowed;
@@ -281,8 +265,17 @@ bool motorWindowFault(uint32_t planned, uint32_t ownerAt, uint32_t ownerStopAt,
 }
 
 // Owns the existing scale/motor mutex without blocking the Serial/HX711 task.
-void localJogTask(void* parameter) {
-  const uint32_t jogMs = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(parameter));
+struct LocalJogSettings {
+  uint32_t durationMs;
+  uint8_t pwm;
+  bool reverse;
+};
+
+LocalJogSettings localJogSettings;
+
+void localJogTask(void*) {
+  const LocalJogSettings settings = localJogSettings;
+  const uint32_t jogMs = settings.durationMs;
   if (xSemaphoreTake(scaleOperationMutex, 0) != pdTRUE) {
     Serial.println("Jog rejected: another scale or feeder operation is active.");
   } else {
@@ -296,8 +289,10 @@ void localJogTask(void* parameter) {
       portEXIT_CRITICAL(&sensorSnapshotMux);
       motorCutoffFault.store(0);
       const uint32_t started = millis();
-      if (startMotorWindow(MOTOR_SPEED, jogMs, true)) {
-        Serial.printf("Feeder 1 jog: %lu ms, same direction as dispensing. Send stop to end early; feed is unmeasured.\n", (unsigned long)jogMs);
+      if (startMotorWindow(settings.pwm, jogMs, true, settings.reverse)) {
+        Serial.printf("Feeder 1 %s jog: PWM %u for %lu ms. Send s to stop.\n",
+                      settings.reverse ? "reverse" : "forward", unsigned(settings.pwm),
+                      (unsigned long)jogMs);
         while (motorIsActive()) vTaskDelay(pdMS_TO_TICKS(5));
         const uint32_t stoppedAt = millis();
         stopMotor();
@@ -314,18 +309,22 @@ void localJogTask(void* parameter) {
   vTaskDelete(nullptr);
 }
 
-bool scheduleLocalJog(uint32_t jogMs) {
+bool scheduleLocalJog(uint32_t jogMs, uint8_t pwm, bool reverse) {
   if (jogMs < portion::minLocalJogMs || jogMs > portion::maxLocalJogMs ||
       !portion::localJogAllowed(motorStopRequested.load(),
         portionPending.load(), portionStorageReady.load(), motorDeadlineHandle != nullptr)) return false;
   bool expected = false;
   if (!localJogScheduled.compare_exchange_strong(expected, true)) return false;
-  if (xTaskCreate(localJogTask, "local-jog", 4096,
-        reinterpret_cast<void*>(static_cast<uintptr_t>(jogMs)), 2, nullptr) != pdPASS) {
+  localJogSettings = {jogMs, pwm, reverse};
+  if (xTaskCreate(localJogTask, "local-jog", 4096, nullptr, 2, nullptr) != pdPASS) {
     localJogScheduled.store(false);
     return false;
   }
   return true;
+}
+
+bool scheduleLocalJog(uint32_t jogMs) {
+  return scheduleLocalJog(jogMs, MOTOR_SPEED, false);
 }
 
 String jogPage() {
@@ -355,24 +354,6 @@ String isoNow() {
   return String(buf);
 }
 
-String readUid() {
-  if (!mfrc522.PICC_IsNewCardPresent()) return "";
-  if (!mfrc522.PICC_ReadCardSerial()) return "";
-
-  String uid = "";
-  for (byte i = 0; i < mfrc522.uid.size; i++) {
-    if (mfrc522.uid.uidByte[i] < 0x10) uid += "0";
-    uid += String(mfrc522.uid.uidByte[i], HEX);
-  }
-
-  uid.toUpperCase();
-
-  mfrc522.PICC_HaltA();
-  mfrc522.PCD_StopCrypto1();
-
-  return uid;
-}
-
 // All requests share the TLS-memory mutex. Bound background handshakes too,
 // so they cannot hold cooling updates behind the default 120-second timeout.
 bool beginCloudHttp(HTTPClient& http, WiFiClientSecure& tls, const String& url) {
@@ -385,32 +366,6 @@ bool beginCloudHttp(HTTPClient& http, WiFiClientSecure& tls, const String& url) 
     return url.startsWith("https://") && http.begin(tls, url);
   }
   return http.begin(url); // Preserve non-cooling installations without a CA.
-}
-
-void postRfidScan(const String& uid) {
-  if (WiFi.status() != WL_CONNECTED) return;
-
-  String url = String(supabaseUrl) + "/rest/v1/rfid_scans";
-
-  CloudRequestGuard networkGuard;
-  if (!networkGuard) return;
-  WiFiClientSecure tls;
-  HTTPClient http;
-  if (!beginCloudHttp(http, tls, url)) return;
-  http.addHeader("apikey", supabaseAnonKey);
-  http.addHeader("Authorization", String("Bearer ") + supabaseAnonKey);
-  http.addHeader("Content-Type", "application/json");
-
-  String body = String("{\"device_id\":\"") + deviceId +
-                "\",\"uid\":\"" + uid +
-                "\",\"scanned_at\":\"" + isoNow() + "\"}";
-
-  int code = http.POST(body);
-
-  Serial.print("RFID POST code: ");
-  Serial.println(code);
-
-  http.end();
 }
 
 void sendHeartbeat() {
@@ -514,9 +469,15 @@ void waterSensorTask(void*) {
 bool readSetupScaleRaw(double& average) {
   int64_t total = 0;
   for (int i = 0; i < 20; ++i) {
-    if (!scale.wait_ready_timeout(1500)) return false;
+    if (!scale.wait_ready_timeout(1500)) {
+      Serial.println("Scale setup failed: HX711 timed out. Check DOUT GPIO4, SCK GPIO15, power and ground.");
+      return false;
+    }
     const long raw = scale.read();
-    if (raw <= -8388600L || raw >= 8388600L) return false;
+    if (raw <= -8388600L || raw >= 8388600L) {
+      Serial.println("Scale setup failed: HX711 reading saturated. Check load cell wiring and load.");
+      return false;
+    }
     total += raw;
   }
   average = double(total) / 20;
@@ -555,10 +516,9 @@ bool saveScaleSettings(int32_t offset, float factor) {
 bool applyScaleSetup(bool tare, double knownGrams) {
   stopMotor();
   double raw = 0;
-  if (!readSetupScaleRaw(raw)) {
-    Serial.println("Scale setup failed: timeout or saturated reading.");
-    return false;
-  }
+  Serial.println(tare ? "Taring: keep the empty hopper still..." :
+                       "Calibrating: keep the reference weight still...");
+  if (!readSetupScaleRaw(raw)) return false;
   if (tare) return saveScaleSettings(int32_t(raw), scale.get_scale());
   const double netCounts = raw - scale.get_offset();
   if (fabs(netCounts / scale.get_scale()) < 1.5) {
@@ -612,6 +572,17 @@ void handleScaleCommand(String command) {
     }
     return;
   }
+  if (command.startsWith("f ") || command.startsWith("r ")) {
+    const String amount = command.substring(2);
+    char* end = nullptr;
+    const long pwm = strtol(amount.c_str(), &end, 10);
+    if (end == amount.c_str() || *end != '\0' || pwm < 1 || pwm > 255) {
+      Serial.println("Enter f or r followed by PWM from 1 to 255.");
+    } else if (!scheduleLocalJog(portion::localJogMs, static_cast<uint8_t>(pwm), command[0] == 'r')) {
+      Serial.println("Jog rejected: check status and clear the stop latch with resume when safe.");
+    }
+    return;
+  }
   if (command == "status") {
     Serial.printf("Feeder 1: app feeding=%s, stop latch=%s, motor=%s, jog=%s, pending result=%s, command storage=%s, cutoff=%s. Scale controls gram-based dispensing.\n",
       feedingEnabled.load() ? "enabled" : "disabled", motorStopRequested.load() ? "SET" : "clear",
@@ -630,7 +601,7 @@ void handleScaleCommand(String command) {
   const bool tare = command == "scale tare-empty" || command == "t";
   const bool calibrate = command.startsWith("scale calibrate ");
   if (!tare && !calibrate) {
-    Serial.println("Commands: status | scale status | scale tare-empty | scale calibrate <known grams> | jog 1 | stop | resume");
+    Serial.println("Commands: f <PWM> | r <PWM> | s | t | c <known grams> | status | scale status | jog 1 | resume");
     return;
   }
   char* end = nullptr;
@@ -645,16 +616,21 @@ void handleScaleCommand(String command) {
     Serial.println("Scale setup rejected: feeding is running. Retry when idle.");
     return;
   }
-  applyScaleSetup(tare, knownGrams);
+  if (applyScaleSetup(tare, knownGrams)) {
+    Serial.println(tare ? "Tare saved. Add a known weight and send c <grams>." :
+                         "Calibration saved.");
+  }
   xSemaphoreGive(scaleOperationMutex);
 }
 
 void serviceScaleSerial() {
   static String line;
   static bool overflow = false;
+  static uint32_t lastByteAt = 0;
   // Bound work per sample even if the serial input is continuously flooded.
   for (int i = 0; i < 96 && Serial.available(); ++i) {
     const char c = char(Serial.read());
+    lastByteAt = millis();
     if (c == '\r' || c == '\n') {
       if (!overflow && line.length()) {
         line.trim();
@@ -667,6 +643,16 @@ void serviceScaleSerial() {
     } else {
       overflow = true;
     }
+  }
+  // Match the other feeders' serial read timeout without blocking HX711 reads.
+  if ((line.length() || overflow) && !Serial.available() &&
+      uint32_t(millis() - lastByteAt) >= 1000) {
+    if (!overflow) {
+      line.trim();
+      if (line.length()) handleScaleCommand(line);
+    }
+    line = "";
+    overflow = false;
   }
 }
 
@@ -758,10 +744,11 @@ void temperatureLinkTask(void*) {
     if (uint32_t(millis() - lastPrintAt) < 1000) continue;
     lastPrintAt = millis();
     portENTER_CRITICAL(&sensorSnapshotMux);
-    const double kg = latestDisplayKg;
+    const double grams = uint32_t(millis() - latestWeightAt) <= 5000
+      ? latestDisplayKg * 1000.0 : NAN;
     portEXIT_CRITICAL(&sensorSnapshotMux);
-    Serial.printf("Feed: %.2f kg\n", kg);
-    if (!isfinite(kg)) Serial.println("HX711 weight unavailable: missing conversion, saturation, or scale setup required.");
+    if (isfinite(grams)) Serial.printf("Weight: %.1f g\n", grams);
+    else Serial.println("HX711 weight unavailable: missing conversion, saturation, or scale setup required.");
   }
 }
 
@@ -771,6 +758,7 @@ String dispensePortion(double targetG) {
   motorCutoffFault.store(0);
   constexpr uint32_t duration = weightDispenseTimeoutMs;
   double startG = NAN, actualG = NAN;
+  uint32_t sampleAt = 0;
   bool success = false;
   const char* reason = nullptr;
   uint32_t actualMotorMs = 0;
@@ -785,8 +773,10 @@ String dispensePortion(double targetG) {
 
   if (!reason) {
     portENTER_CRITICAL(&sensorSnapshotMux);
-    if (uint32_t(millis() - latestSensorAt) < 1500)
+    if (uint32_t(millis() - latestSensorAt) < 1500) {
       startG = latestFeedKg * 1000.0;
+      sampleAt = latestSensorAt;
+    }
     portEXIT_CRITICAL(&sensorSnapshotMux);
     if (!isfinite(startG)) reason = "scale unavailable";
     else if (startG < targetG) reason = "insufficient hopper feed";
@@ -795,29 +785,40 @@ String dispensePortion(double targetG) {
   if (!reason) {
     Serial.printf("Feeder 1: dispensing %.1f g from %.1f g; stop at %.1f g.\n",
       targetG, startG, startG - targetG);
-    bool slow = targetG <= 10.0;
+    bool slow = false;
     if (!startMotorWindow(slow ? 200 : 255, duration, false)) {
       reason = motorFaultReason();
       if (!reason) reason = "motor start rejected";
     } else {
       const uint32_t motorOnAt = motorStartedAt;
       uint32_t ownerPreviousAt = motorOnAt;
+      double olderG = startG;
+      double previousG = startG;
       while (motorIsActive()) {
         const uint32_t now = millis();
         recordCloudMaximum(maxOwnerGapMs, uint32_t(now - ownerPreviousAt));
         ownerPreviousAt = now;
         if (motorStopRequested.load()) { reason = "emergency stop"; break; }
         double currentG = NAN;
+        uint32_t currentSampleAt;
         portENTER_CRITICAL(&sensorSnapshotMux);
-        if (uint32_t(millis() - latestSensorAt) < 1500)
+        currentSampleAt = latestSensorAt;
+        if (uint32_t(millis() - currentSampleAt) < 1500)
           currentG = latestFeedKg * 1000.0;
         portEXIT_CRITICAL(&sensorSnapshotMux);
         if (!isfinite(currentG)) { reason = "scale unavailable"; break; }
-        actualG = fmax(0.0, startG - currentG);
-        if (currentG <= startG - targetG) { success = true; break; }
-        if (!slow && startG - currentG >= targetG - 10.0) {
-          analogWrite(MOTOR_LPWM, 200);
-          slow = true;
+        if (currentSampleAt != sampleAt) {
+          sampleAt = currentSampleAt;
+          const double remainingG = fmax(fmin(olderG, previousG),
+                                         fmin(currentG, fmax(olderG, previousG)));
+          olderG = previousG;
+          previousG = currentG;
+          actualG = fmax(0.0, startG - remainingG);
+          if (actualG >= targetG) { success = true; break; }
+          if (!slow && actualG >= targetG * 0.80) {
+            analogWrite(MOTOR_LPWM, 200);
+            slow = true;
+          }
         }
         if (portion::deadlineReached(now, motorOnAt, duration)) break;
         delay(1);
@@ -915,8 +916,7 @@ void setup() {
   // ===== Initialize DC Motor Driver =====
 pinMode(MOTOR_RPWM, OUTPUT);
 pinMode(MOTOR_LPWM, OUTPUT);
-pinMode(MOTOR_REN, OUTPUT);
-pinMode(MOTOR_LEN, OUTPUT);
+pinMode(MOTOR_ENABLE_PIN, OUTPUT);
 
   pinMode(WATER_TRIG, OUTPUT);
   digitalWrite(WATER_TRIG, LOW);
@@ -932,8 +932,7 @@ pinMode(MOTOR_LEN, OUTPUT);
   analogReadResolution(12);
 
  // Keep driver disabled at startup
-digitalWrite(MOTOR_REN, LOW);
-digitalWrite(MOTOR_LEN, LOW);
+digitalWrite(MOTOR_ENABLE_PIN, LOW);
 
 stopMotor();
 analogWriteResolution(MOTOR_RPWM, 8);
@@ -946,10 +945,6 @@ analogWriteResolution(MOTOR_LPWM, 8);
     return;
   }
   wifiProvisioning.checkBootButton(1, WIFI_SETUP_PASSWORD);
-
-  SPI.begin();
-  mfrc522.PCD_Init();
-  Serial.println("RFID ready");
 
   Serial1.begin(TEMPERATURE_BAUD, SERIAL_8N1, TEMPERATURE_RX_PIN, -1);
 
@@ -975,7 +970,7 @@ analogWriteResolution(MOTOR_LPWM, 8);
   } else {
     Serial.println("Scale setup required. Empty hopper, then send: scale tare-empty");
   }
-  Serial.println("Scale persistence v1. Commands: scale status | scale tare-empty | scale calibrate <grams>");
+  Serial.println("Scale commands: t = tare empty | c <grams> = calibrate | scale status");
 
   if (xTaskCreatePinnedToCore(weightTask, "weight", 4096, nullptr,
                               1, nullptr, 1) != pdPASS) {
@@ -1066,8 +1061,7 @@ bool serviceFeederControl(int64_t id) {
   if (success) {
     feedingEnabled.store(wanted);
     if (!wanted) {
-      digitalWrite(MOTOR_REN, LOW);
-      digitalWrite(MOTOR_LEN, LOW);
+      digitalWrite(MOTOR_ENABLE_PIN, LOW);
     }
   }
   portEXIT_CRITICAL(&motorMux);
@@ -1083,23 +1077,6 @@ bool serviceFeederControl(int64_t id) {
 }
 
 #include "feeder1_command_service.h"
-
-void serviceRfid() {
-  String uid = readUid();
-  if (uid.length() > 0) {
-    unsigned long now = millis();
-
-    if (uid != lastUid || (now - lastUidAt) > uidCooldownMs) {
-      Serial.print("RFID UID: ");
-      Serial.println(uid);
-
-      postRfidScan(uid);
-
-      lastUid = uid;
-      lastUidAt = now;
-    }
-  }
-}
 
 void serviceAppScaleRequests() {
   static uint32_t lastPollAt = 0;
@@ -1136,6 +1113,5 @@ void loop() {
   wifiFallback.tick();
   if (scaleRequestState.load() != scaleQueued) serviceFeederCommands();
   serviceAppScaleRequests();
-  serviceRfid();
   delay(10);
 }
