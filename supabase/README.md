@@ -73,7 +73,8 @@ changing cage assignments or sending hardware commands. Feeder 1's database
 device ID is `esp32_1`; cage assignments use `feeder1` (legacy `feeder_1` is also
 recognized). A missing/recent heartbeat is separate from assignment permission.
 
-For the ESP32 #1 shared water sensor, run `add_current_water_level.sql` on an existing database before uploading the updated firmware.
+For the ESP32 #1 shared water sensor, see [Managed Feeder 1 water and cooling](#managed-feeder-1-water-and-cooling).
+`add_current_water_level.sql` supports older firmware that reports to `sensor_current`.
 
 For immutable metric history and daily encrypted backups, apply
 `data_integrity_recovery.sql` after the base/feeder migrations, then follow the
@@ -268,9 +269,13 @@ by the board. Its local timeout and Serial stop also work during a portion.
 
 ### Managed Feeder 1 water and cooling
 
-Apply `feeder1_water_level.sql` before updating the firmware. The app reads
-the shared tank level from Feeder 1 heartbeats. Invalid and stale levels show
-as unavailable. Remote manual cooling uses the existing `cooling_control.sql`
+Apply `feeder1_water_level.sql` before updating the firmware. ESP32 #1 sends
+the shared tank percentage to the `esp32_1` row in `public.devices`. The app
+reads it every five seconds and displays it under **Sensors → Water** and on
+the dashboard. The firmware sends a null for invalid readings. The app also
+treats heartbeats older than 60 seconds as unavailable.
+
+Remote manual cooling uses the existing `cooling_control.sql`
 exchange and a private `cooling_config.h` with the installation's device
 token and trusted CA. The managed firmware accepts pulses of up to five
 seconds and does not advertise automatic temperature control.

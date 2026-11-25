@@ -19,8 +19,18 @@ void main() {
         home: Scaffold(body: WaterTankCard(level: null, demo: false)),
       ),
     );
-    expect(find.text('Unavailable'), findsOneWidget);
+    expect(find.text('No water reading'), findsWidgets);
     expect(find.text('0%'), findsNothing);
+  });
+
+  testWidgets('displays a valid zero reading as low water', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(body: WaterTankCard(level: 0, demo: false)),
+      ),
+    );
+    expect(find.text('0%'), findsOneWidget);
+    expect(find.text('Low level'), findsOneWidget);
   });
   testWidgets('water fill animates when the reading changes', (tester) async {
     Widget card(double level) => MaterialApp(

@@ -649,7 +649,11 @@ void setup() {
   }
   help();
   cloudRequestMutex = xSemaphoreCreateMutex();
-  if (strlen(COOLING_DEVICE_TOKEN) >= 64) beginCooling();
+  if (strlen(COOLING_DEVICE_TOKEN) >= 64) {
+    beginCooling();
+  } else {
+    Serial.println("Remote cooling unavailable: configure cooling_config.h with the registered device token and trusted CA.");
+  }
   startCloud();
   if (xTaskCreatePinnedToCore(waterCoolingTask, "water-cooling", 3072, nullptr, 2, nullptr, 1) != pdPASS)
     Serial.println("Water/cooling task failed; pump remains OFF");

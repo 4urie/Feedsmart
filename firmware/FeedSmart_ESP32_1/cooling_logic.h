@@ -38,10 +38,15 @@ class Logic {
   bool automaticRun = false;
   bool outputOn() const { return state == State::Running; }
 
+  uint32_t remainingMs(uint32_t now) const {
+    const uint32_t elapsed = now - started_;
+    return outputOn() && elapsed < duration_ ? duration_ - elapsed : 0;
+  }
+
   void startAutomatic(uint32_t now, const Inputs& in) {
     if (state != State::Off || blocked(in)) return;
     automaticRun = true;
-    duration_ = 5000;
+    duration_ = maxRuntimeMs;
     started_ = now;
     state = State::Starting;
     reason = "automatic_start";

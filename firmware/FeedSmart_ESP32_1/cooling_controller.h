@@ -34,8 +34,8 @@ struct CoolingReport {
   bool cloudSeen = false;
   uint32_t waterAgeMs = 0;
   double waterLevel = NAN;
+  uint32_t runtimeRemainingMs = 0, runtimeSampledAt = 0;
   bool automaticEnabled = false, automaticRunning = false;
-  double ambientC = NAN;
 };
 static portMUX_TYPE coolingMux = portMUX_INITIALIZER_UNLOCKED;
 static QueueHandle_t coolingQueue = nullptr;
@@ -116,12 +116,13 @@ void coolingControlTask(void*) {
     report.state = logic.state;
     report.ackId = logic.ackId;
     report.output = logic.outputOn();
+    report.runtimeRemainingMs = logic.remainingMs(now);
+    report.runtimeSampledAt = now;
     report.ready = coolingOutputEnabled && (!coolingNeedsInterlock || in.interlock);
     report.reason = automaticEnabled && logic.state == cooling::State::Off
       ? automatic.reason : logic.reason;
     report.automaticEnabled = automaticEnabled;
     report.automaticRunning = logic.automaticRun && logic.outputOn();
-    report.ambientC = temperature.fault(now) ? NAN : temperature.celsius;
     portENTER_CRITICAL(&coolingMux);
     coolingReport = report;
     portEXIT_CRITICAL(&coolingMux);
@@ -135,6 +136,8 @@ void coolingNetworkTask(void*) {
   cooling::State lastLogged = cooling::State::Error;
   uint32_t lastExchangeMs = 0;
   int lastCode = 0;
+  bool supportsObjectTemperature = false;
+  uint32_t lastReadinessLog = millis() - 10000UL;
   for (;;) {
     if (WiFi.status() != WL_CONNECTED || time(nullptr) < 1700000000 ||
         strlen(COOLING_DEVICE_TOKEN) < 64 || strlen(COOLING_ROOT_CA) < 100) {
@@ -174,14 +177,16 @@ void coolingNetworkTask(void*) {
     r["ack_id"] = report.ackId;
     r["state"] = cooling::name(report.state);
     r["output_on"] = report.output;
+    const uint32_t runtimeReportAge = millis() - report.runtimeSampledAt;
+    r["runtime_remaining_ms"] = report.runtimeRemainingMs > runtimeReportAge
+      ? report.runtimeRemainingMs - runtimeReportAge : 0;
     r["hardware_ready"] = report.ready; // Legacy field: output readiness, not proof of a cutoff.
     r["control_mode"] = COOLING_MOSFET_ONLY ? "mosfet_only" : "interlocked";
     r["reason"] = report.reason;
-    r["automatic_supported"] = false;
+    r["automatic_supported"] = supportsObjectTemperature;
     r["automatic_enabled"] = report.automaticEnabled;
     r["automatic_running"] = report.automaticRunning;
-    if (isfinite(report.ambientC)) r["ambient_c"] = report.ambientC;
-    else r["ambient_c"] = nullptr;
+    r["ambient_c"] = nullptr;
     String body;
     serializeJson(payload, body);
     WiFiClientSecure tls;
@@ -203,11 +208,25 @@ void coolingNetworkTask(void*) {
     JsonDocument response;
     if (code == 200 && !deserializeJson(response, http.getString()) && response["commissioned"].is<bool>()) {
       registered = true;
+      supportsObjectTemperature = response.containsKey("object_temperature");
+      const auto objectTemperature = response["object_temperature"].as<JsonObjectConst>();
+      const uint32_t receivedAt = millis();
+      const uint32_t sampleAgeMs = (objectTemperature["age_ms"] | 25000U) +
+        (receivedAt - exchangeAt);
+      const double objectC = objectTemperature["celsius"] | static_cast<double>(NAN);
+      if (millis() - lastReadinessLog >= 10000UL) {
+        lastReadinessLog = millis();
+        Serial.printf("Cooling readiness: commissioned=%d, hardware_ready=%d, state=%s, reason=%s, water=%.1f%%\n",
+                      int(response["commissioned"].as<bool>()), int(report.ready),
+                      cooling::name(report.state), report.reason, report.waterLevel);
+      }
       portENTER_CRITICAL(&coolingMux);
       coolingCloudAt = millis();
       coolingCloudSeen = true;
       coolingServerEnabled = response["commissioned"].as<bool>();
-      coolingAutomaticEnabled = false;
+      coolingAutomaticEnabled = supportsObjectTemperature && response["automatic_enabled"].as<bool>();
+      coolingTemperature.observe(sampleAgeMs < cooling::temperatureTimeoutMs ? objectC : NAN,
+                                 receivedAt - sampleAgeMs);
       portEXIT_CRITICAL(&coolingMux);
       JsonObject c = response["command"].as<JsonObject>();
       if (!c.isNull() && strcmp(c["boot_id"] | "", coolingBootId) == 0 &&
@@ -218,7 +237,6 @@ void coolingNetworkTask(void*) {
           cmd.id = c["id"].as<uint64_t>();
           cmd.start = strcmp(action, "start") == 0;
           cmd.durationMs = c["duration_ms"] | 0U;
-          if (cmd.durationMs > 5000) cmd.durationMs = 0;
           cmd.expiresEpoch = c["expires_epoch"].as<int64_t>();
           if (cmd.id != lastLoggedCommand) {
             Serial.printf("Cooling command: %llu %s\n", static_cast<unsigned long long>(cmd.id), action);

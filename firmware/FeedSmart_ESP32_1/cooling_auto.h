@@ -5,7 +5,7 @@
 namespace cooling {
 constexpr double automaticStartC = 34.0;
 constexpr double automaticStopC = 33.0;
-constexpr uint32_t temperatureTimeoutMs = 5000;
+constexpr uint32_t temperatureTimeoutMs = 25000;
 constexpr uint32_t automaticQualificationMs = 5000;
 constexpr uint32_t automaticRestMs = 60000;
 
@@ -56,11 +56,11 @@ class Automatic {
         "automatic_waiting";
       return;
     }
-    if (temp.celsius >= automaticStartC) {
+    if (temp.celsius > automaticStartC) {
       if (!hotSeen_) { hotSeen_ = true; hotSince_ = now; }
       if (uint32_t(now - hotSince_) >= automaticQualificationMs) demand_ = true;
-    } else if (!demand_) {
-      hotSeen_ = false;
+    } else {
+      hotSeen_ = demand_ = false;
     }
     if (logic.state != State::Off) return; // Faults require operator Stop.
     if (restRequired_ && uint32_t(now - stoppedAt_) < automaticRestMs) {

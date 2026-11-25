@@ -15,6 +15,15 @@ class CoolingStatus {
   bool get automaticSupported => row['automatic_supported'] == true;
   bool get automaticEnabled => row['automatic_requested'] == true;
   bool get automaticApplied => row['automatic_enabled'] == true;
+  bool get supportsLongPulses => row['runtime_remaining_ms'] is num;
+
+  int? get remainingSeconds {
+    if (state != CoolingState.running || !supportsLongPulses) return null;
+    final remaining = (row['runtime_remaining_ms'] as num).toInt();
+    final age = now.difference(reportedAt!).inMilliseconds;
+    return ((remaining - age).clamp(0, 20000) / 1000).ceil();
+  }
+
   bool get automaticRunning => row['automatic_running'] == true;
 
   Map<String, dynamic>? get command => row['command'] is Map
@@ -80,7 +89,7 @@ class CoolingStatus {
     'water_low_or_stale' =>
       'Cooling stopped: water is low, unavailable, or stale. The displayed water level may be older than the controller reading. Check the tank and sensor, then send Stop to clear the fault.',
     'temperature_unavailable' || 'temperature_invalid' || 'temperature_stale' =>
-      'Automatic cooling needs a valid ambient temperature reading less than 5 seconds old. Check the sensor; send Stop to clear a controller fault.',
+      'Automatic cooling needs a valid object temperature reading from ESP32 #3 less than 25 seconds old. Check the sensor; send Stop to clear a controller fault.',
     _ => null,
   };
 
@@ -107,14 +116,14 @@ class CoolingStatus {
       return 'Automatic cooling ${automaticEnabled ? 'enable' : 'disable'} requested; waiting for controller acknowledgement.';
     }
     if (automaticRunning && state == CoolingState.running) {
-      return 'Automatic cooling: controller reports output ON for a pulse of up to 5 seconds. Water flow is not measured.';
+      return 'Automatic cooling: controller reports output ON for an automatic pulse. Water flow is not measured.';
     }
     if (automaticEnabled && state == CoolingState.off) {
       if (row['reason'] == 'automatic_rest') {
         return 'Automatic cooling: waiting at least 60 seconds between pulses.';
       }
       return _waterFaultDetail(row['reason']) ??
-          'Automatic cooling armed: starts after ambient temperature stays at 34°C or higher for 5 seconds; stops at 33°C.';
+          'Automatic cooling armed: starts after object temperature stays above 34°C for 5 seconds; stops at 33°C.';
     }
     return switch (state) {
       CoolingState.off => 'Controller reports output OFF.',

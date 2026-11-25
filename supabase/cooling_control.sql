@@ -29,6 +29,8 @@ alter table public.cooling_status add column if not exists control_mode text not
 alter table public.cooling_status add column if not exists automatic_supported boolean not null default false;
 alter table public.cooling_status add column if not exists automatic_enabled boolean not null default false;
 alter table public.cooling_status add column if not exists automatic_running boolean not null default false;
+alter table public.cooling_status add column if not exists runtime_remaining_ms integer
+  check (runtime_remaining_ms between 0 and 20000);
 alter table public.cooling_status add column if not exists ambient_c double precision;
 insert into public.cooling_status(device_id) values ('esp32_1') on conflict do nothing;
 create table if not exists public.cooling_commands (
@@ -187,6 +189,7 @@ begin
     update public.cooling_status set report_seq=seq, state=st, output_on=output,
       hardware_ready=ready, commissioned=cfg.commissioned,
       control_mode=coalesce(p_report->>'control_mode','interlocked'), reason=why, ack_id=ack, reported_at=now(),
+      runtime_remaining_ms=(p_report->>'runtime_remaining_ms')::integer,
       automatic_supported=coalesce((p_report->>'automatic_supported')::boolean,false),
       automatic_enabled=coalesce((p_report->>'automatic_enabled')::boolean,false),
       automatic_running=coalesce((p_report->>'automatic_running')::boolean,false),
@@ -205,7 +208,14 @@ begin
       (select 1 from public.profiles where id=c.requested_by and is_active and role in ('admin','caretaker'));
   select * into cmd from public.cooling_commands where boot_id=p_boot_id and status='pending'
     and expires_at>now() order by id desc limit 1;
-  return jsonb_build_object('commissioned',cfg.commissioned,'automatic_enabled',cfg.automatic_enabled,'command',
+  return jsonb_build_object('commissioned',cfg.commissioned,'automatic_enabled',cfg.automatic_enabled,
+    'object_temperature', (
+      select jsonb_build_object('celsius', t.object_c,
+        'age_ms', ceil(extract(epoch from (clock_timestamp()-t.updated_at))*1000)::integer)
+      from public.sensor_current t where t.device_id='esp32_3'
+        and t.object_c between -40 and 125
+        and t.updated_at between clock_timestamp()-interval '25 seconds' and clock_timestamp()
+    ), 'command',
     case when cmd.id is null then null else jsonb_build_object('id',cmd.id,'boot_id',cmd.boot_id,
       'action',cmd.action,'duration_ms',cmd.duration_ms,'expires_epoch',floor(extract(epoch from cmd.expires_at))) end);
 end $$;

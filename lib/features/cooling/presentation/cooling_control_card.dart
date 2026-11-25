@@ -103,6 +103,8 @@ class _CoolingControlCardState extends ConsumerState<CoolingControlCard> {
     final data = ref.watch(coolingStatusProvider);
     final repository = ref.watch(coolingRepositoryProvider);
     final status = data.hasError ? null : data.valueOrNull;
+    final remainingSeconds = status?.remainingSeconds;
+    final supportsLongPulses = status?.supportsLongPulses == true;
     final allowed =
         ref.watch(currentUserProvider)?.can(UserPermission.manageCooling) ==
         true;
@@ -117,7 +119,10 @@ class _CoolingControlCardState extends ConsumerState<CoolingControlCard> {
                   : status.canStart
                   ? 'Ready'
                   : 'Not ready',
-            CoolingState.running => 'Running',
+            CoolingState.running =>
+              remainingSeconds == null
+                  ? 'Running'
+                  : 'Running ($remainingSeconds s left)',
             CoolingState.starting => 'Starting',
             CoolingState.stopping => 'Stopping',
             CoolingState.error => 'Error',
@@ -180,8 +185,8 @@ class _CoolingControlCardState extends ConsumerState<CoolingControlCard> {
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Automatic cooling'),
-                subtitle: const Text(
-                  'Ambient ≥34°C: 5s pulses, 60s rest. Stops at 33°C. Stop Cooling also turns this off.',
+                subtitle: Text(
+                  'Object temperature above 34°C. Up to ${supportsLongPulses ? 20 : 5}s per pulse, 60s rest. Stops at 33°C. Stop Cooling also turns this off.',
                 ),
                 value: status!.automaticEnabled,
                 onChanged:
@@ -217,7 +222,14 @@ class _CoolingControlCardState extends ConsumerState<CoolingControlCard> {
               spacing: 8,
               runSpacing: 8,
               children: [
-                for (final seconds in [1, 2, 3, 4, 5])
+                for (final seconds in [
+                  1,
+                  2,
+                  3,
+                  4,
+                  5,
+                  if (supportsLongPulses) ...[10, 15, 20],
+                ])
                   ChoiceChip(
                     label: Text('${seconds}s'),
                     selected: _durationSeconds == seconds,
@@ -237,7 +249,7 @@ class _CoolingControlCardState extends ConsumerState<CoolingControlCard> {
             ),
             const SizedBox(height: 8),
             Text(
-              'Maximum available duration: 5 seconds.',
+              'Maximum available duration: ${supportsLongPulses ? 20 : 5} seconds.',
               style: textTheme.bodySmall,
             ),
             const SizedBox(height: 4),
