@@ -245,11 +245,14 @@ while idle, expire after 45 seconds, and require controller confirmation.
 The migration does not change the current device state or start a motor.
 
 
-### Feeder 1 load-cell calibration
+### Feeder load-cell calibration
 
-Apply `feeder_scale_calibration.sql` after `feeder_enable_control.sql` and
-flash the updated ESP32 #1 firmware. In the app, an active admin or caretaker
-can open the Feeder 1 feed-level card and select **Calibrate load cell**.
-Disable app feeding, tare the empty hopper, then place a known 100-9000 g
-weight in the hopper and submit its weight. Each step waits for the feeder
-to confirm that it saved the scale settings.
+Apply or reapply `feeder_scale_calibration.sql` after `feeder_enable_control.sql`
+before flashing the ESP32 #2 and #3 updates. Feeder 1 uses the same calibration
+firmware as before. Configure each board with its own local Wi-Fi and
+Supabase settings using its example headers. An active admin or caretaker
+can open the appropriate feed-level card and select **Calibrate load cell**.
+
+Disable app feeding for Feeder 1 or stop dispensing on Feeder 2 or 3. Tare the
+empty hopper, then place a known 100-9000 g weight in the hopper and submit
+its weight. Each step waits for that feeder to confirm it saved the settings.
