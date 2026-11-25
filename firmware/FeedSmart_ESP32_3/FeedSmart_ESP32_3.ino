@@ -29,7 +29,7 @@
 #include "hotspot_secrets.h"
 #else
 #include "hotspot_secrets.example.h"
-#endif
+#endif 
 
 constexpr int MLX_SDA_PIN = 21;
 constexpr int MLX_SCL_PIN = 22;
@@ -67,7 +67,9 @@ unsigned long lastReading = 0;
 float calibrationFactor = DEFAULT_CALIBRATION_FACTOR;
 bool dispensing = false;
 float dispenseStartWeight = 0;
+float previousWeightG = 0, olderWeightG = 0;
 float dispenseStopWeight = 0;
+float slowdownWindowG = 10.0f;
 unsigned long dispenseStarted = 0;
 unsigned long lastSample = 0;
 constexpr unsigned long DISPENSE_TIMEOUT_MS = 120000;
@@ -125,6 +127,87 @@ int postCloud(const char* path, const JsonDocument& body, const char* prefer, St
   return code;
 }
 
+struct TemperatureSample {
+  double ambient;
+  double object;
+  uint32_t sampledAt;
+};
+
+QueueHandle_t temperatureSamples = nullptr;
+
+void publishTemperature() {
+  TemperatureSample sample;
+  if (!temperatureSamples || xQueuePeek(temperatureSamples, &sample, 0) != pdTRUE) return;
+  const uint32_t ageMs = millis() - sample.sampledAt;
+  if (ageMs >= 5000 || !isfinite(sample.ambient) || !isfinite(sample.object)) return;
+
+  JsonDocument body;
+  body["device_id"] = deviceId;
+  body["ambient_c"] = sample.ambient;
+  body["object_c"] = sample.object;
+  body["updated_at"] = utcTimestamp(time(nullptr) - (ageMs + 999) / 1000);
+  const int code = postCloud("sensor_current?on_conflict=device_id", body,
+                             "resolution=merge-duplicates,return=minimal", nullptr);
+  if (code < 200 || code >= 300) Serial.printf("Temperature upload HTTP %d\n", code);
+}
+
+enum PortionState { portionIdle, portionQueued, portionRunning, portionFinished };
+std::atomic<PortionState> portionState{portionIdle};
+std::atomic<bool> feedingEnabled{false};
+int64_t appPortionId = 0;
+int appGrams = 0;
+uint32_t appQueuedAt = 0;
+float appDelivered = NAN;
+bool appSuccess = false;
+const char* appReason = nullptr;
+
+enum ControlState { controlIdle, controlQueued, controlFinished };
+std::atomic<ControlState> controlState{controlIdle};
+int64_t controlId = 0, controlExpires = 0;
+bool requestedEnable = false, controlSuccess = false;
+
+void pollDispense() {
+  JsonDocument body;
+  body["p_device_id"] = deviceId;
+  body["p_boot_id"] = scaleBootId;
+  String response;
+  if (controlState.load() == controlFinished) {
+    body["p_id"] = controlId;
+    body["p_success"] = controlSuccess;
+    int code = postCloud("rpc/finish_feeder_control", body, nullptr, &response);
+    if (code >= 200 && code < 300) controlState.store(controlIdle);
+    return;
+  }
+  if (controlState.load() != controlIdle) return;
+  const auto state = portionState.load();
+  if (state == portionFinished) {
+    body["p_id"] = appPortionId;
+    body["p_success"] = appSuccess;
+    body["p_reason"] = appReason;
+    if (isfinite(appDelivered)) body["p_grams"] = appDelivered;
+    else body["p_grams"] = nullptr;
+    int code = postCloud("rpc/finish_managed_dispense", body, nullptr, nullptr);
+    if (code >= 200 && code < 300) portionState.store(portionIdle);
+    return;
+  }
+  body["p_idle"] = state == portionIdle;
+  const uint32_t sentAt = millis();
+  int code = postCloud("rpc/managed_dispense_work", body, nullptr, &response);
+  JsonDocument job;
+  if (code != 200 || deserializeJson(job, response)) return;
+  if (job["control"].is<int64_t>()) {
+    controlId = job["control"];
+    requestedEnable = job["enabled"];
+    controlExpires = job["expires"];
+    controlState.store(controlQueued);
+  } else if (state == portionIdle && job["feed"].is<int64_t>()) {
+    appPortionId = job["feed"];
+    appGrams = job["grams"] | 0;
+    appQueuedAt = sentAt;
+    portionState.store(portionQueued);
+  }
+}
+
 void sendHeartbeat(time_t now) {
   JsonDocument body;
   body["device_id"] = deviceId;
@@ -132,9 +215,9 @@ void sendHeartbeat(time_t now) {
   body["last_seen_at"] = utcTimestamp(now);
   body["online"] = true;
   body["wifi_rssi"] = WiFi.RSSI();
-  body["firmware_version"] = "feeder3-serial-cloud-1.1";
-  body["armed"] = false;
-  body["control_boot_id"] = nullptr;
+  body["firmware_version"] = "managed-grams-1.0";
+  body["armed"] = feedingEnabled.load();
+  body["control_boot_id"] = scaleBootId;
   body["scale_boot_id"] = scaleBootId;
   body["scale_mode"] = "hopper";
   HopperSample sample{NAN, 0, false};
@@ -190,8 +273,10 @@ void cloudTask(void*) {
       lastAttempt = millis();
       const time_t now = time(nullptr);
       if (now >= 1700000000) {
+        publishTemperature();
         sendHeartbeat(now);
-        pollScaleRequests();
+        pollDispense();
+        if (!feedingEnabled.load()) pollScaleRequests();
       } else {
         Serial.println("Cloud heartbeat: waiting for clock sync");
       }
@@ -315,7 +400,7 @@ bool calibrateScale(float grams) {
 void applyAppScaleRequest() {
   if (scaleRequestState.load() != scaleQueued) return;
   bool success = false;
-  if (!motorPwm && !dispensing && scaleReady) {
+  if (!feedingEnabled.load() && !motorPwm && !dispensing && scaleReady) {
     clearHopperSample();
     if (scaleRequestGrams == 0) {
       success = tareScale();
@@ -326,6 +411,47 @@ void applyAppScaleRequest() {
   scaleRequestState.store(success ? scaleSucceeded : scaleFailed);
 }
 
+const char* startGramDispense(float grams, bool appRequest) {
+  if (dispensing || motorPwm) return "Motor busy";
+  if (!scaleReady || !scale.wait_ready_timeout(SENSOR_TIMEOUT_MS)) return "Scale unavailable";
+  const long raw = scale.read();
+  if (raw <= -8388600L || raw >= 8388600L) return "Scale saturated";
+  dispenseStartWeight = (float(raw) - scale.get_offset()) / calibrationFactor;
+  dispenseStopWeight = dispenseStartWeight - grams;
+  if (!isfinite(dispenseStopWeight) || dispenseStopWeight >= dispenseStartWeight) return "Invalid scale reading";
+  if (appRequest && dispenseStartWeight < grams) return "Insufficient feed";
+  // Give larger portions more time at low speed before the target.
+  slowdownWindowG = grams >= 500.0f ? 100.0f : 10.0f;
+  motorRun(grams <= slowdownWindowG ? DISPENSE_SLOW_PWM : DISPENSE_PWM);
+  previousWeightG = olderWeightG = dispenseStartWeight;
+  dispensing = true;
+  dispenseStarted = lastSample = millis();
+  return nullptr;
+}
+
+void applyAppFeeding() {
+  if (controlState.load() == controlQueued) {
+    controlSuccess = time(nullptr) < controlExpires && (!requestedEnable || (!dispensing && !motorPwm));
+    if (controlSuccess) {
+      feedingEnabled.store(requestedEnable);
+      if (!requestedEnable) motorStop();
+    }
+    controlState.store(controlFinished);
+  }
+  if (portionState.load() == portionRunning && !dispensing) {
+    appReason = "Dispensing stopped";
+    portionState.store(portionFinished);
+  }
+  if (portionState.load() != portionQueued) return;
+  appDelivered = NAN;
+  appSuccess = false;
+  if (!feedingEnabled.load()) appReason = "Feeding disabled";
+  else if (!calibrated || !tared) appReason = "Calibrate and tare the hopper first";
+  else if (appGrams < 20 || appGrams > 2000 || millis() - appQueuedAt > 15000) appReason = "Invalid or expired portion";
+  else appReason = startGramDispense(appGrams, true);
+  portionState.store(appReason ? portionFinished : portionRunning);
+}
+
 void handleSerial() {
   if (!Serial.available()) return;
   String line = Serial.readStringUntil('\n');
@@ -334,6 +460,10 @@ void handleSerial() {
 
   char command = tolower(line.charAt(0));
   int value = line.substring(1).toInt();
+  if (portionState.load() != portionIdle && command != 's' && command != '?') {
+    Serial.println("App portion in progress; send s to stop");
+    return;
+  }
   switch (command) {
     case 't':
       motorStop();
@@ -373,21 +503,8 @@ void handleSerial() {
         Serial.println("Enter a positive weight, for example: d 100");
         break;
       }
-      if (!scaleReady || !scale.wait_ready_timeout(1500)) {
-        Serial.println("Cannot dispense: HX711 not ready");
-        break;
-      }
-      dispenseStartWeight = scale.get_units(1);
-      dispenseStopWeight = dispenseStartWeight - grams;
-      if (!isfinite(dispenseStopWeight) || dispenseStopWeight >= dispenseStartWeight) {
-        Serial.println("Cannot dispense: invalid scale reading or amount too small");
-        break;
-      }
-      motorRun(grams <= 10.0f ? DISPENSE_SLOW_PWM : DISPENSE_PWM);
-      dispensing = true;
-      dispenseStarted = lastSample = millis();
-      Serial.printf("Dispensing %.1f g from %.1f g; stop at %.1f g; enter s to cancel\n",
-                    grams, dispenseStartWeight, dispenseStopWeight);
+      const char* error = startGramDispense(grams, false);
+      if (error) Serial.println(error);
       break;
     }
     case 's': motorStop(); Serial.println("Motor stopped and driver disabled"); break;
@@ -409,9 +526,14 @@ void temperatureTask(void*) {
     const double ambient = mlx.readAmbientTempC();
     const double object = mlx.readObjectTempC();
     if (ambient >= -40 && ambient <= 125 && object >= -70 && object <= 380) {
+      if (temperatureSamples) {
+        const TemperatureSample sample{ambient, object, millis()};
+        xQueueOverwrite(temperatureSamples, &sample);
+      }
       Serial1.printf("[%.2f,%.2f]\n", ambient, object);
       Serial.printf("MLX Ambient: %.2f C | Object: %.2f C\n", ambient, object);
     } else {
+      if (temperatureSamples) xQueueReset(temperatureSamples);
       Serial.println("MLX90614 reading unavailable");
     }
     vTaskDelay(pdMS_TO_TICKS(1000));
@@ -465,6 +587,8 @@ void setup() {
     Serial.println("HX711 not ready; check wiring. Motor remains disabled.");
   }
   help();
+  temperatureSamples = xQueueCreate(1, sizeof(TemperatureSample));
+  if (!temperatureSamples) Serial.println("Temperature upload queue unavailable");
   startCloud();
 
   Wire.setPins(MLX_SDA_PIN, MLX_SCL_PIN);
@@ -475,6 +599,7 @@ void setup() {
 }
 
 void loop() {
+  applyAppFeeding();
   applyAppScaleRequest();
   handleSerial();
 
@@ -484,15 +609,33 @@ void loop() {
       motorStop();
       Serial.println("Dispensing stopped: time limit or missing scale readings");
     } else if (scale.is_ready()) {
-      float remaining = scale.get_units(1);
+      const long raw = scale.read();
+      if (raw <= -8388600L || raw >= 8388600L) {
+        motorStop();
+        return;
+      }
+      const float sampleG = (float(raw) - scale.get_offset()) / calibrationFactor;
+      // Ignore impossible hopper weights. Only valid samples renew the scale timeout.
+      if (!isfinite(sampleG) || sampleG < -1.5f) return;
+      // A median of three prevents one noisy conversion from ending the portion.
+      const float remaining = fmaxf(fminf(olderWeightG, previousWeightG),
+                                    fminf(sampleG, fmaxf(olderWeightG, previousWeightG)));
+      olderWeightG = previousWeightG;
+      previousWeightG = sampleG;
+      if (portionState.load() == portionRunning) appDelivered = fmaxf(0, dispenseStartWeight - remaining);
       lastSample = millis();
       if (remaining <= dispenseStopWeight) {
         motorStop();
+        if (portionState.load() == portionRunning) {
+          appSuccess = true;
+          appReason = "Target reached";
+          portionState.store(portionFinished);
+        }
         Serial.printf("Dispensing complete: %.1f g dispensed, %.1f g remaining\n",
                       dispenseStartWeight - remaining, remaining);
       } else {
         // Reduce flow near the target to limit overshoot.
-        motorPwm = remaining - dispenseStopWeight <= 10.0f ? DISPENSE_SLOW_PWM : DISPENSE_PWM;
+        motorPwm = remaining - dispenseStopWeight <= slowdownWindowG ? DISPENSE_SLOW_PWM : DISPENSE_PWM;
         ledcWrite(MOTOR_RPWM_PIN, motorPwm);
       }
       if (millis() - lastReading >= 500) {

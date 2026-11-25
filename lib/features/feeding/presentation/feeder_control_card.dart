@@ -191,7 +191,10 @@ class _FeederControlCardState extends ConsumerState<FeederControlCard> {
                           !snapshot.isOnline ||
                           snapshot.controlBootId == null ||
                           snapshot.armed == null ||
-                          snapshot.isBusy ||
+                          (snapshot.isBusy &&
+                              !(snapshot.firmwareVersion ==
+                                      'managed-grams-1.0' &&
+                                  snapshot.armed == true)) ||
                           snapshot.controlPending ||
                           state.isLoading
                       ? null
@@ -480,6 +483,9 @@ class _FeedingProgress extends StatelessWidget {
         : hasLastSettled
         ? lastSettled
         : null;
+    final estimatedGrams = status == 'done' && hasMeasured && measured > 0
+        ? measured + 5
+        : null;
     final partial = snapshot?.isPartial == true;
     final label = checking
         ? 'Checking command'
@@ -538,7 +544,9 @@ class _FeedingProgress extends StatelessWidget {
             spacing: 5,
             children: [
               Text(
-                displayedGrams == null
+                estimatedGrams != null
+                    ? estimatedGrams.toStringAsFixed(0)
+                    : displayedGrams == null
                     ? '—'
                     : displayedGrams.toStringAsFixed(hasLastSettled ? 1 : 0),
                 style: const TextStyle(
@@ -558,6 +566,8 @@ class _FeedingProgress extends StatelessWidget {
               ),
             ],
           ),
+          if (estimatedGrams != null)
+            const Text('Estimated total'),
           if (hasTarget)
             Text(
               'Requested: ${requested.toStringAsFixed(0)} g | '
@@ -747,16 +757,14 @@ class FeederConnectionsCard extends ConsumerWidget {
             builder: (context) {
               final state = ref.watch(feederStatusProvider(target.number));
               final snapshot = state.valueOrNull;
-              final online = snapshot?.isOnline == true;
+              final online = snapshot?.connectionLabel == 'Online';
               final label = demo
                   ? 'Demo mode'
                   : state.hasError
                   ? 'Status unavailable'
                   : state.isLoading && snapshot == null
                   ? 'Connecting...'
-                  : online
-                  ? 'Online'
-                  : 'Offline';
+                  : snapshot?.connectionLabel ?? 'Offline';
               final color = demo || state.hasError || snapshot == null
                   ? theme.colorScheme.onSurfaceVariant
                   : online

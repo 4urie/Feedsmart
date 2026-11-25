@@ -87,8 +87,8 @@ class FeederRepository {
     var failed = false;
 
     void publish() {
-      if (!stopped && !failed && latest != null) {
-        final next = latest!.atTime(currentTime());
+      if (!stopped && latest != null) {
+        final next = latest!.atTime(currentTime(), refreshFailed: failed);
         final previous = published;
         if (previous != null && _sameVisibleStatus(previous, next)) return;
         published = next;
@@ -113,8 +113,11 @@ class FeederRepository {
           publish();
         } catch (error, stack) {
           failed = true;
-          published = null;
-          if (!stopped) output.addError(error, stack);
+          if (latest != null) {
+            publish();
+          } else if (!stopped) {
+            output.addError(error, stack);
+          }
         }
       } while (dirty && !stopped);
       fetching = false;
@@ -153,7 +156,7 @@ class FeederRepository {
       a.resultReason == b.resultReason &&
       a.deviceName == b.deviceName &&
       a.wifiRssi == b.wifiRssi &&
-      a.lastSeenAt == b.lastSeenAt &&
+      (a.lastSeenAt == null) == (b.lastSeenAt == null) &&
       a.armed == b.armed &&
       a.calibrated == b.calibrated &&
       a.scaleMode == b.scaleMode &&
@@ -164,6 +167,8 @@ class FeederRepository {
       a.requestedEnabled == b.requestedEnabled &&
       a.controlExpiresAt == b.controlExpiresAt &&
       a.isOnline == b.isOnline &&
+      a.refreshFailed == b.refreshFailed &&
+      a.connectionLabel == b.connectionLabel &&
       a.controlPending == b.controlPending &&
       a.controlTimedOut == b.controlTimedOut;
 

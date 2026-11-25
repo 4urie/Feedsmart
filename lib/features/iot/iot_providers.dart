@@ -35,16 +35,19 @@ class DeviceConnectionStatus {
   final String deviceName;
   final DateTime? lastSeenAt;
   final int? wifiRssi;
+  final bool? onlineStatus;
   final bool hasLiveSource;
 
   const DeviceConnectionStatus({
     this.deviceName = 'FeedSmart Feeder 1',
     required this.lastSeenAt,
     this.wifiRssi,
+    this.onlineStatus,
     required this.hasLiveSource,
   });
 
   bool get isOnline {
+    if (onlineStatus != null) return onlineStatus!;
     final seen = lastSeenAt;
     if (seen == null) return false;
     return DateTime.now().difference(seen) <= offlineAfter;
@@ -189,6 +192,7 @@ final deviceConnectionStatusProvider =
             (snapshot) => DeviceConnectionStatus(
               deviceName: snapshot.deviceName ?? 'FeedSmart Feeder 1',
               lastSeenAt: snapshot.lastSeenAt,
+              onlineStatus: snapshot.isOnline,
               wifiRssi: snapshot.wifiRssi,
               hasLiveSource: live,
             ),
@@ -221,7 +225,7 @@ final apiDataStreamProvider = StreamProvider.autoDispose<TempData?>((ref) {
   });
 });
 
-/// Latest ambient/object temperature from Supabase sensor_current.
+/// ESP32 #3 uploads current temperature directly to sensor_current.
 /// Falls back to null when Supabase is not configured or unavailable.
 final farmTemperatureProvider = StreamProvider.autoDispose<FarmTemperature?>((
   ref,
@@ -241,17 +245,27 @@ final farmTemperatureProvider = StreamProvider.autoDispose<FarmTemperature?>((
       final List<dynamic> rows = await client
           .from('sensor_current')
           .select('ambient_c, object_c, updated_at')
-          .eq('device_id', 'esp32_1')
+          .eq('device_id', 'esp32_3')
           .limit(1);
 
       if (rows.isEmpty) return null;
 
       final row = Map<String, dynamic>.from(rows.first as Map);
-      final ambient = _toDouble(row['ambient_c']);
-      final object = _toDouble(row['object_c']);
+      final ambient = double.tryParse(row['ambient_c'].toString());
+      final object = double.tryParse(row['object_c'].toString());
       final updatedAt = row['updated_at']?.toString();
       final ts = updatedAt == null ? null : DateTime.tryParse(updatedAt);
 
+      final age = ts == null ? null : DateTime.now().difference(ts);
+      if (ambient == null ||
+          !ambient.isFinite ||
+          object == null ||
+          !object.isFinite ||
+          age == null ||
+          age < const Duration(seconds: -30) ||
+          age > const Duration(minutes: 2)) {
+        return null;
+      }
       return FarmTemperature(ambientC: ambient, objectC: object, timestamp: ts);
     } catch (_) {
       return null;

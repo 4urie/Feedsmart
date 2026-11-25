@@ -465,10 +465,14 @@ void main() {
         expect(find.text('Last feeding completed'), findsNothing);
         expect(repository.sent, hasLength(1));
         repository.status = 'done';
+        repository.requestedGrams = 500;
+        repository.dispensedGrams = 500;
         await tester.ensureVisible(find.text('Refresh status'));
         await tester.tap(find.text('Refresh status'));
         await tester.pumpAndSettle();
         expect(find.text('Last feeding completed'), findsOneWidget);
+        expect(find.text('505'), findsOneWidget);
+        expect(find.textContaining('Actual weight: 500 g'), findsOneWidget);
         repository.failStatus = true;
         await tester.ensureVisible(find.text('Refresh status'));
         await tester.tap(find.text('Refresh status'));

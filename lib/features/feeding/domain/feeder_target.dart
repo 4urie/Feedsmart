@@ -31,6 +31,7 @@ class FeederTarget {
 
 class FeederSnapshot {
   static const offlineAfter = Duration(seconds: 30);
+  final bool refreshFailed;
   final DateTime? evaluatedAt;
   final String? firmwareVersion;
   final double? dispensedGrams;
@@ -51,6 +52,7 @@ class FeederSnapshot {
   final DateTime? controlExpiresAt;
 
   const FeederSnapshot({
+    this.refreshFailed = false,
     this.evaluatedAt,
     this.firmwareVersion,
     this.dispensedGrams,
@@ -71,9 +73,20 @@ class FeederSnapshot {
     this.controlExpiresAt,
   });
 
-  bool get isOnline => isOnlineAt(evaluatedAt ?? DateTime.now());
+  bool get isOnline =>
+      !refreshFailed && isOnlineAt(evaluatedAt ?? DateTime.now());
 
-  FeederSnapshot atTime(DateTime now) => FeederSnapshot(
+  String get connectionLabel {
+    final seen = lastSeenAt;
+    if (seen == null) return 'Offline';
+    final age = (evaluatedAt ?? DateTime.now()).difference(seen);
+    if (age >= const Duration(seconds: 60)) return 'Offline';
+    if (age >= offlineAfter) return 'Reconnecting';
+    return 'Online';
+  }
+
+  FeederSnapshot atTime(DateTime now, {bool? refreshFailed}) => FeederSnapshot(
+    refreshFailed: refreshFailed ?? this.refreshFailed,
     evaluatedAt: now,
     firmwareVersion: firmwareVersion,
     dispensedGrams: dispensedGrams,
@@ -124,9 +137,13 @@ class FeederSnapshot {
     final expectedFirmware = target.number == 1
         ? 'feedsmart-time-1.0'
         : 'single-feeder-cloud-1.4';
-    if (firmwareVersion != expectedFirmware) {
-      return 'Update ${target.label} firmware before time-based feeding.';
+    final managedGrams =
+        target.number != 1 && firmwareVersion == 'managed-grams-1.0';
+    if (!managedGrams && firmwareVersion != expectedFirmware) {
+      return 'Update ${target.label} firmware before feeding.';
     }
+    if (managedGrams && calibrated != true)
+      return 'Calibrate and tare the hopper first.';
     if (armed != true) return 'Enable feeding on this controller first.';
     return null;
   }

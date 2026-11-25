@@ -3,7 +3,7 @@
 The sketch sends HTTPS heartbeats to the Supabase `devices` table as
 `esp32_3`. The Flutter app uses that row for Feeder 3 online status and
 hopper weight. The motor uses the Serial commands listed by `?` at 115200
-baud. The heartbeat reports app control as disabled.
+baud. App feeding starts disabled after every restart.
 
 ## Setup
 
@@ -41,4 +41,5 @@ supply and keep SDA and SCL at 3.3 V logic levels.
 Upload the updated sketches to both boards. ESP32 #3 prints ambient and
 object temperature at 115200 baud and sends readings to ESP32 #1 about once
 per second over the separate UART link. ESP32 #1 uses the readings for
-automatic cooling and the existing dashboard upload.
+automatic cooling. ESP32 #3 uploads current temperatures directly to Supabase
+for the app.

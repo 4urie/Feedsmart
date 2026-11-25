@@ -256,3 +256,12 @@ can open the appropriate feed-level card and select **Calibrate load cell**.
 Disable app feeding for Feeder 1 or stop dispensing on Feeder 2 or 3. Tare the
 empty hopper, then place a known 100-9000 g weight in the hopper and submit
 its weight. Each step waits for that feeder to confirm it saved the settings.
+
+### App-controlled gram portions on Feeders 2 and 3
+
+Apply `managed_gram_dispense.sql` after the feeder enable, weight portion and
+managed tolerance migrations. Flash each board's matching sketch. With a
+calibrated and tared hopper, select **Enable feeding** on its cage, wait for
+confirmation, then submit a 20-2000 g portion. The board measures hopper
+weight loss and reports the result. Disable requests take effect when received
+by the board. Its local timeout and Serial stop also work during a portion.

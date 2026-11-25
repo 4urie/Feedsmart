@@ -1,3 +1,4 @@
+import '../../../core/supabase_config.dart';
 import '../../sensors/presentation/water_tank_card.dart';
 import 'package:feedsmart/shared/widgets/farm_art.dart';
 import '../../feeding/presentation/feeder_control_card.dart';
@@ -164,13 +165,20 @@ class DashboardScreen extends ConsumerWidget {
                       const Center(child: CircularProgressIndicator()),
                   error: (e, _) => Text('Sensor error: $e'),
                   data: (reading) {
-                    final ambientTemp = temperature ?? reading.temperature;
+                    final ambientTemp =
+                        temperature ??
+                        (SupabaseConfig.isConfigured
+                            ? null
+                            : reading.temperature);
                     return _SensorGrid(
                       reading: reading,
                       ambientTemp: ambientTemp,
-                      coolingNeeded: ambientTemp >= 34,
-                      critical: ambientTemp >= 38,
-                      warm: ambientTemp >= 30 && ambientTemp < 34,
+                      coolingNeeded: ambientTemp != null && ambientTemp >= 34,
+                      critical: ambientTemp != null && ambientTemp >= 38,
+                      warm:
+                          ambientTemp != null &&
+                          ambientTemp >= 30 &&
+                          ambientTemp < 34,
                       feedLevelOverride: weight == null
                           ? null
                           : (weight / feeder1FeedCapacityKg * 100)
@@ -485,7 +493,7 @@ class _KpiRow extends StatelessWidget {
 
 class _SensorGrid extends StatelessWidget {
   final SensorReading reading;
-  final double ambientTemp;
+  final double? ambientTemp;
   final bool coolingNeeded;
   final bool critical;
   final bool warm;
@@ -578,7 +586,9 @@ class _SensorGrid extends StatelessWidget {
       children: [
         tile(
           'Temperature',
-          '${ambientTemp.toStringAsFixed(1)}°C',
+          ambientTemp == null
+              ? 'Unavailable'
+              : '${ambientTemp!.toStringAsFixed(1)}°C',
           Icons.thermostat,
           critical
               ? Colors.red.shade700
@@ -587,7 +597,9 @@ class _SensorGrid extends StatelessWidget {
               : warm
               ? Colors.orange.shade700
               : Colors.green.shade600,
-          sub: critical
+          sub: ambientTemp == null
+              ? 'ESP32 #3'
+              : critical
               ? 'Critical'
               : coolingNeeded
               ? 'Cooling recommended'

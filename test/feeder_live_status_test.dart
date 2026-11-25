@@ -31,38 +31,85 @@ class _Repository extends FeederRepository {
 }
 
 void main() {
-  test('local clock expires heartbeat; pushed change restores online', () {
+  for (final target in FeederTarget.all) {
+    test('${target.label} stays online on heartbeat and expires locally', () {
+      fakeAsync((clock) {
+        var now = DateTime.utc(2026, 10, 29);
+        final repository = _Repository(FeederSnapshot(lastSeenAt: now));
+        final updates = <FeederSnapshot>[];
+        final subscription = repository
+            .watchStatus(target, now: () => now)
+            .listen(updates.add);
+        clock.flushMicrotasks();
+        expect(updates.last.isOnline, isTrue);
+        final reads = repository.reads;
+        now = now.add(const Duration(seconds: 10));
+        repository.snapshot = FeederSnapshot(lastSeenAt: now);
+        repository.changes.add(null);
+        clock.flushMicrotasks();
+        expect(updates, hasLength(1));
+
+        now = now.add(const Duration(seconds: 20));
+        clock.elapse(const Duration(seconds: 1));
+        expect(updates.last.isOnline, isTrue);
+
+        now = now.add(const Duration(seconds: 10));
+        clock.elapse(const Duration(seconds: 1));
+        expect(updates.last.isOnline, isFalse);
+        expect(updates.last.connectionLabel, 'Reconnecting');
+        expect(repository.reads, reads + 1);
+
+        repository.snapshot = FeederSnapshot(
+          lastSeenAt: now,
+          commandStatus: 'processing',
+        );
+        repository.changes.add(null);
+        clock.flushMicrotasks();
+        expect(updates.last.isOnline, isTrue);
+        expect(updates.last.commandStatus, 'processing');
+
+        unawaited(subscription.cancel());
+        clock.flushMicrotasks();
+        expect(repository.changes.hasListener, isFalse);
+        final stoppedReads = repository.reads;
+        clock.elapse(const Duration(seconds: 30));
+        expect(repository.reads, stoppedReads);
+        expect(clock.periodicTimerCount, 0);
+        unawaited(repository.changes.close());
+        clock.flushMicrotasks();
+      });
+    });
+  }
+
+  test('fresh heartbeat stays visible through refresh failure and expires', () {
     fakeAsync((clock) {
       var now = DateTime.utc(2026, 10, 29);
       final repository = _Repository(FeederSnapshot(lastSeenAt: now));
       final updates = <FeederSnapshot>[];
       final subscription = repository
-          .watchStatus(FeederTarget.all[1], now: () => now)
+          .watchStatus(FeederTarget.all.first, now: () => now)
           .listen(updates.add);
       clock.flushMicrotasks();
-      expect(updates.last.isOnline, isTrue);
-      final reads = repository.reads;
-      now = now.add(const Duration(seconds: 30));
-      clock.elapse(const Duration(seconds: 1));
-      expect(updates.last.isOnline, isFalse);
-      expect(repository.reads, reads);
-
-      repository.snapshot = FeederSnapshot(
-        lastSeenAt: now,
-        commandStatus: 'processing',
-      );
+      repository.fail = true;
       repository.changes.add(null);
       clock.flushMicrotasks();
-      expect(updates.last.isOnline, isTrue);
-      expect(updates.last.commandStatus, 'processing');
-
-      unawaited(subscription.cancel());
+      expect(updates.last.connectionLabel, 'Online');
+      expect(updates.last.isOnline, isFalse);
+      now = now.add(const Duration(seconds: 29));
+      clock.elapse(const Duration(seconds: 1));
+      expect(updates.last.connectionLabel, 'Online');
+      now = now.add(const Duration(seconds: 1));
+      clock.elapse(const Duration(seconds: 1));
+      expect(updates.last.connectionLabel, 'Reconnecting');
+      now = now.add(const Duration(seconds: 30));
+      clock.elapse(const Duration(seconds: 1));
+      expect(updates.last.connectionLabel, 'Offline');
+      repository.fail = false;
+      repository.snapshot = FeederSnapshot(lastSeenAt: now);
+      repository.changes.add(null);
       clock.flushMicrotasks();
-      expect(repository.changes.hasListener, isFalse);
-      final stoppedReads = repository.reads;
-      clock.elapse(const Duration(seconds: 30));
-      expect(repository.reads, stoppedReads);
-      expect(clock.periodicTimerCount, 0);
+      expect(updates.last.connectionLabel, 'Online');
+      unawaited(subscription.cancel());
       unawaited(repository.changes.close());
       clock.flushMicrotasks();
     });
@@ -82,7 +129,7 @@ void main() {
       expect(errors, hasLength(1));
       expect(updates, isEmpty);
       repository.fail = false;
-      clock.elapse(const Duration(seconds: 10));
+      clock.elapse(const Duration(seconds: 15));
       expect(updates.last.isOnline, isTrue);
       unawaited(subscription.cancel());
       clock.flushMicrotasks();

@@ -1,3 +1,4 @@
+import '../../../core/supabase_config.dart';
 import '../../cages/presentation/feeder1_level.dart';
 import '../../feeding/domain/feeder_target.dart';
 import 'package:feedsmart/shared/widgets/farm_art.dart';
@@ -27,10 +28,12 @@ class SensorsHubScreen extends ConsumerWidget {
         error: (e, _) => Center(child: Text('Error: $e')),
         data: (reading) {
           final ambientTemp =
-              farmTempAsync.value?.ambientC ?? reading.temperature;
-          final critical = ambientTemp >= 38;
-          final coolingNeeded = ambientTemp >= 34;
-          final warm = ambientTemp >= 30 && ambientTemp < 34;
+              farmTempAsync.value?.ambientC ??
+              (SupabaseConfig.isConfigured ? null : reading.temperature);
+          final critical = ambientTemp != null && ambientTemp >= 38;
+          final coolingNeeded = ambientTemp != null && ambientTemp >= 34;
+          final warm =
+              ambientTemp != null && ambientTemp >= 30 && ambientTemp < 34;
           return LayoutBuilder(
             builder: (context, constraints) {
               final isCompact = constraints.maxWidth < 420;
@@ -96,8 +99,12 @@ class SensorsHubScreen extends ConsumerWidget {
                             ? Colors.orange.shade700
                             : Colors.green.shade600,
                         label: 'Temperature',
-                        value: '${ambientTemp.toStringAsFixed(1)} C',
-                        sub: critical
+                        value: ambientTemp == null
+                            ? 'Unavailable'
+                            : '${ambientTemp.toStringAsFixed(1)} C',
+                        sub: ambientTemp == null
+                            ? 'ESP32 #3'
+                            : critical
                             ? 'Critical'
                             : coolingNeeded
                             ? 'Cooling recommended'

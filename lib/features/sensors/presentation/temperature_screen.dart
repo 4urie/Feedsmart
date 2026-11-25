@@ -76,9 +76,13 @@ class TemperatureScreen extends ConsumerWidget {
                 const Padding(
                   padding: EdgeInsets.only(bottom: 12),
                   child: Text(
-                    'Live temperature unavailable or out of date. Check the sensor, ESP32, connection and phone time.',
+                    'Live temperature unavailable or out of date. Check the sensor and ESP32 #3 Wi-Fi connection.',
                   ),
                 ),
+              if (SupabaseConfig.isConfigured) ...[
+                const Text('Sensor on ESP32 #3'),
+                const SizedBox(height: 8),
+              ],
               // ── Temperature hero ────────────────────────────────
               Card(
                 color: tempColor.withValues(alpha: 0.08),
@@ -135,7 +139,7 @@ class TemperatureScreen extends ConsumerWidget {
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            !liveUnavailable && objectTemp > 0
+                            !liveUnavailable
                                 ? '${objectTemp.toStringAsFixed(1)}°C'
                                 : '—',
                             style: Theme.of(context).textTheme.headlineMedium
