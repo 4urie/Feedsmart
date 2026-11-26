@@ -497,7 +497,7 @@ class _FeedingProgress extends StatelessWidget {
         ? lastSettled
         : null;
     final estimatedGrams = status == 'done' && hasMeasured && measured > 0
-        ? measured + (hasTarget && requested <= 400 ? 30 : 20)
+        ? measured + (hasTarget && requested <= 400 ? 20 : 10)
         : null;
     final partial = snapshot?.isPartial == true;
     final label = checking
