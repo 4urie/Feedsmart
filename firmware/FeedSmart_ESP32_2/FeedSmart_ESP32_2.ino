@@ -425,7 +425,7 @@ void applyAppScaleRequest() {
   scaleRequestState.store(success ? scaleSucceeded : scaleFailed);
 }
 
-const char* startGramDispense(float grams, bool appRequest) {
+const char* startGramDispense(float grams) {
   if (dispensing || motorPwm) return "Motor busy";
   if (!scaleReady || !scale.wait_ready_timeout(SENSOR_TIMEOUT_MS)) return "Scale unavailable";
   const long raw = scale.read();
@@ -433,7 +433,7 @@ const char* startGramDispense(float grams, bool appRequest) {
   dispenseStartWeight = (float(raw) - scale.get_offset()) / calibrationFactor;
   dispenseStopWeight = dispenseStartWeight - grams;
   if (!isfinite(dispenseStopWeight) || dispenseStopWeight >= dispenseStartWeight) return "Invalid scale reading";
-  if (appRequest && dispenseStartWeight < grams) return "Insufficient feed";
+  if (dispenseStartWeight < grams) return "Insufficient feed";
   slowdownWindowG = grams * 0.20f;
   motorRun(DISPENSE_PWM);
   previousWeightG = olderWeightG = dispenseStartWeight;
@@ -460,8 +460,8 @@ void applyAppFeeding() {
   appSuccess = false;
   if (!feedingEnabled.load()) appReason = "Feeding disabled";
   else if (!calibrated || !tared) appReason = "Calibrate and tare the hopper first";
-  else if (appGrams < 20 || appGrams > 2000 || millis() - appQueuedAt > 15000) appReason = "Invalid or expired portion";
-  else appReason = startGramDispense(appGrams, true);
+  else if (appGrams < 20 || millis() - appQueuedAt > 15000) appReason = "Invalid or expired portion";
+  else appReason = startGramDispense(appGrams);
   portionState.store(appReason ? portionFinished : portionRunning);
 }
 
@@ -516,7 +516,7 @@ void handleSerial() {
         Serial.println("Enter a positive weight, for example: d 100");
         break;
       }
-      const char* error = startGramDispense(grams, false);
+      const char* error = startGramDispense(grams);
       if (error) Serial.println(error);
       break;
     }

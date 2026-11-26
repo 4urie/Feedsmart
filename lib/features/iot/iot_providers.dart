@@ -289,7 +289,7 @@ final farmTemperatureProvider = StreamProvider.autoDispose<FarmTemperature?>((
 });
 
 /// Capacity for the esp32_1 load-cell displays only.
-const feeder1FeedCapacityKg = 9.0;
+const feeder1FeedCapacityKg = FeederTarget.hopperCapacityKg;
 
 /// Latest Feeder 1 feed weight from its heartbeat or legacy sensor row.
 final feedCurrentProvider = StreamProvider.autoDispose<FeedWeight?>((

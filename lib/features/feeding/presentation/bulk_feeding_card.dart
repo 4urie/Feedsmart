@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../auth/domain/user_permission.dart';
 import '../../auth/presentation/auth_providers.dart';
@@ -205,6 +206,8 @@ Future<Map<int, String>> _submitBatch(
       }
     } on FormatException catch (error) {
       results[option.target.number] = error.message;
+    } on PostgrestException catch (error) {
+      results[option.target.number] = error.message;
     } catch (_) {
       results[option.target.number] = 'Could not queue command';
     }
@@ -253,7 +256,7 @@ class _BulkReviewSheetState extends ConsumerState<_BulkReviewSheet> {
       )
       .map((option) {
         final grams = int.tryParse(_amounts[option.target.number]!.text.trim());
-        if (grams == null || grams < 20 || grams > 2000) return null;
+        if (grams == null || grams < 20) return null;
         return _BulkSelection(option: option, grams: grams);
       })
       .whereType<_BulkSelection>()
@@ -264,7 +267,7 @@ class _BulkReviewSheetState extends ConsumerState<_BulkReviewSheet> {
       return false;
     }
     final grams = int.tryParse(_amounts[option.target.number]!.text.trim());
-    return grams == null || grams < 20 || grams > 2000;
+    return grams == null || grams < 20;
   });
 
   Future<void> _reviewAndSend() async {
@@ -348,7 +351,7 @@ class _BulkReviewSheetState extends ConsumerState<_BulkReviewSheet> {
               const Padding(
                 padding: EdgeInsets.only(bottom: 8),
                 child: Text(
-                  'Enter an amount from 20 to 2000 g for each selected feeder.',
+                  'Enter at least 20 g for each selected feeder.',
                 ),
               ),
             if (_results != null) ...[
@@ -476,7 +479,7 @@ class _BulkReviewSheetState extends ConsumerState<_BulkReviewSheet> {
                   decoration: const InputDecoration(
                     labelText: 'Dispense amount',
                     suffixText: 'g',
-                    helperText: '20–2000 g',
+                    helperText: '20 g minimum',
                     isDense: true,
                   ),
                   onChanged: (_) => setState(() {}),

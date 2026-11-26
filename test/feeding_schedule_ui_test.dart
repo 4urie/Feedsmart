@@ -109,7 +109,7 @@ void main() {
       await tester.ensureVisible(find.widgetWithText(FilledButton, 'Add'));
       await tester.tap(find.widgetWithText(FilledButton, 'Add'));
       await tester.pumpAndSettle();
-      expect(find.text('Enter 20-2000 grams'), findsOneWidget);
+      expect(find.text('Enter at least 20 grams'), findsOneWidget);
       expect(repository.schedules, isEmpty);
       await tester.enterText(
         find.widgetWithText(TextFormField, 'Feed amount (g)'),

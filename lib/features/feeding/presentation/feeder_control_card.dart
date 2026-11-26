@@ -277,7 +277,7 @@ class _FeederControlCardState extends ConsumerState<FeederControlCard> {
                   inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                   decoration: const InputDecoration(
                     labelText: 'Feed amount (g)',
-                    helperText: '20–2000 g; measured by the feeder scale',
+                    helperText: '20 g minimum. Limited by available feed.',
                     suffixText: 'g',
                     filled: true,
                     fillColor: Color(0xFFF9FCF9),
@@ -358,8 +358,8 @@ class _FeederControlCardState extends ConsumerState<FeederControlCard> {
 
   Future<void> _send(FeederTarget target) async {
     final grams = int.tryParse(_amount.text.trim());
-    if (grams == null || grams < 20 || grams > 2000) {
-      setState(() => _message = 'Enter a whole number from 20 to 2000 grams.');
+    if (grams == null || grams < 20) {
+      setState(() => _message = 'Enter a whole number of at least 20 grams.');
       return;
     }
     setState(() {

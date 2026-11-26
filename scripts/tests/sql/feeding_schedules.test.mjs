@@ -80,7 +80,7 @@ assert.equal((await rows("select status from feed_commands where schedule_id='on
 for (const [id,change,reason] of [
   ['offline',"update devices set last_seen_at=now()-interval '31 seconds' where device_id='esp32_2'",/offline/],
   ['disabled',"update devices set last_seen_at=now(),armed=false where device_id='esp32_2'",/disabled/],
-  ['firmware',"update devices set calibrated=true,firmware_version='old' where device_id='esp32_2'",/firmware/],
+  ['firmware',"update devices set armed=true,calibrated=true,firmware_version='old' where device_id='esp32_2'",/firmware/],
   ['archived',"update devices set calibrated=true where device_id='esp32_2'; update cages set is_archived=true where id='c2'",/archived/],
 ]) {
   await db.exec("update cages set is_archived=false where id='c2'");
@@ -89,7 +89,7 @@ for (const [id,change,reason] of [
   await dispatch();
   assert.match((await rows('select last_run_reason from feeding_schedules where id=$1',[id]))[0].last_run_reason,reason);
 }
-await db.exec("update cages set is_archived=false where id='c2'; update devices set last_seen_at=now(),armed=true,calibrated=true,scale_mode='hopper' where device_id='esp32_2'");
+await db.exec("update cages set is_archived=false where id='c2'; update devices set firmware_version='single-feeder-cloud-1.4',last_seen_at=now(),armed=true,calibrated=true,scale_mode='hopper' where device_id='esp32_2'");
 await due('missed');
 await db.exec("update feeding_schedules set hour=extract(hour from (now() at time zone 'Asia/Singapore')-interval '1 minute')::int,minute=extract(minute from (now() at time zone 'Asia/Singapore')-interval '1 minute')::int where id='missed'");
 await dispatch();
@@ -110,5 +110,73 @@ await db.exec('set role anon');
 await assert.rejects(db.exec('select dispatch_due_feeding_schedules()'),/permission denied/);
 await assert.rejects(save('anonymous'),/permission denied/);
 await db.exec('reset role');
+await apply('feeder_feed_levels');
+await apply('managed_gram_dispense');
+await apply('feeder_hopper_availability');
+await apply('feeder_hopper_availability');
+await db.exec(`
+  delete from feed_commands;
+  delete from feeding_schedules;
+  update profiles set is_active=true;
+  update devices set firmware_version='managed-grams-1.0',last_seen_at=now(),
+    armed=true,calibrated=true,scale_mode='hopper',feed_weight_kg=8,feed_weight_updated_at=now(),
+    control_boot_id=lpad(right(device_id,1),16,'0');
+`);
+for (const [id, cage, feeder] of [[1,'c1','feeder1'],[2,'c2','feeder_2'],[3,'c3','feeder_3']]) {
+  const insert = grams => db.query(
+    "insert into feed_commands(device_id,cage_id,feeder_id,action,status,grams,duration_seconds) values ($1,$2,$3,'feed','pending',$4,30)",
+    [`esp32_${id}`, cage, feeder, grams],
+  );
+  await assert.rejects(insert(8001), /Insufficient feed/);
+  await insert(2500);
+}
+await db.exec("delete from feed_commands; update devices set feed_weight_updated_at=now()-interval '26 seconds' where device_id='esp32_2'");
+await assert.rejects(db.exec(
+  "insert into feed_commands(device_id,cage_id,feeder_id,action,status,grams,duration_seconds) values ('esp32_2','c2','feeder_2','feed','pending',2500,30)"
+), /fresh calibrated hopper reading/);
+await db.exec("update devices set feed_weight_kg=1,feed_weight_updated_at=now() where device_id='esp32_2'");
+await assert.rejects(db.exec(
+  "insert into feed_commands(device_id,cage_id,feeder_id,action,status,grams,duration_seconds) values ('esp32_2','c2','feeder_2','feed','pending',2500,30)"
+), /Insufficient feed/);
+await db.exec('begin');
+for (const n of [1,2,3]) await save(`large-${n}`,`c${n}`,true,2500);
+await save('low-feed','c2',true,3000);
+await save('expired-before-claim','c3',true,2500);
+await db.exec(`
+  update devices set feed_weight_kg=2.6 where device_id='esp32_2';
+  update feeding_schedules set dispatch_after=now()-interval '1 day' where id='low-feed';
+`);
+assert.equal(await dispatch(),0);
+assert.match((await rows("select last_run_reason from feeding_schedules where id='low-feed'"))[0].last_run_reason,/Insufficient feed/);
+await db.exec("update feeding_schedules set dispatch_after=now()-interval '1 day' where id='expired-before-claim'");
+assert.equal(await dispatch(),1);
+await db.exec("update feed_commands set expires_at=now()-interval '1 second' where schedule_id='expired-before-claim'");
+await db.exec('set local role anon');
+assert.equal((await rows("select managed_dispense_work('esp32_3','0000000000000003',true) as job"))[0].job,null);
+await db.exec('reset role');
+assert.equal((await rows("select last_run_status from feeding_schedules where id='expired-before-claim'"))[0].last_run_status,'failed');
+await db.exec("update feeding_schedules set dispatch_after=now()-interval '1 day' where id like 'large-%'");
+assert.equal(await dispatch(),3);
+await db.exec("update feed_commands set created_at=now()-interval '70 seconds' where schedule_id='large-1'");
+await db.exec('set local role anon');
+for (const n of [1,2,3]) {
+  const device = `esp32_${n}`;
+  const boot = String(n).padStart(16,'0');
+  const claim = async (bootId, idle) => (await rows(
+    'select managed_dispense_work($1,$2,$3) as job',[device,bootId,idle],
+  ))[0].job;
+  assert.equal(await claim('ffffffffffffffff',true),null);
+  assert.equal(await claim(boot,false),null);
+  const job = await claim(boot,true);
+  assert.equal(job.grams,2500);
+  assert.equal(await claim(boot,false),null,'running work is not redelivered');
+  await rows('select finish_managed_dispense($1,$2,$3,true,2498,null)',[device,boot,job.feed]);
+  assert.equal(await claim(boot,true),null,'completed work is not redelivered');
+}
+await db.exec('reset role');
+assert.deepEqual((await rows("select last_run_status from feeding_schedules where id like 'large-%' order by id")).map(row=>row.last_run_status),
+  ['completed','completed','completed']);
+assert.equal((await rows("select grams,trigger from feeding_logs where cage_id='c1' and schedule_name='Morning feed' order by timestamp desc limit 1"))[0].trigger,'automatic');
+await db.exec('commit');
 await db.close();
-console.log('PASS: schedule CRUD permissions, daily idempotency, routing, readiness, results, expiry, pause and deletion.');
+console.log('PASS: schedule dispatch, hopper availability, and portions over 2 kg.');

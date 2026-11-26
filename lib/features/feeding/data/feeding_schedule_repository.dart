@@ -49,8 +49,8 @@ class FeedingScheduleRepository {
   }
 
   Future<void> save(FeedingSchedule schedule) async {
-    if (schedule.grams < 20 || schedule.grams > 2000) {
-      throw const FormatException('Enter 20-2000 grams per portion.');
+    if (schedule.grams < 20) {
+      throw const FormatException('Enter at least 20 grams per portion.');
     }
     await _write(schedule.id, () async {
       await client.rpc(

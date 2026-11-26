@@ -1105,8 +1105,8 @@ Future<void> _showScheduleEditor(
                       keyboardType: TextInputType.number,
                       validator: (value) {
                         final grams = int.tryParse(value ?? '');
-                        if (grams == null || grams < 20 || grams > 2000) {
-                          return 'Enter 20-2000 grams';
+                        if (grams == null || grams < 20) {
+                          return 'Enter at least 20 grams';
                         }
                         return null;
                       },

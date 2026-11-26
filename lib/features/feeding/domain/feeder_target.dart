@@ -13,7 +13,8 @@ class FeederTarget {
   ];
 
   String get label => 'Feeder $number';
-  double get feedCapacityKg => number == 3 ? 5 : 9;
+  static const hopperCapacityKg = 8.0;
+  double get feedCapacityKg => hopperCapacityKg;
 
   /// Feeders 2 and 3 publish hopper-level readings through managed telemetry.
   /// This describes level reporting only; time-based feeding does not require it.

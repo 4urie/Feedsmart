@@ -315,8 +315,8 @@ class FeederRepository {
     final status = await fetchStatus(target);
     final reason = status.unavailableReason(target);
     if (reason != null) throw FormatException(reason);
-    if (grams < 20 || grams > 2000) {
-      throw const FormatException('Enter an amount from 20 to 2000 grams.');
+    if (grams < 20) {
+      throw const FormatException('Enter at least 20 grams.');
     }
     await client.from('feed_commands').insert({
       'device_id': target.deviceId,

@@ -26,7 +26,7 @@ const active = async key => (await query('select * from alerts where source_key=
 await db.exec("insert into devices values ('esp32_1','Feeder 1',now(),true,'hopper',null,null)");
 await db.exec("insert into sensor_current values ('esp32_1',33,60,5,now())");
 assert.equal((await query('select count(*)::int as n from alerts'))[0].n,0);
-await db.exec("update sensor_current set ambient_c=34,water_level=15,feed_weight_kg=1.8,updated_at=now()");
+await db.exec("update sensor_current set ambient_c=34,water_level=15,feed_weight_kg=1.6,updated_at=now()");
 assert.equal((await active('esp32_1:temperature')).severity,'warning');
 assert.equal((await active('esp32_1:water')).severity,'warning');
 assert.equal((await active('esp32_1:feed')).severity,'warning');

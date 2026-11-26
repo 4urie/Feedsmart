@@ -52,8 +52,8 @@ begin
       where d.device_id='esp32_1' and (to_jsonb(d)->>'calibrated')::boolean is true
       and d.last_seen_at >= now()-interval '30 seconds') then
     perform alerts_private.condition('esp32_1:feed','esp32_1','feedLow',
-      case when new.feed_weight_kg <= 0.9 then 'critical'::public.alert_severity else 'warning'::public.alert_severity end,
-      'Feeder 1 has ' || new.feed_weight_kg || ' kg remaining (9 kg capacity). Refill feed.', new.feed_weight_kg <= 1.8);
+      case when new.feed_weight_kg <= 0.8 then 'critical'::public.alert_severity else 'warning'::public.alert_severity end,
+      'Feeder 1 has ' || new.feed_weight_kg || ' kg remaining (8 kg capacity). Refill feed.', new.feed_weight_kg <= 1.6);
   end if;
   return new;
 end $$;
@@ -75,7 +75,7 @@ begin
      and (j->>'feed_weight_updated_at')::timestamptz >= now()-interval '60 seconds'
      and (j->>'feed_weight_updated_at')::timestamptz <= now()+interval '5 seconds' then
     weight := (j->>'feed_weight_kg')::numeric;
-    capacity := case when new.device_id='esp32_3' then 5 else 9 end;
+    capacity := 8;
     if weight >= 0 then
       perform alerts_private.condition(new.device_id || ':feed',new.device_id,'feedLow',
         case when weight <= capacity*0.1 then 'critical'::public.alert_severity else 'warning'::public.alert_severity end,

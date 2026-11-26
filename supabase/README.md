@@ -227,12 +227,12 @@ migration. No database or physical device is changed by this file alone.
 
 ### Functional daily feeding schedules
 
-After the existing cage-archive, three-feeder, time-based portion and feeder
-enable/control migrations, reapply `feeding_schedule_dispatch.sql`, then enable
-Supabase Cron and apply `feeding_schedule_cron.sql`. Update the app afterward.
-The database dispatches daily UTC+8 schedules without requiring the phone app
-to remain open; the controller must be online, armed, and on the time-based
-firmware at the selected time. Scale calibration and mode are not prerequisites.
+Apply `feeding_schedule_dispatch.sql` and the
+`feeder_hopper_availability.sql` migration in that order, then enable
+Supabase Cron and apply `feeding_schedule_cron.sql`. The database dispatches
+daily UTC+8 schedules while the app is closed. The feeder must be online,
+armed, and running the updated gram-based firmware with a fresh calibrated
+hopper reading and enough feed for the requested portion.
 See [feeding schedule setup and verification](../docs/hardware/feeding-schedules.md)
 for prerequisites, skipped runs, command expiry, pausing and demo behavior.
 
@@ -264,10 +264,17 @@ For **Empty Feeder**, apply `feeder_empty.sql` after `managed_gram_dispense.sql`
 and upload the matching ESP32 sketch to each feeder. Disable feeding before
 requesting an emptying run. Each board limits the forward run to three seconds.
 
+Apply `feeder_hopper_availability.sql` after `managed_gram_dispense.sql`,
+`feeder_feed_levels.sql`, and `feeding_schedule_dispatch.sql`. Upload the updated
+firmware to all three feeders for portions above 2 kg. The database requires a
+fresh calibrated hopper reading to queue a portion, and the controller rechecks
+the weight before starting. Feed level displays use 8 kg as full. Reapply
+`live_alerts.sql` to update the low-feed alert thresholds if live alerts are installed.
+
 Apply `managed_gram_dispense.sql` after the feeder enable, weight portion and
 managed tolerance migrations. Flash each board's matching sketch. With a
 calibrated and tared hopper, select **Enable feeding** on its cage, wait for
-confirmation, then submit a 20-2000 g portion. The board measures hopper
+confirmation, then submit a portion of at least 20 g. The board measures hopper
 weight loss and reports the result. Disable requests take effect when received
 by the board. Its local timeout and Serial stop also work during a portion.
 

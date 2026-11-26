@@ -57,7 +57,7 @@ void main() {
       throwsFormatException,
     );
     backend.firmwareVersion = 'feedsmart-time-1.0';
-    for (final grams in [0, 19, 2001]) {
+    for (final grams in [0, 19]) {
       await expectLater(
         repository.enqueue(cageId: 'cage', grams: grams),
         throwsFormatException,
@@ -159,26 +159,23 @@ void main() {
     expect(backend.inserts, isEmpty);
   });
 
-  test(
-    'offline and disarmed controllers cannot receive portions',
-    () async {
-      backend.online = false;
-      await expectLater(
-        repository.enqueue(cageId: 'cage'),
-        throwsFormatException,
-      );
-      backend.online = true;
-      backend.armed = false;
-      await expectLater(
-        repository.enqueue(cageId: 'cage'),
-        throwsFormatException,
-      );
-      backend.armed = true;
-      backend.mode = 'unset';
-      await repository.enqueue(cageId: 'cage');
-      expect(backend.inserts.single['grams'], 50);
-    },
-  );
+  test('offline and disarmed controllers cannot receive portions', () async {
+    backend.online = false;
+    await expectLater(
+      repository.enqueue(cageId: 'cage'),
+      throwsFormatException,
+    );
+    backend.online = true;
+    backend.armed = false;
+    await expectLater(
+      repository.enqueue(cageId: 'cage'),
+      throwsFormatException,
+    );
+    backend.armed = true;
+    backend.mode = 'unset';
+    await repository.enqueue(cageId: 'cage');
+    expect(backend.inserts.single['grams'], 50);
+  });
 
   test(
     'second command is rejected until the previous command finishes',
@@ -200,8 +197,8 @@ void main() {
     expect(backend.inserts, isEmpty);
   });
 
-  test('portion outside firmware limits is rejected', () async {
-    for (final grams in [0, 19, 2001]) {
+  test('portions smaller than 20 grams are rejected', () async {
+    for (final grams in [0, 19]) {
       await expectLater(
         repository.enqueue(cageId: 'cage', grams: grams),
         throwsFormatException,
@@ -209,4 +206,17 @@ void main() {
     }
     expect(backend.inserts, isEmpty);
   });
+
+  test(
+    'each feeder accepts requests above 2 kg for database validation',
+    () async {
+      for (final target in FeederTarget.all) {
+        backend.assignedId = target.feederId;
+        backend.status = null;
+        await repository.enqueue(cageId: 'cage', grams: 2500);
+        expect(backend.inserts.last['grams'], 2500);
+        expect(target.feedCapacityKg, 8);
+      }
+    },
+  );
 }

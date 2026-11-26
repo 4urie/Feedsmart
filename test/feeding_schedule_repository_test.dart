@@ -72,7 +72,7 @@ void main() {
     expect(requests.last.url.path, endsWith('/rpc/delete_feeding_schedule'));
   });
   test('rejects invalid portions without writing', () async {
-    for (final grams in [0, 19, 2001]) {
+    for (final grams in [0, 19]) {
       await expectLater(
         repository.save(schedule.copyWith(grams: grams)),
         throwsFormatException,

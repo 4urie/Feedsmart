@@ -2,11 +2,11 @@
 
 Cloud schedules are stored in Supabase and dispatched by a database job even
 when the phone app is closed. Daily times use **UTC+8 (Asia/Singapore)** for all
-users. Schedules keep the requested amount in grams (20-2000 g); all three
-controllers convert it to a timed motor window at the initial rate of 100 g per
-3 seconds. Controllers need a fresh heartbeat and must be enabled. Scale
-calibration and hopper/tray mode are optional for feeding. Saving a schedule
-does not turn a motor on.
+users. Enter a portion of at least 20 g. All three controllers use hopper
+weight to measure the amount dispensed. The feeder must be online and enabled,
+and report a fresh calibrated hopper reading with enough feed. The controller
+checks the hopper weight again before starting. Saving a schedule leaves it
+waiting for its next eligible daily time.
 
 ## Install on an existing database
 
@@ -18,10 +18,13 @@ does not turn a motor on.
 2. Reapply `supabase/feeding_schedule_dispatch.sql` in Supabase SQL Editor as
    `postgres`. It installs the save/delete RPCs and dispatch/expiry logic, but
    does not dispatch commands itself.
-3. Enable Supabase Cron, then run `supabase/feeding_schedule_cron.sql` as
+3. Apply `managed_gram_dispense.sql`, `feeder_feed_levels.sql`, and
+   `feeder_hopper_availability.sql` from the Supabase folder in that order.
+   Upload the matching firmware to each feeder and verify its hopper reading.
+4. Enable Supabase Cron, then run `supabase/feeding_schedule_cron.sql` as
    `postgres`. This installs one named job, running every minute. Running the
    installation again updates the same named job.
-4. Run the updated app. In **Feed Analytics > Feeding Schedules**, choose an
+5. Run the updated app. In **Feed Analytics > Feeding Schedules**, choose an
    active cage assigned to a feeder, enter the grams and a future UTC+8 time,
    and enable the schedule. Use separate schedules for different daily meals.
 
@@ -35,14 +38,14 @@ available at the scheduled time. There is no ESP32 offline schedule executor.
 - A schedule can attempt one portion per UTC+8 date. The dispatcher only visits
   the current minute; missed times are not replayed later. Newly created/edited
   schedules cannot run a time that already passed before the edit.
-- Offline, disabled, unassigned, archived, busy or outdated
-  controllers produce a **skipped** run and a reason. There is no catch-up feed
+- Offline, disabled, unassigned, archived, busy or outdated controllers,
+  insufficient feed and stale hopper readings produce a **skipped** run with
+  a reason. There is no catch-up feed
   when a controller reconnects. Conflicting schedules on one feeder can cause
   a skipped run; choose distinct times.
-- **Queued** means a command was saved, not that food was dispensed. The ESP32
-  reports completion/failure and motor duration. Actual dispensed grams remain
-  unknown because scale readings do not control or verify this timed run. The
-  schedule card shows the last outcome/reason.
+- **Queued** means the feeder command is waiting for the ESP32. The ESP32
+  reports success or failure and the measured amount when available. The
+  schedule card shows the last outcome and reason.
 - Unclaimed scheduled commands expire two minutes after their scheduled time.
   A database guard prevents a controller claiming an expired command between
   cleanup runs. A claimed command is never automatically retried.
@@ -70,8 +73,6 @@ from public.feeding_schedules
 order by hour, minute;
 ```
 
-Local schedule tests cover RPC permissions, gram limits, routing, once-per-day
-dispatch, readiness checks, expiry, cancellation, result logging, and the
-Flutter editor. They were not run for the time-based firmware change. Real
-Supabase Cron operation, deployments, and physical scheduled feeding:
-**NOT RUN**. No live command was submitted during development.
+Local tests cover the Flutter editor, schedule dispatch, command claiming and
+result reporting through the ESP32 RPCs. Live Supabase Cron and physical
+dispensing require verification on the deployed system.
