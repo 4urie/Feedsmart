@@ -472,14 +472,14 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Last feeding completed'), findsOneWidget);
         expect(
-          find.text(feederId == 'feeder1' ? '530' : '450'),
+          find.text(feederId == 'feeder1' ? '520' : '430'),
           findsOneWidget,
         );
         expect(
           find.text(
             feederId == 'feeder1'
-                ? 'Estimated excess: 30 g'
-                : 'Estimated excess: 50 g',
+                ? 'Estimated excess: 20 g'
+                : 'Estimated excess: 30 g',
           ),
           findsOneWidget,
         );

@@ -166,12 +166,13 @@ std::atomic<ControlState> controlState{controlIdle};
 int64_t controlId = 0, controlExpires = 0;
 bool requestedEnable = false, controlSuccess = false;
 
-void pollDispense() {
+void pollDispense(bool publishedControlState) {
   JsonDocument body;
   body["p_device_id"] = deviceId;
   body["p_boot_id"] = scaleBootId;
   String response;
   if (controlState.load() == controlFinished) {
+    if (!publishedControlState) return;
     body["p_id"] = controlId;
     body["p_success"] = controlSuccess;
     int code = postCloud("rpc/finish_feeder_control", body, nullptr, &response);
@@ -271,18 +272,24 @@ void cloudTask(void*) {
   configTime(0, 0, "pool.ntp.org", "time.google.com");
   uint32_t lastAttempt = millis() - 10000UL;
   unsigned int transportFailures = 0;
+  bool publishedControlState = false;
   for (;;) {
     wifi.tick();
     pollEmptyFeeder();
-    if (!emptyExpires.load() && WiFi.status() == WL_CONNECTED && millis() - lastAttempt >= 10000UL) {
+    // Publish a completed control change before acknowledging it in Supabase.
+    const bool controlFinishedNow = controlState.load() == controlFinished;
+    const uint32_t interval = controlFinishedNow && !publishedControlState ? 500UL : 10000UL;
+    if (!emptyExpires.load() && WiFi.status() == WL_CONNECTED && millis() - lastAttempt >= interval) {
       lastAttempt = millis();
       const time_t now = time(nullptr);
       if (now >= 1700000000) {
         const int code = sendHeartbeat(now);
-        if (code > 0) {
+        if (controlFinishedNow) publishedControlState = code >= 200 && code < 300;
+        if (code > 0 && (!controlFinishedNow || publishedControlState)) {
           transportFailures = 0;
           publishTemperature();
-          pollDispense();
+          pollDispense(controlFinishedNow && publishedControlState);
+          if (controlState.load() != controlFinished) publishedControlState = false;
           if (!feedingEnabled.load()) pollScaleRequests();
         } else if (++transportFailures >= 2) {
           transportFailures = 0;

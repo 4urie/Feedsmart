@@ -32,6 +32,7 @@ void main() {
                     'minute': 30,
                     'grams': 300,
                     'enabled': true,
+                    'last_attempted_at': '2026-11-26T00:30:00Z',
                     'last_run_status': 'skipped',
                     'last_run_reason': 'Feeder offline',
                   },
@@ -90,6 +91,10 @@ void main() {
       );
       addTearDown(container.dispose);
       final schedules = await container.read(feedingSchedulesProvider.future);
+      expect(
+        schedules.single.lastAttemptedAt,
+        DateTime.utc(2026, 11, 26, 0, 30),
+      );
       expect(schedules.single.lastRunStatus, 'skipped');
       expect(schedules.single.lastRunReason, 'Feeder offline');
       expect(requests, hasLength(1));

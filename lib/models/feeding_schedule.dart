@@ -10,6 +10,7 @@ class FeedingSchedule {
   final double durationSeconds;
   final bool enabled;
   final DateTime? lastTriggeredAt;
+  final DateTime? lastAttemptedAt;
   final String? lastRunStatus;
   final String? lastRunReason;
 
@@ -23,6 +24,7 @@ class FeedingSchedule {
     required this.durationSeconds,
     required this.enabled,
     this.lastTriggeredAt,
+    this.lastAttemptedAt,
     this.lastRunStatus,
     this.lastRunReason,
   });
@@ -56,6 +58,7 @@ class FeedingSchedule {
       lastTriggeredAt: clearLastTriggeredAt
           ? null
           : lastTriggeredAt ?? this.lastTriggeredAt,
+      lastAttemptedAt: lastAttemptedAt,
       lastRunStatus: lastRunStatus,
       lastRunReason: lastRunReason,
     );

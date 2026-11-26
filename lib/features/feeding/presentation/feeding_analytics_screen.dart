@@ -647,8 +647,12 @@ class _FeedingSchedulesCard extends StatelessWidget {
                 ),
               )
             else
-              ...schedules.map(
-                (schedule) => Card(
+              ...schedules.map((schedule) {
+                final attemptedAt = schedule.lastAttemptedAt;
+                final attemptLabel = attemptedAt == null
+                    ? 'Last run'
+                    : 'Last run ${DateFormat('MMM d, HH:mm').format(attemptedAt.toUtc().add(const Duration(hours: 8)))} UTC+8';
+                return Card(
                   margin: const EdgeInsets.only(top: 10),
                   color: theme.colorScheme.surfaceContainerHighest,
                   child: Padding(
@@ -716,7 +720,7 @@ class _FeedingSchedulesCard extends StatelessWidget {
                         ),
                         if (schedule.lastRunStatus != null)
                           Text(
-                            'Last run: ${schedule.lastRunStatus}${schedule.lastRunReason == null ? '' : ' - ${schedule.lastRunReason}'}',
+                            '$attemptLabel: ${schedule.lastRunStatus}${schedule.lastRunReason == null ? '' : ' - ${schedule.lastRunReason}'}',
                           ),
                         const SizedBox(height: 10),
                         Row(
@@ -753,8 +757,8 @@ class _FeedingSchedulesCard extends StatelessWidget {
                       ],
                     ),
                   ),
-                ),
-              ),
+                );
+              }),
           ],
         ),
       ),

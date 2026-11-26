@@ -41,6 +41,7 @@ class FeedingScheduleRepository {
             lastTriggeredAt: DateTime.tryParse(
               '${row['last_triggered_at']}',
             )?.toLocal(),
+            lastAttemptedAt: DateTime.tryParse('${row['last_attempted_at']}'),
             lastRunStatus: row['last_run_status'] as String?,
             lastRunReason: row['last_run_reason'] as String?,
           ),
