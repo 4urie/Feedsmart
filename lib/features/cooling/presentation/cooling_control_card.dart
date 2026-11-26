@@ -20,7 +20,7 @@ class _CoolingControlCardState extends ConsumerState<CoolingControlCard> {
   int _operation = 0, _retryAck = 0;
   String? _error, _retryId;
   bool _retryStart = false;
-  int _durationSeconds = 5, _retryDurationSeconds = 5;
+  int _durationSeconds = 20, _retryDurationSeconds = 5;
 
   Future<void> _enableAutomatic(CoolingStatus status) async {
     final repository = ref.read(coolingRepositoryProvider);

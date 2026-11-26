@@ -126,6 +126,7 @@ int postCloud(const char* path, const JsonDocument& body, const char* prefer, St
   client.tls.setSSLVersion(BR_TLS12, BR_TLS12);
   client.tls.setBufferSizes(16384, 4096);
   client.tls.setTimeout(8);
+  client.tls.setHandshakeTimeout(5);
   useRealRandomGenerator(true);
   HTTPClient http;
   http.setConnectTimeout(5000);
@@ -274,26 +275,30 @@ void cloudTask(void*) {
   bool publishedControlState = false;
   for (;;) {
     wifi.tick();
-    pollEmptyFeeder();
     // Publish a completed control change before acknowledging it in Supabase.
     const bool controlFinishedNow = controlState.load() == controlFinished;
-    const uint32_t interval = controlFinishedNow && !publishedControlState ? 500UL : 10000UL;
+    const bool controlNeedsPublish = controlFinishedNow && !publishedControlState;
+    const uint32_t interval = transportFailures ? 2000UL : controlNeedsPublish ? 500UL : 10000UL;
     if (!emptyExpires.load() && WiFi.status() == WL_CONNECTED && millis() - lastAttempt >= interval) {
       lastAttempt = millis();
       const time_t now = time(nullptr);
       if (now >= 1700000000) {
         const int code = sendHeartbeat(now);
-        if (controlFinishedNow) publishedControlState = code >= 200 && code < 300;
-        if (code > 0 && (!controlFinishedNow || publishedControlState)) {
+        const bool heartbeatSaved = code >= 200 && code < 300;
+        if (controlFinishedNow) publishedControlState = heartbeatSaved;
+        if (heartbeatSaved) {
           transportFailures = 0;
           pollDispense(controlFinishedNow && publishedControlState);
           if (controlState.load() != controlFinished) publishedControlState = false;
           if (!feedingEnabled.load()) pollScaleRequests();
-        } else if (++transportFailures >= 2) {
+        } else if (code > 0) {
+          // Supabase replied, so switching Wi-Fi cannot fix this HTTP rejection.
           transportFailures = 0;
-          if (wifi.tryAlternate()) {
-            Serial.println("Cloud heartbeat failed twice; trying the other WiFi profile");
-          }
+        } else if (transportFailures == 0) {
+          transportFailures = 1;
+        } else if (wifi.tryAlternate()) {
+          transportFailures = 0;
+          Serial.println("Cloud heartbeat failed twice; trying the other WiFi profile");
         }
       } else {
         Serial.println("Cloud heartbeat: waiting for clock sync");
@@ -302,6 +307,8 @@ void cloudTask(void*) {
         }
       }
     }
+    // Give heartbeat retries priority while still servicing an active empty cycle.
+    if (!transportFailures || emptyExpires.load()) pollEmptyFeeder();
     vTaskDelay(pdMS_TO_TICKS(100));
   }
 }
