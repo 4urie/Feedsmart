@@ -196,6 +196,19 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           : const Icon(Icons.login),
                       label: Text(isLoading ? 'Signing in...' : 'Sign In'),
                     ),
+                    if (SupabaseConfig.isConfigured)
+                      TextButton(
+                        onPressed: isLoading
+                            ? null
+                            : () {
+                                final email = _userCtrl.text.trim();
+                                context.go(
+                                  '/forgot-password',
+                                  extra: email.contains('@') ? email : '',
+                                );
+                              },
+                        child: const Text('Forgot password?'),
+                      ),
                     const SizedBox(height: 12),
 
                     Wrap(

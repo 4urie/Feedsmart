@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../features/auth/domain/user_permission.dart';
 import '../features/auth/presentation/auth_providers.dart';
 import '../features/auth/presentation/login_screen.dart';
+import '../features/auth/presentation/password_recovery_screen.dart';
 import '../features/auth/presentation/register_screen.dart';
 import '../features/auth/presentation/splash_screen.dart';
 import '../features/auth/presentation/verify_registration_email_screen.dart';
@@ -60,7 +61,8 @@ class _RouterNotifier extends ChangeNotifier {
     final isAuthPath =
         state.fullPath == '/login' ||
         state.fullPath == '/register' ||
-        state.fullPath == '/verify-email';
+        state.fullPath == '/verify-email' ||
+        state.fullPath == '/forgot-password';
 
     // Wait on splash only while session is being restored.
     if (isLoading) return isSplash || isAuthPath ? null : '/splash';
@@ -127,6 +129,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/splash', builder: (_, _) => const SplashScreen()),
       GoRoute(path: '/login', builder: (_, _) => const LoginScreen()),
       GoRoute(path: '/register', builder: (_, _) => const RegisterScreen()),
+      GoRoute(
+        path: '/forgot-password',
+        builder: (_, state) =>
+            PasswordRecoveryScreen(initialEmail: state.extra as String? ?? ''),
+      ),
       GoRoute(
         path: '/verify-email',
         redirect: (_, state) => state.extra is String ? null : '/login',

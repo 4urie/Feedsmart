@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/supabase_config.dart';
 import '../domain/app_user.dart';
 import '../domain/login_failure.dart';
+import '../domain/password_policy.dart';
 import '../domain/user_permission.dart';
 import '../domain/user_role.dart';
 
@@ -45,17 +46,16 @@ class AuthRepository {
     required String password,
     required UserRole role,
   }) async {
+    final passwordError = validateNewPassword(password);
+    if (passwordError != null) throw FormatException(passwordError);
+
     if (SupabaseConfig.isConfigured) {
       return _registerWithSupabase(username: username, password: password);
     }
 
     await Future.delayed(const Duration(milliseconds: 700));
     final key = username.toLowerCase().trim();
-    if (key.isEmpty || password.length < 6) {
-      throw Exception(
-        'Username must not be empty and password must be at least 6 characters',
-      );
-    }
+    if (key.isEmpty) throw const FormatException('Enter a username.');
     // In demo mode, registration always succeeds (no server-side persistence).
     final user = AppUser(
       id: 'user_${key}_${DateTime.now().millisecondsSinceEpoch}',
@@ -197,6 +197,49 @@ class AuthRepository {
       email: email.toLowerCase().trim(),
       type: OtpType.signup,
     );
+  }
+
+  Future<void> requestPasswordReset(String email) async {
+    final auth = SupabaseConfig.client?.auth;
+    if (auth == null) throw const AuthException('Recovery is unavailable.');
+    try {
+      await auth.resetPasswordForEmail(email.trim().toLowerCase());
+    } on AuthException catch (error) {
+      if (error.code != 'user_not_found' && error.code != 'user_banned') {
+        rethrow;
+      }
+    }
+  }
+
+  Future<void> resetPassword(String email, String code, String password) async {
+    final passwordError = validateNewPassword(password);
+    if (passwordError != null) throw FormatException(passwordError);
+
+    if (!SupabaseConfig.isConfigured) {
+      throw const AuthException('Recovery is unavailable.');
+    }
+    // Keep the recovery session out of the app's persisted authentication state.
+    final client = SupabaseClient(
+      SupabaseConfig.url,
+      SupabaseConfig.anonKey,
+      authOptions: const AuthClientOptions(autoRefreshToken: false),
+    );
+    try {
+      final response = await client.auth.verifyOTP(
+        email: email.trim().toLowerCase(),
+        token: code,
+        type: OtpType.recovery,
+      );
+      if (response.session == null) {
+        throw const AuthException(
+          'Invalid recovery code.',
+          code: 'otp_expired',
+        );
+      }
+      await client.auth.updateUser(UserAttributes(password: password));
+    } finally {
+      await client.dispose();
+    }
   }
 
   Future<AppUser?> _restoreSupabaseSession() async {

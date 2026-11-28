@@ -5,6 +5,7 @@ import 'package:feedsmart/app/app_theme.dart';
 import 'package:feedsmart/features/auth/data/auth_repository.dart';
 import 'package:feedsmart/features/auth/domain/app_user.dart';
 import 'package:feedsmart/features/auth/domain/login_failure.dart';
+import 'package:feedsmart/features/auth/domain/password_policy.dart';
 import 'package:feedsmart/features/auth/domain/user_role.dart';
 import 'package:feedsmart/features/auth/presentation/auth_providers.dart';
 import 'package:feedsmart/features/auth/presentation/login_error_message.dart';
@@ -68,7 +69,105 @@ class _RegistrationRepository extends AuthRepository {
   }
 }
 
+class _RecoveryRepository extends AuthRepository {
+  int sent = 0;
+  int attempts = 0;
+
+  @override
+  Future<AppUser?> restoreSession() async => null;
+
+  @override
+  Future<void> requestPasswordReset(String email) async {
+    expect(email, 'caretaker@example.com');
+    sent++;
+  }
+
+  @override
+  Future<void> resetPassword(String email, String code, String password) async {
+    expect(email, 'caretaker@example.com');
+    expect(password, 'New-pass1!');
+    attempts++;
+    if (code != '123456') {
+      throw const AuthException('Private server error', code: 'otp_expired');
+    }
+  }
+}
+
 void main() {
+  test('new passwords require eight characters and every character type', () {
+    for (final password in [
+      'Aab1!',
+      'lower123!',
+      'UPPER123!',
+      'NoNumber!',
+      'NoSymbol1',
+    ]) {
+      expect(
+        validateNewPassword(password),
+        passwordRequirements,
+        reason: password,
+      );
+    }
+    expect(validateNewPassword('Good123!'), isNull);
+  });
+
+  testWidgets(
+    'password recovery rejects invalid codes and returns to sign in',
+    (tester) async {
+      final repo = _RecoveryRepository();
+      final container = ProviderContainer(
+        overrides: [authRepositoryProvider.overrideWithValue(repo)],
+      );
+      addTearDown(container.dispose);
+      final router = container.read(appRouterProvider);
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp.router(
+            theme: AppTheme.light,
+            routerConfig: router,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      router.go('/forgot-password', extra: 'caretaker@example.com');
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Send reset code'));
+      await tester.pumpAndSettle();
+      expect(repo.sent, 1);
+      final fields = find.byType(TextFormField);
+      await tester.enterText(fields.at(0), '000000');
+      await tester.enterText(fields.at(1), 'New-pass1!');
+      await tester.enterText(fields.at(2), 'mismatch');
+      await tester.tap(find.text('Set new password'));
+      await tester.pumpAndSettle();
+      expect(repo.attempts, 0);
+      expect(find.text('Passwords do not match'), findsOneWidget);
+
+      await tester.enterText(fields.at(2), 'New-pass1!');
+      await tester.tap(find.text('Set new password'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('invalid or has expired'), findsOneWidget);
+      expect(container.read(currentUserProvider), isNull);
+
+      await tester.tap(find.text('Resend code'));
+      await tester.pumpAndSettle();
+      expect(repo.sent, 2);
+      await tester.enterText(fields.at(0), '123456');
+      await tester.tap(find.text('Set new password'));
+      await tester.pumpAndSettle();
+      expect(repo.attempts, 2);
+      expect(find.textContaining('Password updated'), findsOneWidget);
+      expect(container.read(currentUserProvider), isNull);
+
+      await tester.tap(find.text('Back to sign in'));
+      await tester.pumpAndSettle();
+      expect(find.byType(LoginScreen), findsOneWidget);
+    },
+  );
+
   testWidgets('registration waits for a valid code before opening the app', (
     tester,
   ) async {
@@ -91,8 +190,8 @@ void main() {
 
     final fields = find.byType(TextFormField);
     await tester.enterText(fields.at(0), _RegistrationRepository.email);
-    await tester.enterText(fields.at(1), 'demo-password');
-    await tester.enterText(fields.at(2), 'demo-password');
+    await tester.enterText(fields.at(1), 'Demo-pass1!');
+    await tester.enterText(fields.at(2), 'Demo-pass1!');
     tester.widget<TextField>(find.byType(TextField).last).onSubmitted!('');
     await tester.pumpAndSettle();
     expect(find.byType(VerifyRegistrationEmailScreen), findsOneWidget);

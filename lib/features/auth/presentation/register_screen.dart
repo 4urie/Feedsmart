@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/supabase_config.dart';
+import '../domain/password_policy.dart';
 import '../domain/user_role.dart';
 import 'registration_error_message.dart';
 import 'auth_providers.dart';
@@ -135,6 +136,9 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                       obscureText: _obscurePass,
                       decoration: InputDecoration(
                         labelText: 'Password',
+                        helperText: passwordRequirements,
+                        helperMaxLines: 3,
+                        errorMaxLines: 3,
                         prefixIcon: const Icon(Icons.lock_outline),
                         suffixIcon: IconButton(
                           icon: Icon(
@@ -147,9 +151,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                         ),
                       ),
                       textInputAction: TextInputAction.next,
-                      validator: (v) => (v == null || v.length < 6)
-                          ? 'Password must be at least 6 characters'
-                          : null,
+                      validator: validateNewPassword,
                     ),
                     const SizedBox(height: 14),
                     TextFormField(

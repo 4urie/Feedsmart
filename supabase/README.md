@@ -25,6 +25,18 @@
    To resume after closing the app, sign in with the unverified email and
    password to reopen the code screen.
 
+## Password recovery
+
+In the hosted dashboard, open **Authentication ? Emails ? Templates ? Reset
+password**. Set the subject to **Reset your SwineSense password**, then paste
+[reset_password.html](templates/reset_password.html) into the body. Keep
+`{{ .Token }}` and use the same public HTTPS logo as the signup email.
+Recovery uses the project's existing SMTP and six-digit email OTP settings.
+
+On the app's sign-in screen, tap **Forgot password?**, enter the account's
+email, and use the emailed code to set a new password. Verify that an incorrect
+or previously used code fails and that the new password works at sign-in.
+
 For Starter/Grower/Finisher life stages, apply
 [`pig_finisher_stage.sql`](pig_finisher_stage.sql) to an existing database before
 using the updated app. The migration adds the Finisher enum value and preserves
