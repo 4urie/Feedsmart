@@ -49,7 +49,7 @@ class HealthRepository {
 /// Health reminders: optimistic local state with Supabase sync when
 /// configured, seeded from SharedPreferences so the first frame renders
 /// instantly. Every mutation is audited through ActivityRepository
-/// (write_audit_log RPC online, prefs activity store offline).
+/// (database audit triggers online, local activity store offline).
 class HealthRemindersNotifier extends StateNotifier<List<HealthReminder>> {
   HealthRemindersNotifier(
     super.initial,

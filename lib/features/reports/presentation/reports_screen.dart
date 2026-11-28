@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../features/activity/data/activity_repository.dart';
+import '../../activity/presentation/activity_audit_view.dart';
 import '../../../features/auth/domain/user_role.dart';
 import '../../../features/auth/presentation/auth_providers.dart';
 import '../../../features/iot/iot_providers.dart';
@@ -68,7 +69,7 @@ class ReportsScreen extends ConsumerWidget {
       else
         _PigActivityLog(service: service),
       const _HandoverLogTab(),
-      if (isAdmin) const _ActivityHistoryTab(),
+      if (isAdmin) const ActivityAuditView(),
       if (isAdmin) const BackupRecoveryTab(),
     ];
 
@@ -387,138 +388,6 @@ class _HandoverTile extends StatelessWidget {
         ),
       ),
     );
-  }
-
-  String _fmt(DateTime dt) {
-    final h = dt.hour.toString().padLeft(2, '0');
-    final m = dt.minute.toString().padLeft(2, '0');
-    return '${dt.month}/${dt.day} $h:$m';
-  }
-}
-
-class _ActivityHistoryTab extends ConsumerWidget {
-  const _ActivityHistoryTab();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final logsAsync = ref.watch(activityLogsProvider);
-    final theme = Theme.of(context);
-
-    return logsAsync.when(
-      loading: () => const Center(child: CircularProgressIndicator()),
-      error: (error, _) => Center(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Text('Unable to load activity history: $error'),
-        ),
-      ),
-      data: (logs) {
-        if (logs.isEmpty) {
-          return Center(
-            child: Text(
-              'No activity recorded yet.',
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-          );
-        }
-
-        return RefreshIndicator(
-          onRefresh: () => ref.refresh(activityLogsProvider.future),
-          child: ListView.separated(
-            padding: const EdgeInsets.all(12),
-            itemCount: logs.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 8),
-            itemBuilder: (_, i) => _ActivityLogTile(log: logs[i]),
-          ),
-        );
-      },
-    );
-  }
-}
-
-class _ActivityLogTile extends StatelessWidget {
-  final ActivityLog log;
-
-  const _ActivityLogTile({required this.log});
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final title = _actionLabel(log.action);
-    return Card(
-      child: ListTile(
-        leading: CircleAvatar(
-          backgroundColor: theme.colorScheme.primaryContainer,
-          child: Icon(
-            _actionIcon(log.action),
-            color: theme.colorScheme.onPrimaryContainer,
-            size: 18,
-          ),
-        ),
-        title: Text(
-          log.entityName == null ? title : '$title: ${log.entityName}',
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: theme.textTheme.bodyMedium?.copyWith(
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        subtitle: Padding(
-          padding: const EdgeInsets.only(top: 6),
-          child: Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            children: [
-              _ActivityChip(
-                icon: Icons.person_outline,
-                color: Colors.indigo.shade600,
-                label: log.actorUsername ?? 'unknown',
-              ),
-              _ActivityChip(
-                icon: Icons.category_outlined,
-                color: Colors.blueGrey.shade700,
-                label: log.entityType,
-              ),
-              if (log.actorRole != null)
-                _ActivityChip(
-                  icon: Icons.verified_user_outlined,
-                  color: Colors.green.shade700,
-                  label: log.actorRole!,
-                ),
-            ],
-          ),
-        ),
-        trailing: Text(
-          _fmt(log.createdAt),
-          style: theme.textTheme.labelSmall?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
-        ),
-      ),
-    );
-  }
-
-  IconData _actionIcon(String action) {
-    if (action.contains('pig')) return Icons.pets;
-    if (action.contains('feeding') || action.contains('feed')) {
-      return Icons.restaurant;
-    }
-    if (action.contains('schedule')) return Icons.schedule;
-    if (action.contains('alert')) return Icons.notifications_active_outlined;
-    if (action.contains('account') || action.contains('user')) {
-      return Icons.manage_accounts_outlined;
-    }
-    return Icons.history;
-  }
-
-  String _actionLabel(String action) {
-    return action
-        .split('_')
-        .where((part) => part.isNotEmpty)
-        .map((part) => part[0].toUpperCase() + part.substring(1))
-        .join(' ');
   }
 
   String _fmt(DateTime dt) {

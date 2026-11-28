@@ -1059,7 +1059,7 @@
   $$;
 
   grant execute on function public.write_audit_log(text, text, text, text, jsonb) to authenticated;
-  grant execute on function public.admin_create_caretaker(text, text) to authenticated;
+  revoke execute on function public.admin_create_caretaker(text, text) from public, anon, authenticated;
   grant execute on function public.admin_disable_account(uuid) to authenticated;
   grant execute on function public.admin_update_account(uuid, text, public.user_role, boolean, text) to authenticated;
 

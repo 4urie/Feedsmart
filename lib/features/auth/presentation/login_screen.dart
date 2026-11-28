@@ -209,6 +209,19 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               },
                         child: const Text('Forgot password?'),
                       ),
+                    if (SupabaseConfig.isConfigured)
+                      TextButton(
+                        onPressed: isLoading
+                            ? null
+                            : () {
+                                final email = _userCtrl.text.trim();
+                                context.go(
+                                  '/activate-caretaker',
+                                  extra: email.contains('@') ? email : '',
+                                );
+                              },
+                        child: const Text('Activate Caretaker account'),
+                      ),
                     const SizedBox(height: 12),
 
                     Wrap(

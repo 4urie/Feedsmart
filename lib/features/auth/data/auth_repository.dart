@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -197,6 +198,42 @@ class AuthRepository {
       email: email.toLowerCase().trim(),
       type: OtpType.signup,
     );
+  }
+
+  Future<void> activateCaretaker({
+    required String email,
+    required String temporaryPassword,
+    required String password,
+  }) async {
+    final client = SupabaseConfig.client;
+    if (client == null) {
+      throw StateError('Connect to Supabase to activate your account.');
+    }
+
+    try {
+      await client.functions
+          .invoke(
+            'caretaker-invitations',
+            body: {
+              'action': 'activate',
+              'email': email.trim().toLowerCase(),
+              'temporaryPassword': temporaryPassword.trim(),
+              'password': password,
+            },
+          )
+          .timeout(const Duration(seconds: 25));
+    } on FunctionException catch (error) {
+      final details = error.details;
+      throw StateError(
+        details is Map && details['message'] is String
+            ? details['message'] as String
+            : 'Account activation failed. Try again.',
+      );
+    } on TimeoutException {
+      throw StateError(
+        'Activation could not be confirmed. Try signing in with your new password.',
+      );
+    }
   }
 
   Future<void> requestPasswordReset(String email) async {

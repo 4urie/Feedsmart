@@ -59,6 +59,7 @@ class ActivityLog {
   final String entityType;
   final String? entityId;
   final String? entityName;
+  final String? actorId;
   final String? actorUsername;
   final String? actorRole;
   final Map<String, dynamic> details;
@@ -72,6 +73,7 @@ class ActivityLog {
     required this.createdAt,
     this.entityId,
     this.entityName,
+    this.actorId,
     this.actorUsername,
     this.actorRole,
   });
@@ -83,6 +85,7 @@ class ActivityLog {
       entityType: (json['entity_type'] as String?) ?? '',
       entityId: json['entity_id'] as String?,
       entityName: json['entity_name'] as String?,
+      actorId: json['actor_id'] as String?,
       actorUsername: json['actor_username'] as String?,
       actorRole: json['actor_role'] as String?,
       details: Map<String, dynamic>.from((json['details'] as Map?) ?? {}),
@@ -98,6 +101,7 @@ class ActivityLog {
     'entity_type': entityType,
     'entity_id': entityId,
     'entity_name': entityName,
+    'actor_id': actorId,
     'actor_username': actorUsername,
     'actor_role': actorRole,
     'details': details,
@@ -135,25 +139,60 @@ class ActivityRepository {
     return logs.take(limit).toList();
   }
 
-  Future<List<ActivityLog>> fetchActivityLogs({int limit = 150}) async {
+  Future<List<ActivityLog>> fetchActivityLogs({
+    int limit = 51,
+    String search = '',
+    String role = '',
+    String module = '',
+    ({DateTime createdAt, String id})? before,
+  }) async {
+    if (_currentUser?.role != UserRole.admin) {
+      throw StateError('Administrator access is required.');
+    }
+    final query = search.trim();
     final client = _client;
     if (client != null) {
-      final rows = await client
-          .from('audit_logs')
-          .select()
-          .order('created_at', ascending: false)
-          .limit(limit);
-
-      return (rows as List<dynamic>)
+      final rows = await client.rpc<List<dynamic>>(
+        'search_activity_audit',
+        params: {
+          'p_search': query,
+          'p_role': role,
+          'p_module': module,
+          'p_limit': limit,
+          'p_before_at': before?.createdAt.toUtc().toIso8601String(),
+          'p_before_id': before?.id,
+        },
+      );
+      return rows
           .map((row) => ActivityLog.fromJson(Map<String, dynamic>.from(row)))
           .toList();
     }
 
-    final logs = await _readLocalList(
-      _activityKey,
-      (json) => ActivityLog.fromJson(json),
-    );
-    return logs.take(limit).toList();
+    final logs = await _readLocalList(_activityKey, ActivityLog.fromJson);
+    final queryLower = query.toLowerCase();
+    return logs
+        .where((log) {
+          if (role.isNotEmpty && log.actorRole != role) return false;
+          if (module.isNotEmpty && log.entityType != module) return false;
+          if (before != null &&
+              (log.createdAt.isAfter(before.createdAt) ||
+                  (log.createdAt == before.createdAt &&
+                      log.id.compareTo(before.id) >= 0))) {
+            return false;
+          }
+          final searchable = [
+            log.actorId,
+            log.actorUsername,
+            log.action.replaceAll('_', ' '),
+            log.entityType.replaceAll('_', ' '),
+            log.entityId,
+            log.entityName,
+            log.details['status'],
+          ].whereType<String>().join(' ').toLowerCase();
+          return searchable.contains(queryLower);
+        })
+        .take(limit)
+        .toList();
   }
 
   Future<void> addHandoverNote({
@@ -200,20 +239,8 @@ class ActivityRepository {
     String? entityName,
     Map<String, dynamic> details = const {},
   }) async {
-    final client = _client;
-    if (client != null) {
-      await client.rpc(
-        'write_audit_log',
-        params: {
-          'p_action': action,
-          'p_entity_type': entityType,
-          'p_entity_id': entityId,
-          'p_entity_name': entityName,
-          'p_details': details,
-        },
-      );
-      return;
-    }
+    // Cloud audit entries are written by database triggers and trusted RPCs.
+    if (_client != null) return;
 
     final log = ActivityLog(
       id: 'activity_${DateTime.now().microsecondsSinceEpoch}',
@@ -221,6 +248,7 @@ class ActivityRepository {
       entityType: entityType,
       entityId: entityId,
       entityName: entityName,
+      actorId: _currentUser?.id,
       actorUsername: _currentUser?.username ?? 'local user',
       actorRole: _currentUser?.role.storageKey ?? 'caretaker',
       details: details,
@@ -280,6 +308,26 @@ final handoverLogsProvider = FutureProvider<List<HandoverLog>>((ref) {
   return ref.watch(activityRepositoryProvider).fetchHandoverLogs();
 });
 
-final activityLogsProvider = FutureProvider<List<ActivityLog>>((ref) {
-  return ref.watch(activityRepositoryProvider).fetchActivityLogs();
+typedef AuditCursor = ({DateTime createdAt, String id});
+
+typedef AuditQuery = ({
+  String search,
+  String role,
+  String module,
+  AuditCursor? before,
 });
+
+const auditPageSize = 50;
+
+final activityLogsProvider = FutureProvider.autoDispose
+    .family<List<ActivityLog>, AuditQuery>((ref, query) {
+      return ref
+          .watch(activityRepositoryProvider)
+          .fetchActivityLogs(
+            limit: auditPageSize + 1,
+            search: query.search,
+            role: query.role,
+            module: query.module,
+            before: query.before,
+          );
+    });

@@ -115,6 +115,6 @@ begin
 end;
 $$;
 
-grant execute on function public.admin_create_caretaker(text, text) to authenticated;
+revoke execute on function public.admin_create_caretaker(text, text) from public, anon, authenticated;
 
 notify pgrst, 'reload schema';

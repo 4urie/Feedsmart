@@ -93,6 +93,27 @@ class _RecoveryRepository extends AuthRepository {
   }
 }
 
+class _CaretakerActivationRepository extends AuthRepository {
+  int attempts = 0;
+
+  @override
+  Future<AppUser?> restoreSession() async => null;
+
+  @override
+  Future<void> activateCaretaker({
+    required String email,
+    required String temporaryPassword,
+    required String password,
+  }) async {
+    expect(email, 'caretaker@example.com');
+    expect(password, 'New-pass1!');
+    attempts++;
+    if (temporaryPassword != 'Temporary1!') {
+      throw StateError('The temporary password is invalid or expired.');
+    }
+  }
+}
+
 void main() {
   test('new passwords require eight characters and every character type', () {
     for (final password in [
@@ -109,6 +130,55 @@ void main() {
       );
     }
     expect(validateNewPassword('Good123!'), isNull);
+  });
+
+  testWidgets('Caretaker activation requires a new password before sign-in', (
+    tester,
+  ) async {
+    final repo = _CaretakerActivationRepository();
+    final container = ProviderContainer(
+      overrides: [authRepositoryProvider.overrideWithValue(repo)],
+    );
+    addTearDown(container.dispose);
+    final router = container.read(appRouterProvider);
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp.router(theme: AppTheme.light, routerConfig: router),
+      ),
+    );
+    await tester.pumpAndSettle();
+    router.go('/activate-caretaker', extra: 'caretaker@example.com');
+    await tester.pumpAndSettle();
+
+    final fields = find.byType(TextFormField);
+    void confirm() =>
+        tester.widget<TextField>(find.byType(TextField).last).onSubmitted!('');
+    await tester.enterText(fields.at(1), 'New-pass1!');
+    await tester.enterText(fields.at(2), 'New-pass1!');
+    await tester.enterText(fields.at(3), 'New-pass1!');
+    confirm();
+    await tester.pumpAndSettle();
+    expect(repo.attempts, 0);
+    expect(find.text('Choose a different password'), findsOneWidget);
+
+    await tester.enterText(fields.at(1), 'Expired1!');
+    confirm();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('invalid or expired'), findsOneWidget);
+    expect(container.read(currentUserProvider), isNull);
+
+    await tester.enterText(fields.at(1), 'Temporary1!');
+    confirm();
+    await tester.pumpAndSettle();
+    expect(repo.attempts, 2);
+    expect(find.textContaining('Account activated'), findsOneWidget);
+    expect(container.read(currentUserProvider), isNull);
+
+    await tester.tap(find.text('Back to sign in'));
+    await tester.pumpAndSettle();
+    expect(find.byType(LoginScreen), findsOneWidget);
   });
 
   testWidgets(

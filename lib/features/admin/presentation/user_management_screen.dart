@@ -84,7 +84,12 @@ class _UserManagementScreenState extends ConsumerState<UserManagementScreen> {
               children: [
                 TextField(
                   controller: usernameCtrl,
-                  decoration: const InputDecoration(labelText: 'Username'),
+                  keyboardType: isEditing
+                      ? TextInputType.text
+                      : TextInputType.emailAddress,
+                  decoration: InputDecoration(
+                    labelText: isEditing ? 'Username' : 'Email address',
+                  ),
                 ),
                 const SizedBox(height: 8),
                 DropdownButtonFormField<String>(
@@ -104,16 +109,19 @@ class _UserManagementScreenState extends ConsumerState<UserManagementScreen> {
                       : null,
                 ),
                 const SizedBox(height: 8),
-                TextField(
-                  controller: passwordCtrl,
-                  obscureText: true,
-                  decoration: InputDecoration(
-                    labelText: isEditing
-                        ? 'New Password (optional)'
-                        : 'Password',
+                if (!isEditing)
+                  const Text(
+                    'We?ll email a temporary password that expires in 24 hours. '
+                    'To replace a pending invitation, create it again using the same email.',
                   ),
-                ),
                 if (isEditing) ...[
+                  TextField(
+                    controller: passwordCtrl,
+                    obscureText: true,
+                    decoration: const InputDecoration(
+                      labelText: 'New Password (optional)',
+                    ),
+                  ),
                   const SizedBox(height: 8),
                   SwitchListTile(
                     value: isActive,
@@ -142,14 +150,21 @@ class _UserManagementScreenState extends ConsumerState<UserManagementScreen> {
                 final password = passwordCtrl.text;
                 if (username.isEmpty) {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Username is required.')),
+                    SnackBar(
+                      content: Text(
+                        isEditing
+                            ? 'Username is required.'
+                            : 'Email address is required.',
+                      ),
+                    ),
                   );
                   return;
                 }
-                if (!isEditing && password.length < 6) {
+                if (!isEditing &&
+                    !RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(username)) {
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(
-                      content: Text('Password must be at least 6 characters.'),
+                      content: Text('Enter a valid email address.'),
                     ),
                   );
                   return;
@@ -183,8 +198,8 @@ class _UserManagementScreenState extends ConsumerState<UserManagementScreen> {
                   await _runAction(
                     () => ref
                         .read(userManagementRepositoryProvider)
-                        .addCaretaker(username: username, password: password),
-                    'Caretaker account created.',
+                        .addCaretaker(email: username),
+                    'Invitation sent to $username. The account appears here after activation.',
                   );
                 }
               },

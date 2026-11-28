@@ -37,6 +37,58 @@ On the app's sign-in screen, tap **Forgot password?**, enter the account's
 email, and use the emailed code to set a new password. Verify that an incorrect
 or previously used code fails and that the new password works at sign-in.
 
+## Admin-created Caretaker accounts
+
+1. Apply [admin_caretaker_invitations.sql](admin_caretaker_invitations.sql) in the
+   hosted SQL Editor. For a fresh database, run it after the base schema and
+   registration email verification setup. This migration also revokes the
+   previous manual account-creation RPC.
+2. In [Resend](https://resend.com/docs/dashboard/domains/introduction), verify a
+   sender domain and create a sending API key. In the Supabase Edge Function
+   secrets, add `CARETAKER_RESEND_API_KEY`, `CARETAKER_EMAIL_FROM` (for example,
+   `SwineSense <no-reply@your-verified-domain.example>`), and
+   `CARETAKER_EMAIL_LOGO_URL` (the public HTTPS URL of the official logo).
+   The invite sender is configured separately from the Supabase Auth SMTP
+   settings used by registration and password recovery.
+3. From the project root, link the Supabase CLI to the app's project and
+   deploy the function.
+
+   ```powershell
+   supabase link --project-ref <project-ref>
+   supabase functions deploy caretaker-invitations
+   ```
+
+   The function verifies the Auth token and active Admin role for invitations.
+   Activation is reachable before sign-in and requires the emailed credential.
+4. In **User Management ? Create**, enter a fresh Caretaker email. Check that
+   the email arrives, then use **Activate Caretaker account** on the sign-in
+   screen. Enter the temporary password and choose a different password.
+   Confirm ordinary sign-in with the temporary password fails, and confirm the
+   new password signs in as a Caretaker. Test that the original credential
+   cannot be reused.
+5. A temporary password expires after 24 hours. To replace an outstanding
+   invitation, enter the same address in **Create** again. Only the latest
+   invitation is valid. The account appears in User Management after
+   activation. Confirm real email delivery on the hosted deployment before
+   filming the demo.
+
+## Activity Logs and Audit Trail
+
+1. Apply [activity_audit_trail.sql](activity_audit_trail.sql) in the hosted SQL
+   Editor after the base schema and feature migrations, including
+   `farm_reminders_migration.sql` if installed. The migration retains existing
+   audit rows and adds automatic server logging for cage changes, feeder
+   outcomes, handovers, reminders, and Caretaker activation.
+2. In **Authentication ? Audit Logs**, enable **Write audit logs to the
+   database**. The app reads selected sign-in, sign-out, registration, and
+   password events from Supabase Auth. Their timestamp and actor come from the
+   Auth log. The role shown for those events comes from the current profile.
+3. As an Admin, open **More ? Reports & History ? Activity**. Search by actor,
+   action, record, or status, or filter by module and role. Confirm that a
+   Caretaker changing a farm record generates an entry under their name and
+   role. Check that Caretakers cannot open the audit view or read, insert,
+   update, or delete audit rows through the app API.
+
 For Starter/Grower/Finisher life stages, apply
 [`pig_finisher_stage.sql`](pig_finisher_stage.sql) to an existing database before
 using the updated app. The migration adds the Finisher enum value and preserves
@@ -153,14 +205,11 @@ flutter run `
 
 If those values are not provided, FeedSmart still starts with local mock data.
 
-When Supabase is configured, use the Register screen to create either an Admin
-or Caretaker account. The app stores the role in `public.profiles` and uses
-Supabase Auth for sign in.
+Public registration creates Caretaker accounts. To invite a Caretaker as an
+Admin, use [admin-created Caretaker accounts](#admin-created-caretaker-accounts).
 
 Admin user management RPCs included in `schema.sql`:
 
-- `public.admin_create_caretaker(p_username text, p_password text)`:
-  creates a caretaker auth user + profile row.
 - `public.admin_update_account(p_user_id uuid, p_username text, p_role user_role, p_is_active boolean, p_password text)`:
   edits username, role, active/deactivated state, and optionally password.
 - `public.admin_disable_account(p_user_id uuid)`:

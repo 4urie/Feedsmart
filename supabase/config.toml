@@ -1,6 +1,9 @@
 [functions.temperature-push]
 verify_jwt = false
 
+[functions.caretaker-invitations]
+verify_jwt = false
+
 [auth]
 minimum_password_length = 8
 password_requirements = "lower_upper_letters_digits_symbols"

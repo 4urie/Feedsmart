@@ -59,27 +59,6 @@ class UserManagementRepository {
 
     try {
       await client.rpc(
-        'admin_create_caretaker',
-        params: {'p_username': '', 'p_password': '123456'},
-      );
-      results.add('PASS: admin_create_caretaker RPC exists.');
-    } on PostgrestException catch (e) {
-      if (_isMissingRpc(e, 'admin_create_caretaker')) {
-        results.add('FAIL: Missing RPC admin_create_caretaker(text,text).');
-      } else {
-        // Any non-missing-function error still proves the function exists.
-        results.add(
-          'PASS: admin_create_caretaker RPC exists (validation stopped the test call: ${e.message}).',
-        );
-      }
-    } on TimeoutException {
-      results.add('FAIL: admin_create_caretaker RPC timed out.');
-    } catch (e) {
-      results.add('FAIL: admin_create_caretaker RPC check failed: $e');
-    }
-
-    try {
-      await client.rpc(
         'admin_disable_account',
         params: {'p_user_id': '00000000-0000-0000-0000-000000000000'},
       );
@@ -162,41 +141,29 @@ class UserManagementRepository {
         .toList();
   }
 
-  Future<void> addCaretaker({
-    required String username,
-    required String password,
-  }) async {
+  Future<void> addCaretaker({required String email}) async {
     final client = _client;
-    if (client == null) return;
+    if (client == null) {
+      throw StateError('Connect to Supabase to send a Caretaker invitation.');
+    }
 
     try {
-      await client
-          .rpc(
-            'admin_create_caretaker',
-            params: {
-              'p_username': username.toLowerCase().trim(),
-              'p_password': password,
-            },
+      await client.functions
+          .invoke(
+            'caretaker-invitations',
+            body: {'action': 'issue', 'email': email.trim().toLowerCase()},
           )
-          .timeout(const Duration(seconds: 12));
+          .timeout(const Duration(seconds: 25));
+    } on FunctionException catch (error) {
+      final details = error.details;
+      throw Exception(
+        details is Map && details['message'] is String
+            ? details['message']
+            : 'Could not send the invitation. Check the invitation service and try again.',
+      );
     } on TimeoutException {
       throw Exception(
-        'Add caretaker timed out. Check Supabase SQL function/logs and try again.',
-      );
-    } on PostgrestException catch (e) {
-      if (_isMissingRpc(e, 'admin_create_caretaker')) {
-        throw Exception(
-          'Missing RPC: admin_create_caretaker. Please add it in Supabase SQL.',
-        );
-      }
-      if (_isMissingPgcrypto(e)) {
-        throw Exception(
-          'Unable to add caretaker: Supabase password hashing is not available. '
-          'Run the updated supabase/schema.sql so pgcrypto is installed in the extensions schema.',
-        );
-      }
-      throw Exception(
-        'Unable to add caretaker: ${e.message}${e.details == null ? '' : ' (${e.details})'}',
+        'Email delivery could not be confirmed. Try sending again.',
       );
     }
   }

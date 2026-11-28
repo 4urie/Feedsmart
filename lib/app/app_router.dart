@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../features/auth/domain/user_permission.dart';
 import '../features/auth/presentation/auth_providers.dart';
+import '../features/auth/presentation/caretaker_activation_screen.dart';
 import '../features/auth/presentation/login_screen.dart';
 import '../features/auth/presentation/password_recovery_screen.dart';
 import '../features/auth/presentation/register_screen.dart';
@@ -62,7 +63,8 @@ class _RouterNotifier extends ChangeNotifier {
         state.fullPath == '/login' ||
         state.fullPath == '/register' ||
         state.fullPath == '/verify-email' ||
-        state.fullPath == '/forgot-password';
+        state.fullPath == '/forgot-password' ||
+        state.fullPath == '/activate-caretaker';
 
     // Wait on splash only while session is being restored.
     if (isLoading) return isSplash || isAuthPath ? null : '/splash';
@@ -129,6 +131,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/splash', builder: (_, _) => const SplashScreen()),
       GoRoute(path: '/login', builder: (_, _) => const LoginScreen()),
       GoRoute(path: '/register', builder: (_, _) => const RegisterScreen()),
+      GoRoute(
+        path: '/activate-caretaker',
+        builder: (_, state) => CaretakerActivationScreen(
+          initialEmail: state.extra is String ? state.extra! as String : '',
+        ),
+      ),
       GoRoute(
         path: '/forgot-password',
         builder: (_, state) =>
