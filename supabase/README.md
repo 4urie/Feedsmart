@@ -1,5 +1,30 @@
 # FeedSmart Supabase Setup
 
+## Registration email verification
+
+1. Apply [registration_email_verification.sql](registration_email_verification.sql)
+   in the SQL Editor for an existing project. Fresh installations use
+   [schema.sql](schema.sql). Public registrations receive the Caretaker role.
+   Existing roles are preserved. For a new deployment, a project operator can
+   verify a trusted account and set its profile role to `admin` in the SQL Editor.
+2. In the hosted project, enable **Confirm email** for the Email provider. Set
+   email OTP length to six digits, expiry to 3,600 seconds, and the minimum
+   resend interval to 60 seconds. The local CLI config includes these settings.
+3. Set the **Confirm signup** subject to **Verify your SwineSense email** and
+   use [confirm_signup.html](templates/confirm_signup.html) as the HTML body.
+   Serve the official [horizontal logo](../assets/image/swinesense/horizontalLogo.png)
+   at `<Site URL>/swinesense-logo.png` over HTTPS, or replace the image source
+   with the public HTTPS URL of the logo.
+4. Configure [custom SMTP](https://supabase.com/docs/guides/auth/auth-smtp) to
+   deliver to evaluator and user inboxes outside the Supabase project team.
+   Keep SMTP credentials in the Supabase dashboard. For local CLI testing, use
+   the local mail inbox.
+5. On a configured build, register with a fresh inbox. Confirm the app stays
+   signed out. Try an invalid code, request a replacement, and use the latest
+   code to open the dashboard. Then sign out and verify normal login works.
+   To resume after closing the app, sign in with the unverified email and
+   password to reopen the code screen.
+
 For Starter/Grower/Finisher life stages, apply
 [`pig_finisher_stage.sql`](pig_finisher_stage.sql) to an existing database before
 using the updated app. The migration adds the Finisher enum value and preserves

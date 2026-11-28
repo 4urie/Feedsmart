@@ -675,13 +675,10 @@
     values (
       new.id,
       coalesce(new.raw_user_meta_data->>'username', split_part(new.email, '@', 1)),
-      coalesce((new.raw_user_meta_data->>'role')::public.user_role, 'caretaker'),
+      'caretaker',
       true
     )
-    on conflict (id) do update
-      set username = excluded.username,
-          role = excluded.role,
-          is_active = true;
+    on conflict (id) do nothing;
 
     return new;
   end;
@@ -697,13 +694,10 @@
   select
     u.id,
     coalesce(u.raw_user_meta_data->>'username', split_part(u.email, '@', 1)),
-    coalesce((u.raw_user_meta_data->>'role')::public.user_role, 'caretaker'),
+    'caretaker',
     true
   from auth.users u
-  on conflict (id) do update
-    set username = excluded.username,
-        role = excluded.role,
-        is_active = coalesce(public.profiles.is_active, true);
+  on conflict (id) do nothing;
 
   create or replace function public.current_user_role()
   returns public.user_role
@@ -1094,11 +1088,12 @@
   using (id = auth.uid() or public.current_user_role() = 'admin');
 
   drop policy if exists "Users can update their own profile" on public.profiles;
-  create policy "Users can update their own profile"
+  drop policy if exists "Admins can update profiles" on public.profiles;
+  create policy "Admins can update profiles"
   on public.profiles for update
   to authenticated
-  using (id = auth.uid() or public.current_user_role() = 'admin')
-  with check (id = auth.uid() or public.current_user_role() = 'admin');
+  using (public.current_user_role() = 'admin')
+  with check (public.current_user_role() = 'admin');
 
   drop policy if exists "Authenticated users read cages" on public.cages;
   create policy "Authenticated users read cages"

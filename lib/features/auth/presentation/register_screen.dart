@@ -3,7 +3,9 @@ import 'package:feedsmart/shared/widgets/farm_art.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../core/supabase_config.dart';
 import '../domain/user_role.dart';
+import 'registration_error_message.dart';
 import 'auth_providers.dart';
 
 class RegisterScreen extends ConsumerStatefulWidget {
@@ -32,24 +34,32 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
 
   Future<void> _submit() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
-    await ref
+    final email = _userCtrl.text.trim();
+    final needsVerification = await ref
         .read(authNotifierProvider.notifier)
         .register(
-          username: _userCtrl.text.trim(),
+          username: email,
           password: _passCtrl.text,
           role: _selectedRole,
         );
+    if (mounted && needsVerification) {
+      context.go('/verify-email', extra: email);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final emailRequired = SupabaseConfig.isConfigured;
 
     ref.listen<AsyncValue<dynamic>>(authNotifierProvider, (_, next) {
       next.whenOrNull(
         error: (e, _) => ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.toString()), backgroundColor: cs.error),
+          SnackBar(
+            content: Text(registrationErrorMessage(e)),
+            backgroundColor: cs.error,
+          ),
         ),
       );
     });
@@ -92,14 +102,32 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                     const SizedBox(height: 28),
                     TextFormField(
                       controller: _userCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Username',
-                        prefixIcon: Icon(Icons.person_outline),
+                      decoration: InputDecoration(
+                        labelText: emailRequired ? 'Email address' : 'Username',
+                        prefixIcon: Icon(
+                          emailRequired
+                              ? Icons.email_outlined
+                              : Icons.person_outline,
+                        ),
                       ),
-                      textInputAction: TextInputAction.next,
-                      validator: (v) => (v == null || v.trim().isEmpty)
-                          ? 'Enter a username'
+                      keyboardType: emailRequired
+                          ? TextInputType.emailAddress
+                          : TextInputType.text,
+                      autofillHints: emailRequired
+                          ? const [AutofillHints.email]
                           : null,
+                      textInputAction: TextInputAction.next,
+                      validator: (value) {
+                        final input = value?.trim() ?? '';
+                        if (emailRequired) {
+                          return RegExp(
+                                r'^[^@\s]+@[^@\s]+\.[^@\s]+$',
+                              ).hasMatch(input)
+                              ? null
+                              : 'Enter a valid email address';
+                        }
+                        return input.isEmpty ? 'Enter a username' : null;
+                      },
                     ),
                     const SizedBox(height: 14),
                     TextFormField(
@@ -148,39 +176,40 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                     ),
                     const SizedBox(height: 16),
 
-                    // Role selector
-                    Text(
-                      'Role',
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        color: cs.onSurfaceVariant,
+                    if (!emailRequired) ...[
+                      Text(
+                        'Role',
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: cs.onSurfaceVariant,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 8),
-                    SegmentedButton<UserRole>(
-                      segments: UserRole.values
-                          .map(
-                            (r) => ButtonSegment<UserRole>(
-                              value: r,
-                              label: Text(r.label),
-                              icon: Icon(
-                                r == UserRole.admin
-                                    ? Icons.admin_panel_settings_outlined
-                                    : Icons.person_outline,
+                      const SizedBox(height: 8),
+                      SegmentedButton<UserRole>(
+                        segments: UserRole.values
+                            .map(
+                              (r) => ButtonSegment<UserRole>(
+                                value: r,
+                                label: Text(r.label),
+                                icon: Icon(
+                                  r == UserRole.admin
+                                      ? Icons.admin_panel_settings_outlined
+                                      : Icons.person_outline,
+                                ),
                               ),
-                            ),
-                          )
-                          .toList(),
-                      selected: {_selectedRole},
-                      onSelectionChanged: (s) =>
-                          setState(() => _selectedRole = s.first),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      _selectedRole.description,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: cs.onSurfaceVariant,
+                            )
+                            .toList(),
+                        selected: {_selectedRole},
+                        onSelectionChanged: (s) =>
+                            setState(() => _selectedRole = s.first),
                       ),
-                    ),
+                      const SizedBox(height: 6),
+                      Text(
+                        _selectedRole.description,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 28),
 
                     GradientAction(

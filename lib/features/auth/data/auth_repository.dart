@@ -1,16 +1,13 @@
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/supabase_config.dart';
 import '../domain/app_user.dart';
 import '../domain/login_failure.dart';
 import '../domain/user_permission.dart';
 import '../domain/user_role.dart';
 
-/// Demo authentication repository.
-///
-/// Credentials are validated in-memory against [_demoUsers].
-/// To integrate a real backend, replace [login] and [register] bodies
-/// with HTTP POST calls to your auth endpoint, keeping the same signatures.
+/// Supabase authentication with local demo accounts when unconfigured.
 class AuthRepository {
   static const _sessionKey = 'feedsmart_session';
 
@@ -42,17 +39,14 @@ class AuthRepository {
     return user;
   }
 
-  Future<AppUser> register({
+  /// A null result means cloud sign-up is waiting for email verification.
+  Future<AppUser?> register({
     required String username,
     required String password,
     required UserRole role,
   }) async {
     if (SupabaseConfig.isConfigured) {
-      return _registerWithSupabase(
-        username: username,
-        password: password,
-        role: role,
-      );
+      return _registerWithSupabase(username: username, password: password);
     }
 
     await Future.delayed(const Duration(milliseconds: 700));
@@ -137,59 +131,87 @@ class AuthRepository {
     final user = response.user;
     if (user == null) throw LoginFailure.invalidCredentials;
 
-    final appUser = await _profileForAuthUser(user.id);
-    await _persistSession(appUser);
-    return appUser;
+    return _startVerifiedSession(user);
   }
 
-  Future<AppUser> _registerWithSupabase({
+  Future<AppUser> _startVerifiedSession(User user) async {
+    try {
+      if (user.emailConfirmedAt == null) {
+        throw const AuthException(
+          'Confirm your email before signing in.',
+          code: 'email_not_confirmed',
+        );
+      }
+      final appUser = await _profileForAuthUser(user.id);
+      await _persistSession(appUser);
+      return appUser;
+    } catch (_) {
+      await SupabaseConfig.client!.auth.signOut(scope: SignOutScope.local);
+      rethrow;
+    }
+  }
+
+  Future<AppUser?> _registerWithSupabase({
     required String username,
     required String password,
-    required UserRole role,
   }) async {
-    final client = SupabaseConfig.client;
-    if (client == null) throw Exception('Supabase is not configured');
+    final auth = SupabaseConfig.client!.auth;
+    final email = username.toLowerCase().trim();
+    if (!email.contains('@')) {
+      throw const FormatException('Enter an email address you can access.');
+    }
 
-    final key = username.toLowerCase().trim();
-    if (key.isEmpty || password.length < 6) {
-      throw Exception(
-        'Username must not be empty and password must be at least 6 characters',
+    final response = await auth.signUp(
+      email: email,
+      password: password,
+      data: {'username': email},
+    );
+    if (response.session != null) {
+      await auth.signOut(scope: SignOutScope.local);
+      throw const AuthException(
+        'Registration requires email confirmation to be enabled.',
+        code: 'signup_confirmation_required',
       );
     }
+    if (response.user == null) {
+      throw const AuthException('Unable to create account');
+    }
+    return null;
+  }
 
-    final response = await client.auth.signUp(
-      email: _emailForUsername(key),
-      password: password,
-      data: {'username': key, 'role': role.storageKey},
+  Future<AppUser> verifyRegistrationEmail(String email, String code) async {
+    final response = await SupabaseConfig.client!.auth.verifyOTP(
+      email: email.toLowerCase().trim(),
+      token: code,
+      type: OtpType.email,
     );
     final user = response.user;
-    if (user == null) {
-      throw Exception('Unable to create account');
+    if (user == null || response.session == null) {
+      throw const AuthException('Unable to verify this email.');
     }
+    return _startVerifiedSession(user);
+  }
 
-    final appUser = AppUser(
-      id: user.id,
-      username: key,
-      role: role,
-      permissions: _defaultPermissionsForRole(role),
+  Future<void> resendRegistrationCode(String email) async {
+    await SupabaseConfig.client!.auth.resend(
+      email: email.toLowerCase().trim(),
+      type: OtpType.signup,
     );
-    await _persistSession(appUser);
-    return appUser;
   }
 
   Future<AppUser?> _restoreSupabaseSession() async {
-    final user = SupabaseConfig.client?.auth.currentUser;
+    final auth = SupabaseConfig.client!.auth;
+    final user = auth.currentUser;
     if (user == null) return null;
-
+    if (user.emailConfirmedAt == null) {
+      await auth.signOut(scope: SignOutScope.local);
+      return null;
+    }
     try {
-      return _profileForAuthUser(user.id);
-    } catch (_) {
-      return AppUser(
-        id: user.id,
-        username: user.email?.split('@').first ?? 'user',
-        role: UserRole.caretaker,
-        permissions: _defaultPermissionsForRole(UserRole.caretaker),
-      );
+      return await _profileForAuthUser(user.id);
+    } on LoginFailure {
+      await auth.signOut(scope: SignOutScope.local);
+      rethrow;
     }
   }
 
@@ -208,7 +230,6 @@ class AuthRepository {
     }
     final isActive = row['is_active'] as bool? ?? true;
     if (!isActive) {
-      await client.auth.signOut();
       throw LoginFailure.accountDisabled;
     }
 

@@ -33,13 +33,10 @@ begin
   values (
     new.id,
     coalesce(new.raw_user_meta_data->>'username', split_part(new.email, '@', 1)),
-    coalesce((new.raw_user_meta_data->>'role')::public.user_role, 'caretaker'),
+    'caretaker',
     true
   )
-  on conflict (id) do update
-    set username = excluded.username,
-        role = excluded.role,
-        is_active = true;
+  on conflict (id) do nothing;
 
   return new;
 end;
@@ -56,10 +53,7 @@ insert into public.profiles (id, username, role, is_active)
 select
   u.id,
   coalesce(u.raw_user_meta_data->>'username', split_part(u.email, '@', 1)),
-  coalesce((u.raw_user_meta_data->>'role')::public.user_role, 'caretaker'),
+  'caretaker',
   true
 from auth.users u
-on conflict (id) do update
-  set username = excluded.username,
-      role = excluded.role,
-      is_active = coalesce(public.profiles.is_active, true);
+on conflict (id) do nothing;

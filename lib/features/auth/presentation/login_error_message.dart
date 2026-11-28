@@ -24,7 +24,7 @@ String loginErrorMessage(Object error) {
       case 'invalid_credentials':
         return invalidCredentials;
       case 'email_not_confirmed':
-        return 'Please confirm your email before signing in. Check your inbox and spam folder for the confirmation link.';
+        return 'Please confirm your email before signing in. Check your inbox and spam folder for the verification code.';
       case 'email_address_invalid':
         return 'Please check your email address and try again.';
       case 'user_banned':

@@ -5,9 +5,11 @@ import 'package:feedsmart/app/app_theme.dart';
 import 'package:feedsmart/features/auth/data/auth_repository.dart';
 import 'package:feedsmart/features/auth/domain/app_user.dart';
 import 'package:feedsmart/features/auth/domain/login_failure.dart';
+import 'package:feedsmart/features/auth/domain/user_role.dart';
 import 'package:feedsmart/features/auth/presentation/auth_providers.dart';
 import 'package:feedsmart/features/auth/presentation/login_error_message.dart';
 import 'package:feedsmart/features/auth/presentation/login_screen.dart';
+import 'package:feedsmart/features/auth/presentation/verify_registration_email_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -28,7 +30,96 @@ class _LoginRepository extends AuthRepository {
   }
 }
 
+class _RegistrationRepository extends AuthRepository {
+  int resendCalls = 0;
+  static const email = 'caretaker@example.com';
+
+  @override
+  Future<AppUser?> restoreSession() async => null;
+
+  @override
+  Future<AppUser?> register({
+    required String username,
+    required String password,
+    required UserRole role,
+  }) async {
+    expect(username, email);
+    return null;
+  }
+
+  @override
+  Future<void> resendRegistrationCode(String address) async {
+    expect(address, email);
+    resendCalls++;
+  }
+
+  @override
+  Future<AppUser> verifyRegistrationEmail(String address, String code) async {
+    expect(address, email);
+    if (code != '123456') {
+      throw const AuthException('Private server error', code: 'otp_expired');
+    }
+    return const AppUser(
+      id: 'verified-user',
+      username: email,
+      role: UserRole.caretaker,
+      permissions: {},
+    );
+  }
+}
+
 void main() {
+  testWidgets('registration waits for a valid code before opening the app', (
+    tester,
+  ) async {
+    final repo = _RegistrationRepository();
+    final container = ProviderContainer(
+      overrides: [authRepositoryProvider.overrideWithValue(repo)],
+    );
+    addTearDown(container.dispose);
+    final router = container.read(appRouterProvider);
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp.router(theme: AppTheme.light, routerConfig: router),
+      ),
+    );
+    await tester.pumpAndSettle();
+    router.go('/register');
+    await tester.pumpAndSettle();
+
+    final fields = find.byType(TextFormField);
+    await tester.enterText(fields.at(0), _RegistrationRepository.email);
+    await tester.enterText(fields.at(1), 'demo-password');
+    await tester.enterText(fields.at(2), 'demo-password');
+    tester.widget<TextField>(find.byType(TextField).last).onSubmitted!('');
+    await tester.pumpAndSettle();
+    expect(find.byType(VerifyRegistrationEmailScreen), findsOneWidget);
+    expect(container.read(currentUserProvider), isNull);
+
+    final verify = find.widgetWithText(FilledButton, 'Verify email');
+    await tester.enterText(fields, '000000');
+    await tester.tap(verify);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('invalid or has expired'), findsOneWidget);
+    expect(container.read(currentUserProvider), isNull);
+
+    await tester.tap(find.text('Resend code'));
+    await tester.pumpAndSettle();
+    expect(repo.resendCalls, 1);
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      '',
+    );
+
+    await tester.enterText(fields, '123456');
+    await tester.tap(verify);
+    await tester.pump();
+    expect(container.read(currentUserProvider)?.id, 'verified-user');
+    expect(router.routeInformationProvider.value.uri.path, '/app/dashboard');
+  });
+
   test('login errors use safe, actionable messages', () {
     const sensitive = 'secret-key database=private https://private.example';
     final cases = <Object, String>{

@@ -1,2 +1,12 @@
 [functions.temperature-push]
 verify_jwt = false
+
+[auth.email]
+enable_confirmations = true
+otp_length = 6
+otp_expiry = 3600
+max_frequency = "60s"
+
+[auth.email.template.confirmation]
+subject = "Verify your SwineSense email"
+content_path = "./supabase/templates/confirm_signup.html"

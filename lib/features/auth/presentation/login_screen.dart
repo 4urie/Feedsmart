@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/supabase_config.dart';
 import 'auth_providers.dart';
 import 'login_error_message.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
@@ -47,9 +48,17 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     if (ref.read(authNotifierProvider).isLoading) return;
     if (!(_formKey.currentState?.validate() ?? false)) return;
     FocusScope.of(context).unfocus();
+    final username = _userCtrl.text.trim();
     await ref
         .read(authNotifierProvider.notifier)
-        .login(_userCtrl.text.trim(), _passCtrl.text);
+        .login(username, _passCtrl.text);
+    if (!mounted) return;
+    final error = ref.read(authNotifierProvider).error;
+    if (username.contains('@') &&
+        error is AuthException &&
+        error.code == 'email_not_confirmed') {
+      context.go('/verify-email', extra: username);
+    }
   }
 
   @override
@@ -229,7 +238,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           const SizedBox(height: 4),
                           Text(
                             SupabaseConfig.isConfigured
-                                ? 'Create an Admin or Caretaker account from Register, then sign in here.'
+                                ? 'Register with your email to create a Caretaker account.'
                                 : 'Admin: admin / admin123\nCaretaker: caretaker / care123',
                             style: theme.textTheme.bodySmall?.copyWith(
                               color: cs.onSurfaceVariant,

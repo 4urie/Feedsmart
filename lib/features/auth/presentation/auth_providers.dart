@@ -43,11 +43,12 @@ class AuthNotifier extends StateNotifier<AsyncValue<AppUser?>> {
     }
   }
 
-  Future<void> register({
+  Future<bool> register({
     required String username,
     required String password,
     required UserRole role,
   }) async {
+    if (state.isLoading) return false;
     state = const AsyncLoading();
     try {
       final user = await _repo.register(
@@ -55,10 +56,17 @@ class AuthNotifier extends StateNotifier<AsyncValue<AppUser?>> {
         password: password,
         role: role,
       );
-      state = AsyncData(user);
+      if (mounted) state = AsyncData(user);
+      return user == null;
     } catch (e, st) {
-      state = AsyncError(e, st);
+      if (mounted) state = AsyncError(e, st);
+      return false;
     }
+  }
+
+  Future<void> verifyRegistrationEmail(String email, String code) async {
+    final user = await _repo.verifyRegistrationEmail(email, code);
+    if (mounted) state = AsyncData(user);
   }
 
   Future<void> logout() async {
