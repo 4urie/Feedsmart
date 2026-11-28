@@ -1,3 +1,4 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:feedsmart/app/app_theme.dart';
 import 'package:feedsmart/features/shell/main_shell.dart';
 import 'package:flutter/material.dart';
@@ -8,7 +9,8 @@ GoRouter createRouter() => GoRouter(
   initialLocation: '/app/dashboard',
   routes: [
     StatefulShellRoute.indexedStack(
-      builder: (_, _, shell) => MainShell(navigationShell: shell),
+      builder: (_, _, shell) =>
+          ProviderScope(child: MainShell(navigationShell: shell)),
       branches: [
         for (final path in ['dashboard', 'pigs', 'cages', 'sensors', 'more'])
           StatefulShellBranch(

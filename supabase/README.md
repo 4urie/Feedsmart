@@ -376,3 +376,7 @@ Remote manual cooling uses the existing `cooling_control.sql`
 exchange and a private `cooling_config.h` with the installation's device
 token and trusted CA. The managed firmware accepts pulses of up to five
 seconds and does not advertise automatic temperature control.
+
+## Real-time notification inbox
+
+Apply `notification_inbox.sql` after `activity_audit_trail.sql`. The bell is available throughout the main app and shows a live unread count. Open it to mark individual notifications read or unread. Active Admins receive account and operational audit notifications. Caretakers receive feeding schedule, feeder outcome, health reminder, and cage notifications from other actors. This uses the shared-farm access model. Test with two signed-in users by changing a schedule while the recipient stays on the dashboard.

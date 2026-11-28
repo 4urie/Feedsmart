@@ -1,3 +1,4 @@
+import '../notifications/presentation/notification_inbox.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -14,6 +15,7 @@ class MainShell extends StatelessWidget {
     final scanning = GoRouterState.of(context).uri.path == '/app/pigs/scan';
     return Scaffold(
       body: navigationShell,
+      floatingActionButton: const InboxButton(),
       bottomNavigationBar: SafeArea(
         top: false,
         minimum: const EdgeInsets.fromLTRB(8, 0, 8, 8),
