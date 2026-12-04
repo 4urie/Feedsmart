@@ -14,8 +14,11 @@ String registrationErrorMessage(Object error) {
         return 'Choose a stronger password and try again.';
       case 'user_banned':
         return 'This account is disabled. Please contact your administrator.';
-      case 'over_request_rate_limit':
       case 'over_email_send_rate_limit':
+        return 'The app has reached its email sending limit. Try again later.';
+      case 'email_address_not_authorized':
+        return 'Email delivery to this address is unavailable. Please contact your administrator.';
+      case 'over_request_rate_limit':
         return 'Too many attempts. Wait a few minutes and try again.';
     }
     if (error.statusCode == '429') {
