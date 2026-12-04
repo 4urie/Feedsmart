@@ -7,6 +7,7 @@ import 'package:feedsmart/features/auth/presentation/auth_providers.dart';
 import 'package:feedsmart/features/feeding/data/feeder_repository.dart';
 import 'package:feedsmart/features/feeding/domain/feeder_target.dart';
 import 'package:feedsmart/features/feeding/presentation/bulk_feeding_card.dart';
+import 'package:feedsmart/features/iot/iot_providers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -34,6 +35,56 @@ class _Repository extends FeederRepository {
 }
 
 void main() {
+  testWidgets('demo confirmation records a simulated Feeder 1 transaction', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final container = ProviderContainer(
+      overrides: [
+        currentUserProvider.overrideWithValue(
+          const AppUser(
+            id: 'admin',
+            username: 'admin',
+            role: UserRole.admin,
+            permissions: {UserPermission.manageFeeding},
+          ),
+        ),
+        feederRepositoryProvider.overrideWithValue(null),
+      ],
+    );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: Scaffold(body: BulkFeedingCard())),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.text('Dispense all feeders'));
+    await tester.pumpAndSettle();
+    final checkboxes = find.byType(Checkbox);
+    await tester.tap(checkboxes.at(1));
+    await tester.pump();
+    await tester.tap(checkboxes.at(2));
+    await tester.pump();
+    await tester.enterText(find.byType(TextField).first, '250');
+    await tester.ensureVisible(find.text('Review 1 simulated command'));
+    await tester.tap(find.text('Review 1 simulated command'));
+    await tester.pumpAndSettle();
+    expect(find.text('Confirm simulated feeding'), findsOneWidget);
+    expect(find.textContaining('Feeder 1'), findsWidgets);
+    expect(find.textContaining('250 g'), findsOneWidget);
+    await tester.tap(find.text('Run simulation'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    expect(find.text('Simulation completed: 250 g'), findsOneWidget);
+    final entry = container.read(mockIotServiceProvider).feedingLogs.first;
+    expect(entry.cageId, 'cage3');
+    expect(entry.grams, 250);
+    await tester.pumpWidget(const SizedBox.shrink());
+    container.dispose();
+  });
+
   testWidgets('review sheet selects feeders when their status becomes ready', (
     tester,
   ) async {

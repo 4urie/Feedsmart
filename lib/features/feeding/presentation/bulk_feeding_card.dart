@@ -173,7 +173,6 @@ Future<Map<int, String>> _submitBatch(
 ) async {
   final results = <int, String>{};
   final repository = ref.read(feederRepositoryProvider);
-  final demo = ref.read(mockIotServiceProvider);
 
   // Queue each device independently. A failure for one device does not hide
   // whether commands for the other selected feeders were accepted.
@@ -182,6 +181,7 @@ Future<Map<int, String>> _submitBatch(
     final cage = option.cage!;
     try {
       if (repository == null) {
+        final demo = ref.read(mockIotServiceProvider);
         if (demo.feederMotorOn) {
           results[option.target.number] = 'Demo feeder is busy';
           continue;
@@ -194,7 +194,8 @@ Future<Map<int, String>> _submitBatch(
           durationSeconds: 0.25,
         );
         await Future<void>.delayed(const Duration(milliseconds: 350));
-        results[option.target.number] = 'Simulated';
+        results[option.target.number] =
+            'Simulation completed: ${selection.grams} g';
       } else {
         await repository.enqueue(
           cageId: cage.id,
@@ -273,15 +274,20 @@ class _BulkReviewSheetState extends ConsumerState<_BulkReviewSheet> {
   Future<void> _reviewAndSend() async {
     final selections = _selections;
     if (selections.isEmpty || _hasInvalidAmount) return;
+    final demo = selections.first.option.demo;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Confirm dispensing'),
+        title: Text(demo ? 'Confirm simulated feeding' : 'Confirm dispensing'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Send these separate feeder commands?'),
+            Text(
+              demo
+                  ? 'Run these feed requests on the simulated feeders?'
+                  : 'Send these separate feeder commands?',
+            ),
             const SizedBox(height: 12),
             ...selections.map(
               (selection) => Padding(
@@ -300,7 +306,7 @@ class _BulkReviewSheetState extends ConsumerState<_BulkReviewSheet> {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Confirm dispense'),
+            child: Text(demo ? 'Run simulation' : 'Confirm dispense'),
           ),
         ],
       ),
@@ -320,6 +326,7 @@ class _BulkReviewSheetState extends ConsumerState<_BulkReviewSheet> {
   Widget build(BuildContext context) {
     _options = _feederOptions(ref);
     final readyCount = _options.where((option) => option.ready).length;
+    final demo = _options.first.demo;
     return Padding(
       padding: EdgeInsets.fromLTRB(
         20,
@@ -333,15 +340,17 @@ class _BulkReviewSheetState extends ConsumerState<_BulkReviewSheet> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Dispense all ready feeders',
+              demo ? 'Simulate feeding' : 'Dispense all ready feeders',
               style: Theme.of(context).textTheme.titleLarge,
             ),
             const SizedBox(height: 6),
-            const Text(
-              'Review each amount. Commands are queued separately and results are reported per feeder.',
+            Text(
+              demo
+                  ? 'Demo mode. Select a feeder and enter a test quantity.'
+                  : 'Review each amount. Commands are queued separately and results are reported per feeder.',
             ),
             const SizedBox(height: 12),
-            ..._options.map(_buildFeederRow),
+            if (!demo || _results == null) ..._options.map(_buildFeederRow),
             if (readyCount == 0)
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 12),
@@ -350,9 +359,7 @@ class _BulkReviewSheetState extends ConsumerState<_BulkReviewSheet> {
             if (_hasInvalidAmount)
               const Padding(
                 padding: EdgeInsets.only(bottom: 8),
-                child: Text(
-                  'Enter at least 20 g for each selected feeder.',
-                ),
+                child: Text('Enter at least 20 g for each selected feeder.'),
               ),
             if (_results != null) ...[
               const Divider(height: 24),
@@ -374,7 +381,7 @@ class _BulkReviewSheetState extends ConsumerState<_BulkReviewSheet> {
                       subtitle: Text(liveResult),
                       leading: Icon(
                         result == 'Command queued' ||
-                                result == 'Simulated' ||
+                                result.startsWith('Simulation completed') ||
                                 liveResult.startsWith('Completed')
                             ? Icons.check_circle_outline
                             : liveResult == 'Feeding' ||
@@ -403,7 +410,9 @@ class _BulkReviewSheetState extends ConsumerState<_BulkReviewSheet> {
                       )
                     : Text(
                         _results == null
-                            ? 'Review ${_selections.length} commands'
+                            ? demo && _selections.length == 1
+                                  ? 'Review 1 simulated command'
+                                  : 'Review ${_selections.length} commands'
                             : 'Done',
                       ),
               ),

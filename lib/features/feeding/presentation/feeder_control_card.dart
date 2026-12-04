@@ -776,7 +776,7 @@ class FeederConnectionsCard extends ConsumerWidget {
               final snapshot = state.valueOrNull;
               final online = snapshot?.connectionLabel == 'Online';
               final label = demo
-                  ? 'Demo mode'
+                  ? 'Online (simulated)'
                   : state.hasError
                   ? 'Status unavailable'
                   : state.isLoading && snapshot == null
