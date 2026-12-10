@@ -1,0 +1,213 @@
+00:00 +0: loading D:/StudioProjects/swinesense-qa-bb9440-local/test/activity_audit_test.dart
+00:00 +0: D:/StudioProjects/swinesense-qa-bb9440-local/test/activity_audit_test.dart: audit search and module filters show matching activity
+00:00 +1: D:/StudioProjects/swinesense-qa-bb9440-local/test/activity_audit_test.dart: audit search and module filters show matching activity
+00:00 +2: D:/StudioProjects/swinesense-qa-bb9440-local/test/activity_audit_test.dart: audit search and module filters show matching activity
+00:00 +3: D:/StudioProjects/swinesense-qa-bb9440-local/test/activity_audit_test.dart: audit search and module filters show matching activity
+00:00 +4: D:/StudioProjects/swinesense-qa-bb9440-local/test/activity_audit_test.dart: audit search and module filters show matching activity
+00:00 +5: D:/StudioProjects/swinesense-qa-bb9440-local/test/activity_audit_test.dart: audit search and module filters show matching activity
+00:00 +6: D:/StudioProjects/swinesense-qa-bb9440-local/test/activity_audit_test.dart: audit search and module filters show matching activity
+00:00 +7: D:/StudioProjects/swinesense-qa-bb9440-local/test/activity_audit_test.dart: audit search and module filters show matching activity
+00:00 +8: D:/StudioProjects/swinesense-qa-bb9440-local/test/activity_audit_test.dart: audit search and module filters show matching activity
+00:00 +9: D:/StudioProjects/swinesense-qa-bb9440-local/test/activity_audit_test.dart: audit search and module filters show matching activity
+00:00 +10: D:/StudioProjects/swinesense-qa-bb9440-local/test/activity_audit_test.dart: audit search and module filters show matching activity
+00:00 +11: D:/StudioProjects/swinesense-qa-bb9440-local/test/activity_audit_test.dart: audit search and module filters show matching activity
+00:00 +12: D:/StudioProjects/swinesense-qa-bb9440-local/test/activity_audit_test.dart: audit search and module filters show matching activity
+00:00 +13: D:/StudioProjects/swinesense-qa-bb9440-local/test/activity_audit_test.dart: audit search and module filters show matching activity
+00:00 +14: D:/StudioProjects/swinesense-qa-bb9440-local/test/activity_audit_test.dart: audit search and module filters show matching activity
+00:00 +15: D:/StudioProjects/swinesense-qa-bb9440-local/test/activity_audit_test.dart: audit search and module filters show matching activity
+00:01 +16: D:/StudioProjects/swinesense-qa-bb9440-local/test/activity_audit_test.dart: audit search and module filters show matching activity
+00:01 +17: D:/StudioProjects/swinesense-qa-bb9440-local/test/bulk_feeding_card_test.dart: demo confirmation records a simulated Feeder 1 transaction
+00:02 +18: D:/StudioProjects/swinesense-qa-bb9440-local/test/bulk_feeding_card_test.dart: demo confirmation records a simulated Feeder 1 transaction
+00:02 +19: D:/StudioProjects/swinesense-qa-bb9440-local/test/bulk_feeding_card_test.dart: demo confirmation records a simulated Feeder 1 transaction
+00:02 +20: D:/StudioProjects/swinesense-qa-bb9440-local/test/bulk_feeding_card_test.dart: demo confirmation records a simulated Feeder 1 transaction
+00:02 +21: D:/StudioProjects/swinesense-qa-bb9440-local/test/bulk_feeding_card_test.dart: demo confirmation records a simulated Feeder 1 transaction
+00:02 +22: D:/StudioProjects/swinesense-qa-bb9440-local/test/bulk_feeding_card_test.dart: demo confirmation records a simulated Feeder 1 transaction
+00:02 +23: D:/StudioProjects/swinesense-qa-bb9440-local/test/bulk_feeding_card_test.dart: demo confirmation records a simulated Feeder 1 transaction
+00:02 +24: D:/StudioProjects/swinesense-qa-bb9440-local/test/bulk_feeding_card_test.dart: demo confirmation records a simulated Feeder 1 transaction
+00:02 +25: D:/StudioProjects/swinesense-qa-bb9440-local/test/bulk_feeding_card_test.dart: demo confirmation records a simulated Feeder 1 transaction
+00:02 +26: D:/StudioProjects/swinesense-qa-bb9440-local/test/bulk_feeding_card_test.dart: demo confirmation records a simulated Feeder 1 transaction
+00:02 +27: D:/StudioProjects/swinesense-qa-bb9440-local/test/bulk_feeding_card_test.dart: demo confirmation records a simulated Feeder 1 transaction
+00:02 +28: D:/StudioProjects/swinesense-qa-bb9440-local/test/bulk_feeding_card_test.dart: demo confirmation records a simulated Feeder 1 transaction
+00:02 +29: D:/StudioProjects/swinesense-qa-bb9440-local/test/cage_archive_test.dart: caretaker must enter reason before archiving on a phone
+00:02 +30: D:/StudioProjects/swinesense-qa-bb9440-local/test/cage_archive_test.dart: caretaker must enter reason before archiving on a phone
+00:03 +31: D:/StudioProjects/swinesense-qa-bb9440-local/test/cage_feed_level_test.dart: offline feeder hides cached weight and recovers on its heartbeat
+00:03 +32: D:/StudioProjects/swinesense-qa-bb9440-local/test/cage_feed_level_test.dart: offline feeder hides cached weight and recovers on its heartbeat
+00:03 +33: D:/StudioProjects/swinesense-qa-bb9440-local/test/cooling_control_test.dart: automatic toggle waits for confirmation and Stop stays available
+00:03 +34: D:/StudioProjects/swinesense-qa-bb9440-local/test/cooling_control_test.dart: automatic toggle waits for confirmation and Stop stays available
+00:03 +35: D:/StudioProjects/swinesense-qa-bb9440-local/test/cooling_control_test.dart: automatic toggle waits for confirmation and Stop stays available
+00:03 +36: D:/StudioProjects/swinesense-qa-bb9440-local/test/cooling_control_test.dart: automatic toggle waits for confirmation and Stop stays available
+00:04 +37: D:/StudioProjects/swinesense-qa-bb9440-local/test/cooling_control_test.dart: automatic toggle waits for confirmation and Stop stays available
+00:04 +38: D:/StudioProjects/swinesense-qa-bb9440-local/test/cooling_control_test.dart: automatic toggle waits for confirmation and Stop stays available
+00:04 +39: D:/StudioProjects/swinesense-qa-bb9440-local/test/cooling_control_test.dart: automatic toggle waits for confirmation and Stop stays available
+00:04 +40: D:/StudioProjects/swinesense-qa-bb9440-local/test/cooling_control_test.dart: automatic toggle waits for confirmation and Stop stays available
+00:04 +41: D:/StudioProjects/swinesense-qa-bb9440-local/test/cooling_control_test.dart: automatic toggle waits for confirmation and Stop stays available
+00:04 +42: D:/StudioProjects/swinesense-qa-bb9440-local/test/cooling_control_test.dart: automatic toggle waits for confirmation and Stop stays available
+00:04 +43: D:/StudioProjects/swinesense-qa-bb9440-local/test/cooling_control_test.dart: automatic toggle waits for confirmation and Stop stays available
+00:04 +44: D:/StudioProjects/swinesense-qa-bb9440-local/test/cooling_control_test.dart: automatic toggle waits for confirmation and Stop stays available
+00:04 +45: D:/StudioProjects/swinesense-qa-bb9440-local/test/cooling_control_test.dart: automatic toggle waits for confirmation and Stop stays available
+00:04 +46: D:/StudioProjects/swinesense-qa-bb9440-local/test/cooling_control_test.dart: automatic toggle waits for confirmation and Stop stays available
+00:04 +47: D:/StudioProjects/swinesense-qa-bb9440-local/test/cooling_control_test.dart: automatic toggle waits for confirmation and Stop stays available
+00:04 +48: D:/StudioProjects/swinesense-qa-bb9440-local/test/cage_feed_level_test.dart: detail shows real weight and flags readings over capacity
+00:05 +49: D:/StudioProjects/swinesense-qa-bb9440-local/test/cooling_control_test.dart: Stop remains usable while a Start response is blocked
+00:05 +50: D:/StudioProjects/swinesense-qa-bb9440-local/test/cooling_control_test.dart: unsigned users cannot issue Start or Stop
+00:05 +51: D:/StudioProjects/swinesense-qa-bb9440-local/test/cooling_control_test.dart: phone UI waits for acknowledgement and retries the same command
+00:05 +52: D:/StudioProjects/swinesense-qa-bb9440-local/test/dashboard_health_reminders_test.dart: shows due pig and group details, including guide dosage
+00:06 +53: D:/StudioProjects/swinesense-qa-bb9440-local/test/dashboard_performance_test.dart: live updates preserve dashboard shell and scroll position
+00:07 +54: D:/StudioProjects/swinesense-qa-bb9440-local/test/dashboard_performance_test.dart: live updates preserve dashboard shell and scroll position
+00:07 +55: D:/StudioProjects/swinesense-qa-bb9440-local/test/farm_art_test.dart: illustrated sensor tiles retain readings at 320px
+00:07 +56: D:/StudioProjects/swinesense-qa-bb9440-local/test/farm_art_test.dart: bundled artwork matches the atlas coordinates
+00:07 +57: D:/StudioProjects/swinesense-qa-bb9440-local/test/farm_art_test.dart: artwork fits narrow layouts in light mode
+00:07 +58: D:/StudioProjects/swinesense-qa-bb9440-local/test/farm_art_test.dart: artwork fits narrow layouts in dark mode
+00:07 +59: D:/StudioProjects/swinesense-qa-bb9440-local/test/farm_reminders_test.dart: Generated cloud insert preserves remote completion and JSON key ordering does not dirty rows
+00:08 +60: D:/StudioProjects/swinesense-qa-bb9440-local/test/farm_reminders_test.dart: Failed cloud writes remain durable for retry
+00:08 +61: D:/StudioProjects/swinesense-qa-bb9440-local/test/farm_reminders_test.dart: Age uses birth date and calendar days, including leap day
+00:08 +62: D:/StudioProjects/swinesense-qa-bb9440-local/test/farm_reminders_test.dart: All five feed stages use inclusive non-overlapping boundaries
+00:08 +63: D:/StudioProjects/swinesense-qa-bb9440-local/test/farm_reminders_test.dart: Medical templates do not generate tasks without approval
+00:08 +64: D:/StudioProjects/swinesense-qa-bb9440-local/test/farm_reminders_test.dart: Stable IDs preserve completion, custom edits and dismissed tasks
+00:08 +65: D:/StudioProjects/swinesense-qa-bb9440-local/test/farm_reminders_test.dart: Birth date corrections rebase pending tasks and preserve history
+00:08 +66: D:/StudioProjects/swinesense-qa-bb9440-local/test/farm_reminders_test.dart: Missing DOB and archived pigs never generate age tasks
+00:08 +67: D:/StudioProjects/swinesense-qa-bb9440-local/test/farm_reminders_test.dart: Changed age windows and disabled rules hide pending tasks
+00:08 +68: D:/StudioProjects/swinesense-qa-bb9440-local/test/farm_reminders_test.dart: Overdue remains distinct from Due Today and Completed
+00:08 +69: D:/StudioProjects/swinesense-qa-bb9440-local/test/farm_reminders_widget_test.dart: 320px panel shows details, edits tasks and completes reminders
+00:08 +70: D:/StudioProjects/swinesense-qa-bb9440-local/test/farm_reminders_widget_test.dart: 320px panel shows details, edits tasks and completes reminders
+00:08 +71: D:/StudioProjects/swinesense-qa-bb9440-local/test/farm_reminders_widget_test.dart: 320px panel shows details, edits tasks and completes reminders
+00:09 +72: D:/StudioProjects/swinesense-qa-bb9440-local/test/farm_reminders_widget_test.dart: 320px panel shows details, edits tasks and completes reminders
+00:09 +73: D:/StudioProjects/swinesense-qa-bb9440-local/test/farm_reminders_widget_test.dart: 320px panel shows details, edits tasks and completes reminders
+00:10 +74: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeder_enable_test.dart: Empty Feeder confirms start and sends stop
+00:10 +75: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeder_enable_test.dart: Empty Feeder confirms start and sends stop
+00:10 +76: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeder_enable_test.dart: Empty Feeder confirms start and sends stop
+00:10 +77: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeder_enable_test.dart: Empty Feeder confirms start and sends stop
+00:10 +78: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeder_control_test.dart: shows a measured partial result and keeps the button usable
+00:10 +79: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeder_enable_test.dart: Feeder 1 can request disabling and waits for confirmation
+00:10 +80: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeder_control_test.dart: offline feeder remains disabled and acknowledged is not completion
+00:10 +81: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeder_enable_test.dart: enabling sends only a state request and waits for confirmation
+00:10 +82: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeder_enable_test.dart: enabling sends only a state request and waits for confirmation
+00:10 +83: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeder_enable_test.dart: enabling sends only a state request and waits for confirmation
+00:10 +84: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeder_enable_test.dart: enabling sends only a state request and waits for confirmation
+00:11 +85: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeder_control_test.dart: feeder1 sends grams and waits for real completion on a phone
+00:11 +86: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeder_control_test.dart: feeder1 sends grams and waits for real completion on a phone
+00:11 +87: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeder_level_visual_test.dart: shows feed level and distinguishes unavailable readings
+00:11 +88: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeder_level_visual_test.dart: shows feed level and distinguishes unavailable readings
+00:11 +89: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeder_level_visual_test.dart: shows feed level and distinguishes unavailable readings
+00:11 +90: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeder_control_test.dart: feeder_3 sends grams and waits for real completion on a phone
+00:12 +91: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeder_live_status_test.dart: Feeder 1 stays online on heartbeat and expires locally
+00:12 +92: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeder_live_status_test.dart: Feeder 2 stays online on heartbeat and expires locally
+00:12 +93: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeder_live_status_test.dart: Feeder 3 stays online on heartbeat and expires locally
+00:12 +94: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeder_live_status_test.dart: fresh heartbeat stays visible through refresh failure and expires
+00:12 +95: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeder_live_status_test.dart: fallback recovers after initial failure without realtime
+00:12 +96: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeder_repository_test.dart: reads the last settled amount separately from an unknown final amount
+00:12 +97: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeder_repository_test.dart: reads the last settled amount separately from an unknown final amount
+00:12 +98: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeder_repository_test.dart: reads the last settled amount separately from an unknown final amount
+00:12 +99: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeder_repository_test.dart: reads the last settled amount separately from an unknown final amount
+00:12 +100: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeder_repository_test.dart: reads the last settled amount separately from an unknown final amount
+00:12 +101: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeder_repository_test.dart: reads the last settled amount separately from an unknown final amount
+00:12 +102: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeder_repository_test.dart: reads the last settled amount separately from an unknown final amount
+00:12 +103: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeder_repository_test.dart: reads the last settled amount separately from an unknown final amount
+00:12 +104: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeder_repository_test.dart: reads the requested and measured amounts from the same command
+00:12 +105: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeder_repository_test.dart: Feeder 1 requests half a kilo with a fixed safety deadline
+00:12 +106: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeder_repository_test.dart: Feeder 1 rejects old firmware and invalid portions
+00:12 +107: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeder_repository_test.dart: Feeder 1 accepts timed gram requests without scale setup
+00:12 +108: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeder_repository_test.dart: Feeder 1 command reaches only its assigned ESP32
+00:12 +109: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeder_repository_test.dart: Feeder 2 command reaches only its assigned ESP32
+00:12 +110: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeder_repository_test.dart: Feeder 3 command reaches only its assigned ESP32
+00:12 +111: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeder_repository_test.dart: feeder_2 requires time-based firmware for gram portions
+00:12 +112: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeder_repository_test.dart: feeder_2 exposes the measured quantity outcome
+00:12 +113: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeder_repository_test.dart: feeder_3 requires time-based firmware for gram portions
+00:12 +114: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeder_repository_test.dart: feeder_3 exposes the measured quantity outcome
+00:12 +115: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeder_repository_test.dart: schedule without a supplied feeder ID resolves the saved cage assignment
+00:12 +116: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeder_repository_test.dart: feeder_2 accepts gram portions without scale setup
+00:12 +117: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeder_repository_test.dart: feeder_3 accepts gram portions without scale setup
+00:12 +118: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeder_repository_test.dart: unknown feeder never falls back to Feeder 1
+00:12 +119: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeder_repository_test.dart: changed assignment cannot silently run a different motor
+00:12 +120: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeder_repository_test.dart: offline and disarmed controllers cannot receive portions
+00:12 +121: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeder_repository_test.dart: second command is rejected until the previous command finishes
+00:12 +122: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeder_repository_test.dart: failed status fetch does not enqueue a command
+00:12 +123: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeder_repository_test.dart: portions smaller than 20 grams are rejected
+00:12 +124: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeder_repository_test.dart: each feeder accepts requests above 2 kg for database validation
+00:12 +125: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeding_schedule_repository_test.dart: add/edit/toggle/delete use the authenticated schedule RPCs
+00:13 +126: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeding_schedule_repository_test.dart: rejects invalid portions without writing
+00:13 +127: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeding_schedule_repository_test.dart: cloud schedules load immediately and include skipped-run reasons
+00:13 +128: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeding_schedule_repository_test.dart: cloud failures are surfaced rather than reported as an empty schedule list
+00:13 +129: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeding_schedule_repository_test.dart: cloud failures are surfaced rather than reported as an empty schedule list
+00:13 +130: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeding_schedule_repository_test.dart: cloud failures are surfaced rather than reported as an empty schedule list
+00:13 +131: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeding_schedule_repository_test.dart: cloud failures are surfaced rather than reported as an empty schedule list
+00:15 +132: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeding_schedule_repository_test.dart: cloud failures are surfaced rather than reported as an empty schedule list
+00:16 +133: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeding_schedule_repository_test.dart: cloud failures are surfaced rather than reported as an empty schedule list
+00:16 +134: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeding_schedule_repository_test.dart: cloud failures are surfaced rather than reported as an empty schedule list
+00:16 +135: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeding_schedule_repository_test.dart: cloud failures are surfaced rather than reported as an empty schedule list
+00:16 +136: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeding_schedule_repository_test.dart: cloud failures are surfaced rather than reported as an empty schedule list
+00:16 +137: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeding_schedule_repository_test.dart: cloud failures are surfaced rather than reported as an empty schedule list
+00:17 +138: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeding_schedule_repository_test.dart: cloud failures are surfaced rather than reported as an empty schedule list
+00:17 +139: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeding_schedule_repository_test.dart: cloud failures are surfaced rather than reported as an empty schedule list
+00:17 +140: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeding_schedule_repository_test.dart: cloud failures are surfaced rather than reported as an empty schedule list
+00:17 +141: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeding_schedule_repository_test.dart: cloud failures are surfaced rather than reported as an empty schedule list
+00:17 +142: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeding_schedule_repository_test.dart: cloud failures are surfaced rather than reported as an empty schedule list
+00:17 +143: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeding_schedule_repository_test.dart: cloud failures are surfaced rather than reported as an empty schedule list
+00:18 +144: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeding_schedule_repository_test.dart: cloud failures are surfaced rather than reported as an empty schedule list
+00:19 +145: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeding_schedule_repository_test.dart: cloud failures are surfaced rather than reported as an empty schedule list
+00:19 +146: D:/StudioProjects/swinesense-qa-bb9440-local/test/feeding_schedule_repository_test.dart: cloud failures are surfaced rather than reported as an empty schedule list
+00:20 +147: D:/StudioProjects/swinesense-qa-bb9440-local/test/login_test.dart: password recovery rejects invalid codes and returns to sign in
+00:20 +148: D:/StudioProjects/swinesense-qa-bb9440-local/test/login_test.dart: password recovery rejects invalid codes and returns to sign in
+00:20 +149: D:/StudioProjects/swinesense-qa-bb9440-local/test/main_shell_test.dart: navigation fits 390.0px, dark=false
+00:20 +150: D:/StudioProjects/swinesense-qa-bb9440-local/test/login_test.dart: registration waits for a valid code before opening the app
+00:20 +151: D:/StudioProjects/swinesense-qa-bb9440-local/test/login_test.dart: registration waits for a valid code before opening the app
+00:21 +152: D:/StudioProjects/swinesense-qa-bb9440-local/test/login_test.dart: registration waits for a valid code before opening the app
+00:21 +153: D:/StudioProjects/swinesense-qa-bb9440-local/test/notifications_screen_test.dart: real alerts exclude samples and Ack waits for server confirmation
+00:21 +154: D:/StudioProjects/swinesense-qa-bb9440-local/test/notifications_screen_test.dart: real alerts exclude samples and Ack waits for server confirmation
+00:21 +155: D:/StudioProjects/swinesense-qa-bb9440-local/test/notifications_screen_test.dart: real alerts exclude samples and Ack waits for server confirmation
+00:21 +156: D:/StudioProjects/swinesense-qa-bb9440-local/test/notifications_screen_test.dart: real alerts exclude samples and Ack waits for server confirmation
+00:21 +157: D:/StudioProjects/swinesense-qa-bb9440-local/test/notifications_screen_test.dart: real alerts exclude samples and Ack waits for server confirmation
+00:22 +158: D:/StudioProjects/swinesense-qa-bb9440-local/test/notifications_screen_test.dart: real alerts exclude samples and Ack waits for server confirmation
+00:22 +159: D:/StudioProjects/swinesense-qa-bb9440-local/test/notifications_screen_test.dart: real alerts exclude samples and Ack waits for server confirmation
+00:22 +160: D:/StudioProjects/swinesense-qa-bb9440-local/test/pigs_refresh_test.dart: pull to refresh works with 1 pigs
+00:22 +161: D:/StudioProjects/swinesense-qa-bb9440-local/test/pigs_refresh_test.dart: pull to refresh works with 1 pigs
+00:23 +162: D:/StudioProjects/swinesense-qa-bb9440-local/test/pigs_refresh_test.dart: pull to refresh works with 1 pigs
+00:23 +163: D:/StudioProjects/swinesense-qa-bb9440-local/test/pigs_refresh_test.dart: pull to refresh works with 1 pigs
+00:23 +164: D:/StudioProjects/swinesense-qa-bb9440-local/test/pigs_refresh_test.dart: pull to refresh works with 1 pigs
+00:23 +165: D:/StudioProjects/swinesense-qa-bb9440-local/test/pigs_refresh_test.dart: pull to refresh works with 1 pigs
+00:23 +166: D:/StudioProjects/swinesense-qa-bb9440-local/test/pigs_refresh_test.dart: pull to refresh works with 0 pigs
+00:23 +167: D:/StudioProjects/swinesense-qa-bb9440-local/test/pig_care_plan_test.dart: plan uses configured age bands, shows unknown past and inactive vaccine preview
+00:23 +168: D:/StudioProjects/swinesense-qa-bb9440-local/test/pig_care_plan_test.dart: approved medical schedule is a preview before scheduling and a task when generated
+00:23 +169: D:/StudioProjects/swinesense-qa-bb9440-local/test/pig_care_plan_test.dart: completed, customized and dismissed records suppress duplicate history previews
+00:23 +170: D:/StudioProjects/swinesense-qa-bb9440-local/test/pig_care_plan_test.dart: missing or future birth dates do not invent age-based milestones
+00:23 +171: D:/StudioProjects/swinesense-qa-bb9440-local/test/pig_care_plan_test.dart: revoked approval remains visible for previously generated pending tasks
+00:23 +172: D:/StudioProjects/swinesense-qa-bb9440-local/test/pig_care_plan_test.dart: archived pig keeps completed history but has no active previews or tasks
+00:24 +173: D:/StudioProjects/swinesense-qa-bb9440-local/test/pig_care_plan_widget_test.dart: saved care plan remains visible when cloud sync stalls, times out and retries
+00:24 +174: D:/StudioProjects/swinesense-qa-bb9440-local/test/pig_care_plan_widget_test.dart: pig care plan displays age, missed history and approval, then completes a task
+00:24 +175: D:/StudioProjects/swinesense-qa-bb9440-local/test/pig_care_plan_widget_test.dart: pig care plan displays age, missed history and approval, then completes a task
+00:24 +176: D:/StudioProjects/swinesense-qa-bb9440-local/test/pig_care_plan_widget_test.dart: pig care plan displays age, missed history and approval, then completes a task
+00:24 +177: D:/StudioProjects/swinesense-qa-bb9440-local/test/pig_care_plan_widget_test.dart: pig care plan displays age, missed history and approval, then completes a task
+00:24 +178: D:/StudioProjects/swinesense-qa-bb9440-local/test/pig_care_plan_widget_test.dart: pig care plan displays age, missed history and approval, then completes a task
+00:25 +179: D:/StudioProjects/swinesense-qa-bb9440-local/test/pig_qr_label_test.dart: save QR image saves PNG
+00:25 +180: D:/StudioProjects/swinesense-qa-bb9440-local/test/pig_qr_label_test.dart: save QR image saves PNG
+00:26 +181: D:/StudioProjects/swinesense-qa-bb9440-local/test/pig_qr_label_test.dart: save QR image saves PNG
+00:26 +182: D:/StudioProjects/swinesense-qa-bb9440-local/test/pig_qr_label_test.dart: save QR image saves PNG
+00:26 +183: D:/StudioProjects/swinesense-qa-bb9440-local/test/pig_care_plan_widget_test.dart: care plan is reachable in the pig detail page
+00:26 +184: D:/StudioProjects/swinesense-qa-bb9440-local/test/pig_care_plan_widget_test.dart: care plan is reachable in the pig detail page
+00:26 +185: D:/StudioProjects/swinesense-qa-bb9440-local/test/pig_qr_label_test.dart: save QR image reports denied access
+00:26 +186: D:/StudioProjects/swinesense-qa-bb9440-local/test/shared_water_status_test.dart: an expired live heartbeat is shown as device offline
+00:26 +187: D:/StudioProjects/swinesense-qa-bb9440-local/test/shared_water_status_test.dart: missing, online, or failed heartbeat does not claim device offline
+00:26 +188: D:/StudioProjects/swinesense-qa-bb9440-local/test/shared_water_status_test.dart: water screen displays offline guidance on a narrow phone
+00:27 +189: D:/StudioProjects/swinesense-qa-bb9440-local/test/shared_water_status_test.dart: water screen displays offline guidance on a narrow phone
+00:27 +190: D:/StudioProjects/swinesense-qa-bb9440-local/test/shared_water_status_test.dart: water screen displays offline guidance on a narrow phone
+00:27 +191: D:/StudioProjects/swinesense-qa-bb9440-local/test/shared_water_status_test.dart: water screen displays offline guidance on a narrow phone
+00:27 +192: D:/StudioProjects/swinesense-qa-bb9440-local/test/shared_water_status_test.dart: water screen displays offline guidance on a narrow phone
+00:27 +193: D:/StudioProjects/swinesense-qa-bb9440-local/test/shared_water_status_test.dart: water screen displays offline guidance on a narrow phone
+00:27 +194: D:/StudioProjects/swinesense-qa-bb9440-local/test/shared_water_status_test.dart: water screen displays offline guidance on a narrow phone
+00:27 +195: D:/StudioProjects/swinesense-qa-bb9440-local/test/shared_water_test.dart: cage list shows one shared water container for all cages
+00:28 +196: D:/StudioProjects/swinesense-qa-bb9440-local/test/stage_cage_form_test.dart: choosing Finisher saves the pig in the cage for Feeder 1
+00:28 +197: D:/StudioProjects/swinesense-qa-bb9440-local/test/stage_cage_form_test.dart: choosing Finisher saves the pig in the cage for Feeder 1
+00:28 +198: D:/StudioProjects/swinesense-qa-bb9440-local/test/stage_cage_form_test.dart: choosing Finisher saves the pig in the cage for Feeder 1
+00:29 +199: D:/StudioProjects/swinesense-qa-bb9440-local/test/stage_cage_form_test.dart: choosing Finisher saves the pig in the cage for Feeder 1
+00:29 +200: D:/StudioProjects/swinesense-qa-bb9440-local/test/stage_cage_form_test.dart: choosing Finisher saves the pig in the cage for Feeder 1
+00:29 +201: D:/StudioProjects/swinesense-qa-bb9440-local/test/water_tank_card_test.dart: shows the estimated 60 litre tank volume
+00:30 +202: D:/StudioProjects/swinesense-qa-bb9440-local/test/widget_test.dart: FeedSmart app boots without crashing
+00:30 +203: D:/StudioProjects/swinesense-qa-bb9440-local/test/widget_test.dart: FeedSmart app boots without crashing
+00:30 +204: D:/StudioProjects/swinesense-qa-bb9440-local/test/widget_test.dart: FeedSmart app boots without crashing
+00:30 +205: D:/StudioProjects/swinesense-qa-bb9440-local/test/widget_test.dart: FeedSmart app boots without crashing
+00:30 +206: D:/StudioProjects/swinesense-qa-bb9440-local/test/wifi_setup_test.dart: setup screen selects the right feeder on a phone
+00:31 +207: D:/StudioProjects/swinesense-qa-bb9440-local/test/wifi_setup_test.dart: setup screen selects the right feeder on a phone
+00:31 +208: D:/StudioProjects/swinesense-qa-bb9440-local/test/wifi_setup_test.dart: verifies selected feeder before sending credentials
+00:31 +209: D:/StudioProjects/swinesense-qa-bb9440-local/test/wifi_setup_test.dart: does not send a password to the wrong feeder
+00:31 +210: D:/StudioProjects/swinesense-qa-bb9440-local/test/wifi_setup_test.dart: reports failed connection without claiming it was saved
+00:31 +211: All tests passed!

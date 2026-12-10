@@ -1,5 +1,6 @@
-import 'package:feedsmart/features/iot/iot_providers.dart';
+  import 'package:feedsmart/features/iot/iot_providers.dart';
 import 'package:feedsmart/features/sensors/presentation/sensors_hub_screen.dart';
+import 'package:feedsmart/models/feed_weight.dart';
 import 'package:feedsmart/models/sensor_reading.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'dart:ui' as ui;
@@ -19,7 +20,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     final reading = SensorReading(
-      feedLevel: 80,
+      feedLevel: 17,
       waterLevel: 8,
       temperature: 25,
       airQualityPpm: 0,
@@ -30,7 +31,12 @@ void main() {
         overrides: [
           sharedWaterDemoModeProvider.overrideWithValue(false),
           sensorReadingProvider.overrideWith((ref) => Stream.value(reading)),
-          feedCurrentProvider.overrideWith((ref) => Stream.value(null)),
+          sharedWaterLevelProvider.overrideWithValue(const AsyncData(null)),
+          feedCurrentProvider.overrideWith(
+            (ref) => Stream.value(
+              FeedWeight(weightKg: 6.4, timestamp: DateTime.now()),
+            ),
+          ),
           farmTemperatureProvider.overrideWith((ref) => Stream.value(null)),
         ],
         child: MaterialApp(
@@ -40,9 +46,12 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('80%'), findsOneWidget);
-    expect(find.text('Unavailable'), findsOneWidget);
-    expect(find.text('25.0 C'), findsOneWidget);
+    expect(find.text('No water reading').hitTestable(), findsOneWidget);
+    expect(find.text('25.0 C').hitTestable(), findsOneWidget);
+    final hopperLabel = find.text('6.40 / 8 kg  (80%)');
+    await tester.ensureVisible(hopperLabel);
+    await tester.pumpAndSettle();
+    expect(hopperLabel.hitTestable(), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

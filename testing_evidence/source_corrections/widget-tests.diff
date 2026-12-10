@@ -1,0 +1,133 @@
+diff --git a/test/cage_feed_level_test.dart b/test/cage_feed_level_test.dart
+index f2e2437..ffc1506 100644
+--- a/test/cage_feed_level_test.dart
++++ b/test/cage_feed_level_test.dart
+@@ -80,11 +80,11 @@ void main() {
+             .fraction,
+         isNull,
+       );
+-      expect(find.textContaining('4.50 / 9 kg'), findsNothing);
++      expect(find.textContaining('4.50 / 8 kg'), findsNothing);
+       statuses.add(FeederSnapshot(lastSeenAt: DateTime.now()));
+       await tester.pumpAndSettle();
+       expect(find.text('Device offline'), findsNothing);
+-      expect(find.text('4.50 / 9 kg  (50%)'), findsOneWidget);
++      expect(find.text('4.50 / 8 kg  (56%)'), findsOneWidget);
+       expect(
+         tester
+             .widget<FeederLevelVisual>(find.byType(FeederLevelVisual))
+@@ -231,11 +231,11 @@ void main() {
+       ),
+     );
+     await tester.pumpAndSettle();
+-    expect(find.text('Feed: 4.50 / 9 kg (50%)'), findsOneWidget);
+-    await tester.scrollUntilVisible(find.text('Feed: 2.25 / 9 kg (25%)'), 250);
+-    expect(find.text('Feed: 2.25 / 9 kg (25%)'), findsOneWidget);
+-    await tester.scrollUntilVisible(find.text('Feed: 2.50 / 5 kg (50%)'), 250);
+-    expect(find.text('Feed: 2.50 / 5 kg (50%)'), findsOneWidget);
++    expect(find.text('Feed: 4.50 / 8 kg (56%)'), findsOneWidget);
++    await tester.scrollUntilVisible(find.text('Feed: 2.25 / 8 kg (28%)'), 250);
++    expect(find.text('Feed: 2.25 / 8 kg (28%)'), findsOneWidget);
++    await tester.scrollUntilVisible(find.text('Feed: 2.50 / 8 kg (31%)'), 250);
++    expect(find.text('Feed: 2.50 / 8 kg (31%)'), findsOneWidget);
+     await tester.pumpWidget(
+       UncontrolledProviderScope(
+         container: container,
+@@ -250,10 +250,10 @@ void main() {
+     );
+     await tester.pumpAndSettle();
+     expect(find.text('Feeder 3 feed level'), findsOneWidget);
+-    expect(find.text('2.50 / 5 kg  (50%)'), findsOneWidget);
++    expect(find.text('2.50 / 8 kg  (31%)'), findsOneWidget);
+     expect(
+       tester.widget<FeederLevelVisual>(find.byType(FeederLevelVisual)).fraction,
+-      .5,
++      .3125,
+     );
+     await tester.pumpWidget(const SizedBox.shrink());
+     container.dispose();
+@@ -276,10 +276,10 @@ void main() {
+     await tester.pump();
+     weights.add(FeedWeight(weightKg: 4.5, timestamp: DateTime.now()));
+     await tester.pumpAndSettle();
+-    expect(find.text('Feed: 4.50 / 9 kg (50%)'), findsOneWidget);
+-    weights.add(FeedWeight(weightKg: 9, timestamp: DateTime.now()));
++    expect(find.text('Feed: 4.50 / 8 kg (56%)'), findsOneWidget);
++    weights.add(FeedWeight(weightKg: 8, timestamp: DateTime.now()));
+     await tester.pumpAndSettle();
+-    expect(find.text('Feed: 9.00 / 9 kg (100%)'), findsOneWidget);
++    expect(find.text('Feed: 8.00 / 8 kg (100%)'), findsOneWidget);
+     weights.add(
+       FeedWeight(
+         weightKg: 2,
+@@ -309,8 +309,8 @@ void main() {
+     );
+     await tester.pumpAndSettle();
+     expect(find.text('Feeder 1 feed level'), findsOneWidget);
+-    expect(find.text('10.00 / 9 kg  (100%)'), findsOneWidget);
+-    expect(find.text('Reading exceeds the 9 kg capacity.'), findsOneWidget);
++    expect(find.text('10.00 / 8 kg  (100%)'), findsOneWidget);
++    expect(find.text('Reading exceeds the 8 kg capacity.'), findsOneWidget);
+     final notifier = container.read(cagesNotifierProvider.notifier);
+     await notifier.assignFeeder(notifier.findById('cage2')!, 'feeder1');
+     await tester.pumpWidget(
+@@ -320,7 +320,7 @@ void main() {
+       ),
+     );
+     await tester.pumpAndSettle();
+-    expect(find.text('10.00 / 9 kg  (100%)'), findsOneWidget);
++    expect(find.text('10.00 / 8 kg  (100%)'), findsOneWidget);
+     await tester.pumpWidget(const SizedBox.shrink());
+     container.dispose();
+   });
+diff --git a/test/farm_art_test.dart b/test/farm_art_test.dart
+index a86264a..c5abe52 100644
+--- a/test/farm_art_test.dart
++++ b/test/farm_art_test.dart
+@@ -1,5 +1,6 @@
+-import 'package:feedsmart/features/iot/iot_providers.dart';
++  import 'package:feedsmart/features/iot/iot_providers.dart';
+ import 'package:feedsmart/features/sensors/presentation/sensors_hub_screen.dart';
++import 'package:feedsmart/models/feed_weight.dart';
+ import 'package:feedsmart/models/sensor_reading.dart';
+ import 'package:flutter_riverpod/flutter_riverpod.dart';
+ import 'dart:ui' as ui;
+@@ -19,7 +20,7 @@ void main() {
+     addTearDown(tester.view.resetPhysicalSize);
+     addTearDown(tester.view.resetDevicePixelRatio);
+     final reading = SensorReading(
+-      feedLevel: 80,
++      feedLevel: 17,
+       waterLevel: 8,
+       temperature: 25,
+       airQualityPpm: 0,
+@@ -30,7 +31,12 @@ void main() {
+         overrides: [
+           sharedWaterDemoModeProvider.overrideWithValue(false),
+           sensorReadingProvider.overrideWith((ref) => Stream.value(reading)),
+-          feedCurrentProvider.overrideWith((ref) => Stream.value(null)),
++          sharedWaterLevelProvider.overrideWithValue(const AsyncData(null)),
++          feedCurrentProvider.overrideWith(
++            (ref) => Stream.value(
++              FeedWeight(weightKg: 6.4, timestamp: DateTime.now()),
++            ),
++          ),
+           farmTemperatureProvider.overrideWith((ref) => Stream.value(null)),
+         ],
+         child: MaterialApp(
+@@ -40,9 +46,12 @@ void main() {
+       ),
+     );
+     await tester.pumpAndSettle();
+-    expect(find.text('80%'), findsOneWidget);
+-    expect(find.text('Unavailable'), findsOneWidget);
+-    expect(find.text('25.0 C'), findsOneWidget);
++    expect(find.text('No water reading').hitTestable(), findsOneWidget);
++    expect(find.text('25.0 C').hitTestable(), findsOneWidget);
++    final hopperLabel = find.text('6.40 / 8 kg  (80%)');
++    await tester.ensureVisible(hopperLabel);
++    await tester.pumpAndSettle();
++    expect(hopperLabel.hitTestable(), findsOneWidget);
+     expect(tester.takeException(), isNull);
+   });
+ 

@@ -1,0 +1,80 @@
+[
+  {
+    "scene": "A",
+    "width": 800,
+    "height": 600,
+    "chromium": "158.0.8127.37",
+    "matches": [
+      {
+        "text": "Feeder 2 feed level\nFeeder feed level\n4.50 / 8 kg  (56%) 56",
+        "y": 0,
+        "bottom": 600
+      }
+    ],
+    "semantics": "- progressbar \"Feeder 2 feed level Feeder feed level 4.50 / 8 kg (56%) 56\""
+  },
+  {
+    "scene": "B",
+    "width": 320,
+    "height": 700,
+    "chromium": "158.0.8127.37",
+    "matches": [
+      {
+        "text": "Cage 1 - Growers\n2 / 10 pigs\nFeeder: feeder1\nOccupancy  2/10\nFeed: 4.50 / 8 kg (56%) 20",
+        "y": 244,
+        "bottom": 440
+      }
+    ],
+    "semantics": "- heading \"Cage Management\" [level=2]\n- button \"Archived cages\"\n- group:\n  - button \"Shared water container One container supplies all cages. Per-cage water use is not measured. No water reading\"\n  - 'progressbar \"Cage 1 - Growers 2 / 10 pigs Feeder: feeder1 Occupancy 2/10 Feed: 4.50 / 8 kg (56%) 20\"'\n  - 'progressbar \"Cage 2 - Starters 2 / 8 pigs Feeder: feeder_2 Occupancy 2/8 Feed: 2.25 / 8 kg (28%) 25\"'\n  - 'progressbar \"Cage 3 - Finishers 1 / 6 pigs Feeder: feeder_3 Occupancy 1/6 Feed: 2.50 / 8 kg (31%) 17\"'\n  - 'progressbar \"Cage 4 - Quarantine 0 / 4 pigs Feeder: not assigned Occupancy 0/4 Feed: Not assigned 0\"'"
+  },
+  {
+    "scene": "C",
+    "width": 800,
+    "height": 600,
+    "chromium": "158.0.8127.37",
+    "matches": [
+      {
+        "text": "Cage 1 - Growers\n2 / 10 pigs\nFeeder: feeder1\nOccupancy  2/10\nFeed: 4.50 / 8 kg (56%) 20",
+        "y": 160,
+        "bottom": 356
+      }
+    ],
+    "semantics": "- heading \"Cage Management\" [level=2]\n- button \"Archived cages\"\n- group:\n  - button \"Shared water container One container supplies all cages. Per-cage water use is not measured. No water reading\"\n  - 'progressbar \"Cage 1 - Growers 2 / 10 pigs Feeder: feeder1 Occupancy 2/10 Feed: 4.50 / 8 kg (56%) 20\"'\n  - 'progressbar \"Cage 2 - Starters 2 / 8 pigs Feeder: not assigned Occupancy 2/8 Feed: Not assigned 25\"'\n  - 'progressbar \"Cage 3 - Finishers 1 / 6 pigs Feeder: not assigned Occupancy 1/6 Feed: Not assigned 17\"'\n  - 'progressbar \"Cage 4 - Quarantine 0 / 4 pigs Feeder: not assigned Occupancy 0/4 Feed: Not assigned 0\"'"
+  },
+  {
+    "scene": "D",
+    "width": 800,
+    "height": 600,
+    "chromium": "158.0.8127.37",
+    "matches": [
+      {
+        "text": "Feeder 1 feed level\nFeeder feed level\n10.00 / 8 kg  (100%)\nReading exceeds the 8 kg capacity. 100",
+        "y": 190,
+        "bottom": 326
+      }
+    ],
+    "semantics": "- heading \"Cage 1 - Growers\" [level=2]\n- group:\n  - text: \"Cage 1 - Growers 2 of 10 pigs Feeder: feeder1\"\n  - progressbar \"Feeder 1 feed level Feeder feed level 10.00 / 8 kg (100%) Reading exceeds the 8 kg capacity. 100\"\n  - button \"Shared water container One container supplies all cages. Per-cage water use is not measured. No water reading\"\n  - text: Cage Feed Today\n  - progressbar \"Feed 1000 / 3600 g 28\"\n  - group \"Feeder 1 Cage 1 - Growers Demo FEEDING PROGRESS Demo mode — / — g The feeder stops after the requested weight leaves the hopper. DISPENSE AMOUNT\":\n    - progressbar \"Waiting for measured dispense progress 0\"\n    - text: g"
+  },
+  {
+    "scene": "sensor-null",
+    "width": 320,
+    "height": 640,
+    "chromium": "158.0.8127.37",
+    "matches": [],
+    "semantics": "- heading \"Sensor Monitoring\" [level=2]\n- group: Farm Overview Shared Water No water reading Check sensor connection Temperature 25.0 C Normal Feed Levels Feeder 1 feed level No reading Feed level unavailable Feed level unavailable Feeder 2 feed level No reading Feed level unavailable Feed level unavailable Requires a calibrated hopper scale. Feeder 3 feed level No reading Feed level unavailable Feed level unavailable Requires a calibrated hopper scale."
+  },
+  {
+    "scene": "sensor-weight",
+    "width": 320,
+    "height": 640,
+    "chromium": "158.0.8127.37",
+    "matches": [
+      {
+        "text": "Feeder 1 feed level\nNormal\nFeeder feed level\n6.40 / 8 kg  (80%) 80",
+        "y": 128.941162109375,
+        "bottom": 278.941162109375
+      }
+    ],
+    "semantics": "- heading \"Sensor Monitoring\" [level=2]\n- group:\n  - text: Farm Overview Shared Water No water reading Check sensor connection Temperature 25.0 C Normal Feed Levels\n  - progressbar \"Feeder 1 feed level Normal Feeder feed level 6.40 / 8 kg (80%) 80\"\n  - text: Feeder 2 feed level No reading Feed level unavailable Feed level unavailable Requires a calibrated hopper scale. Feeder 3 feed level No reading Feed level unavailable Feed level unavailable Requires a calibrated hopper scale."
+  }
+]

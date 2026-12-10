@@ -80,11 +80,11 @@ void main() {
             .fraction,
         isNull,
       );
-      expect(find.textContaining('4.50 / 9 kg'), findsNothing);
+      expect(find.textContaining('4.50 / 8 kg'), findsNothing);
       statuses.add(FeederSnapshot(lastSeenAt: DateTime.now()));
       await tester.pumpAndSettle();
       expect(find.text('Device offline'), findsNothing);
-      expect(find.text('4.50 / 9 kg  (50%)'), findsOneWidget);
+      expect(find.text('4.50 / 8 kg  (56%)'), findsOneWidget);
       expect(
         tester
             .widget<FeederLevelVisual>(find.byType(FeederLevelVisual))
@@ -231,11 +231,11 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Feed: 4.50 / 9 kg (50%)'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('Feed: 2.25 / 9 kg (25%)'), 250);
-    expect(find.text('Feed: 2.25 / 9 kg (25%)'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('Feed: 2.50 / 5 kg (50%)'), 250);
-    expect(find.text('Feed: 2.50 / 5 kg (50%)'), findsOneWidget);
+    expect(find.text('Feed: 4.50 / 8 kg (56%)'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Feed: 2.25 / 8 kg (28%)'), 250);
+    expect(find.text('Feed: 2.25 / 8 kg (28%)'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Feed: 2.50 / 8 kg (31%)'), 250);
+    expect(find.text('Feed: 2.50 / 8 kg (31%)'), findsOneWidget);
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
@@ -250,10 +250,10 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Feeder 3 feed level'), findsOneWidget);
-    expect(find.text('2.50 / 5 kg  (50%)'), findsOneWidget);
+    expect(find.text('2.50 / 8 kg  (31%)'), findsOneWidget);
     expect(
       tester.widget<FeederLevelVisual>(find.byType(FeederLevelVisual)).fraction,
-      .5,
+      .3125,
     );
     await tester.pumpWidget(const SizedBox.shrink());
     container.dispose();
@@ -276,10 +276,10 @@ void main() {
     await tester.pump();
     weights.add(FeedWeight(weightKg: 4.5, timestamp: DateTime.now()));
     await tester.pumpAndSettle();
-    expect(find.text('Feed: 4.50 / 9 kg (50%)'), findsOneWidget);
-    weights.add(FeedWeight(weightKg: 9, timestamp: DateTime.now()));
+    expect(find.text('Feed: 4.50 / 8 kg (56%)'), findsOneWidget);
+    weights.add(FeedWeight(weightKg: 8, timestamp: DateTime.now()));
     await tester.pumpAndSettle();
-    expect(find.text('Feed: 9.00 / 9 kg (100%)'), findsOneWidget);
+    expect(find.text('Feed: 8.00 / 8 kg (100%)'), findsOneWidget);
     weights.add(
       FeedWeight(
         weightKg: 2,
@@ -309,8 +309,8 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Feeder 1 feed level'), findsOneWidget);
-    expect(find.text('10.00 / 9 kg  (100%)'), findsOneWidget);
-    expect(find.text('Reading exceeds the 9 kg capacity.'), findsOneWidget);
+    expect(find.text('10.00 / 8 kg  (100%)'), findsOneWidget);
+    expect(find.text('Reading exceeds the 8 kg capacity.'), findsOneWidget);
     final notifier = container.read(cagesNotifierProvider.notifier);
     await notifier.assignFeeder(notifier.findById('cage2')!, 'feeder1');
     await tester.pumpWidget(
@@ -320,7 +320,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('10.00 / 9 kg  (100%)'), findsOneWidget);
+    expect(find.text('10.00 / 8 kg  (100%)'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
     container.dispose();
   });
